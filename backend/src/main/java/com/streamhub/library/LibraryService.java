@@ -29,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.streamhub.config.ApiException;
+import com.streamhub.download.TorrentPieces;
 import com.streamhub.storage.StorageLocation;
 import com.streamhub.storage.StorageLocationRepository;
 import com.streamhub.storage.StorageService;
@@ -116,13 +117,46 @@ public class LibraryService {
     private final StorageService storage;
     private final String secret;
     private final VideoAccel accel;
+    private final TorrentPieces pieces;
+    private final int port;
 
     public LibraryService(StorageLocationRepository locations, StorageService storage, @Value("${streamhub.secret}") String secret,
-                          VideoAccel accel) {
+                          VideoAccel accel, TorrentPieces pieces, @Value("${server.port:8080}") int port) {
         this.locations = locations;
         this.storage = storage;
         this.secret = secret;
         this.accel = accel;
+        this.pieces = pieces;
+        this.port = port;
+    }
+
+    /** O vídeo ainda está baixando (assistir enquanto baixa)? */
+    public boolean downloading(Path p) { return pieces.incomplete(p); }
+
+    /**
+     * Entrada do ffmpeg/ffprobe. Enquanto o torrent baixa, o arquivo tem zeros nos trechos que faltam: eles leem pelo
+     * próprio endpoint de streaming, que espera cada trecho chegar ({@code partial}: para no primeiro trecho que falta).
+     */
+    private String input(String id, Path p, boolean partial) {
+        if (!pieces.incomplete(p)) return p.toString();
+        return "http://127.0.0.1:" + port + "/api/library/stream/" + id + "?token="
+            + java.net.URLEncoder.encode(issueToken(id), StandardCharsets.UTF_8) + (partial ? "&partial=true" : "");
+    }
+
+    private String input(String id, Path p) { return input(id, p, false); }
+
+    /** Chave do cache de {@link #info}: enquanto baixa, a data do arquivo muda o tempo todo, mas o conteúdo analisado não. */
+    private String infoKey(Path p) {
+        return pieces.incomplete(p) ? p + "|downloading|" + p.toFile().length() : p + "|" + p.toFile().lastModified();
+    }
+
+    /** Id opaco do arquivo {@code file}, que fica dentro do local registrado {@code locationId}. */
+    public String idFor(long locationId, Path file) {
+        StorageLocation loc = storage.get(locationId);
+        Path base = Path.of(loc.getPath()).toAbsolutePath().normalize();
+        Path abs = file.toAbsolutePath().normalize();
+        if (!abs.startsWith(base)) throw new ApiException(HttpStatus.NOT_FOUND, "NO_FILE", "Arquivo fora do local de download");
+        return encodeId(loc.getId(), base.relativize(abs).toString().replace('\\', '/'));
     }
 
     private static String encodeId(long locId, String rel) {
@@ -137,6 +171,7 @@ public class LibraryService {
             StorageLocation loc = storage.get(Long.parseLong(raw.substring(0, i)));
             Path p = storage.resolveDestination(loc, raw.substring(i + 1));
             if (!Files.isRegularFile(p) || !VIDEO.contains(ext(p))) throw new IllegalArgumentException();
+            pieces.touch(p);   // em uso pelo player: um vídeo só para assistir não é apagado enquanto isso
             return p;
         } catch (ApiException e) {
             throw e;
@@ -154,7 +189,7 @@ public class LibraryService {
     /** Pasta do título (primeiro nível dentro do local), temporada e episódio de um arquivo, pelo caminho relativo. */
     public record EpisodeRef(String group, Integer season, Integer episode) {}
 
-    static EpisodeRef episodeRef(String rel) {
+    public static EpisodeRef episodeRef(String rel) {
         String fileName = rel.substring(rel.lastIndexOf('/') + 1);
         String group = rel.contains("/") ? rel.substring(0, rel.indexOf('/')) : fileName.replaceFirst("\\.[^.]+$", "");
         Matcher m = SXXEYY.matcher(fileName);
@@ -181,14 +216,17 @@ public class LibraryService {
         return Map.entry(loc.getKind(), episodeRef(raw.substring(i + 1).replace('\\', '/')));
     }
 
-    public List<LibraryFile> list(String kind) {
+    /** Vídeos da biblioteca; {@code watching}: inclui os que estão sendo vistos sem guardar (o player precisa deles). */
+    public List<LibraryFile> list(String kind, boolean watching) {
+        java.util.Set<Path> hidden = watching ? java.util.Set.of() : pieces.watchOnlyFiles();
         List<LibraryFile> out = new ArrayList<>();
         for (StorageLocation loc : storage.all()) {
             if (kind != null && !kind.isBlank() && !loc.getKind().equalsIgnoreCase(kind)) continue;
             Path base = Path.of(loc.getPath());
             if (!Files.isDirectory(base)) continue;
             try (Stream<Path> s = Files.walk(base, 6)) {
-                s.filter(Files::isRegularFile).filter(p -> VIDEO.contains(ext(p))).forEach(p -> {
+                s.filter(Files::isRegularFile).filter(p -> VIDEO.contains(ext(p)))
+                    .filter(p -> hidden.isEmpty() || !hidden.contains(p.toAbsolutePath().normalize())).forEach(p -> {
                     String rel = base.relativize(p).toString().replace('\\', '/');
                     String fileName = p.getFileName().toString();
                     EpisodeRef ref = episodeRef(rel);
@@ -236,7 +274,7 @@ public class LibraryService {
         Path p = resolve(id);
         try {
             Process pr = new ProcessBuilder("ffprobe", "-v", "error", "-show_entries",
-                "stream=codec_type,codec_name:stream_tags=language,title", "-of", "compact=p=0", p.toString())
+                "stream=codec_type,codec_name:stream_tags=language,title", "-of", "compact=p=0", input(id, p))
                 .redirectErrorStream(true).start();
             String output = new String(pr.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (!pr.waitFor(30, TimeUnit.SECONDS)) pr.destroyForcibly();
@@ -278,14 +316,14 @@ public class LibraryService {
     /** Lê codecs, duração e faixas do arquivo e decide se o navegador consegue reproduzi-lo diretamente. */
     public MediaInfo info(String id) {
         Path p = resolve(id);
-        String key = p + "|" + p.toFile().lastModified();
+        String key = infoKey(p);
         MediaInfo cached = infoCache.get(key);
         if (cached != null) return cached;
         try {
             String output = run(30, "ffprobe", "-v", "error", "-show_entries",
                 "stream=codec_type,codec_name,pix_fmt,channels,width,height:stream_tags=language,title,mimetype,filename:format=duration"
                     + ":chapter=start_time,end_time:chapter_tags=title",
-                "-of", "compact=p=0", p.toString());
+                "-of", "compact=p=0", input(id, p));
             double duration = 0;
             String vcodec = null, pix = null;
             int width = 0, height = 0;
@@ -360,7 +398,7 @@ public class LibraryService {
         if (plan != null) cmd.addAll(List.of("-progress", "pipe:2", "-nostats"));
         if (plan != null) cmd.addAll(plan.input());
         if (start > 0) cmd.addAll(List.of("-ss", String.valueOf(start)));
-        cmd.addAll(List.of("-i", p.toString(), "-map", "0:v:0"));
+        cmd.addAll(List.of("-i", input(id, p), "-map", "0:v:0"));
         if (!info.audio().isEmpty()) cmd.addAll(List.of("-map", "0:a:" + Math.max(0, Math.min(audioIndex, info.audio().size() - 1))));
         cmd.addAll(plan == null ? List.of("-c:v", "copy") : plan.video());
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k", "-ac", "2", "-sn",
@@ -422,7 +460,7 @@ public class LibraryService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_SUB", "Legenda em imagem não é suportada");
         }
         try {
-            return run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", p.toString(), "-map", "0:s:" + index, "-f", "webvtt", "pipe:1");
+            return run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", input(id, p, true), "-map", "0:s:" + index, "-f", "webvtt", "pipe:1");
         } catch (IOException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SUB_FAILED", "Não foi possível extrair a legenda");
         } catch (InterruptedException e) {
@@ -449,7 +487,7 @@ public class LibraryService {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "NOT_ASS", "A legenda não está no formato ASS");
         }
         try {
-            return run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", p.toString(), "-map", "0:s:" + index, "-c:s", "copy", "-f", "ass", "pipe:1");
+            return run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", input(id, p, true), "-map", "0:s:" + index, "-c:s", "copy", "-f", "ass", "pipe:1");
         } catch (IOException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SUB_FAILED", "Não foi possível extrair a legenda");
         } catch (InterruptedException e) {
@@ -465,7 +503,7 @@ public class LibraryService {
         try {
             List<Integer> idx = new ArrayList<>();
             String out = run(30, "ffprobe", "-v", "error", "-select_streams", "t", "-show_entries", "stream=index:stream_tags=mimetype,filename",
-                "-of", "compact=p=0", p.toString());
+                "-of", "compact=p=0", input(id, p));
             for (String line : out.split("\n")) {
                 java.util.Map<String, String> kv = new java.util.HashMap<>();
                 for (String part : line.trim().split("\\|")) {
@@ -483,7 +521,7 @@ public class LibraryService {
                 Path part = Files.createTempFile(dir, "font", ".part");
                 Files.delete(part); // o ffmpeg recusa sobrescrever sem -y; deixa o nome livre
                 // -dump_attachment grava o anexo; sem saída, o ffmpeg termina com erro depois de gravar, o que é esperado
-                run(60, "ffmpeg", "-v", "error", "-nostdin", "-y", "-dump_attachment:" + idx.get(n), part.toString(), "-i", p.toString());
+                run(60, "ffmpeg", "-v", "error", "-nostdin", "-y", "-dump_attachment:" + idx.get(n), part.toString(), "-i", input(id, p));
                 if (!Files.exists(part) || Files.size(part) == 0) throw new IOException("anexo vazio");
                 Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             }
@@ -539,6 +577,7 @@ public class LibraryService {
     /** Quadro JPEG do vídeo na posição indicada (arredondada a 5 s para aproveitar o cache). */
     public byte[] thumbnail(String id, double seconds, int width) {
         Path p = resolve(id);
+        if (pieces.incomplete(p)) throw new ApiException(HttpStatus.NOT_FOUND, "DOWNLOADING", "O vídeo ainda está baixando");
         int w = Math.max(160, Math.min(width, 960));
         long at = Math.max(0, Math.round(seconds / 5.0) * 5);
         String key = id + "|" + at + "|" + w;
@@ -590,6 +629,8 @@ public class LibraryService {
      */
     public Storyboard storyboard(String id) {
         Path p = resolve(id);
+        // a grade lê o arquivo inteiro: só depois que o download terminar
+        if (pieces.incomplete(p)) throw new ApiException(HttpStatus.CONFLICT, "DOWNLOADING", "O vídeo ainda está baixando");
         double duration = info(id).duration();
         if (!(duration > 0)) throw new ApiException(HttpStatus.NOT_FOUND, "NO_STORYBOARD", "Duração do vídeo desconhecida");
         double interval = storyboardInterval(duration);

@@ -49,6 +49,9 @@ public class Download {
     private Long etaSeconds;
     @Column(name = "awaiting_selection")
     private boolean awaitingSelection;
+    /** Só para assistir: fora da biblioteca e de Downloads, apagado quando o player fica um tempo fechado. */
+    @Column(name = "watch_only")
+    private boolean watchOnly;
     /** QUEUED, DOWNLOADING, PAUSED, SELECTING, COMPLETED, ERROR */
     private String status = "QUEUED";
     @Column(name = "error_message", columnDefinition = "text")

@@ -41,6 +41,7 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - Escolha do disco e da pasta de destino **a cada download**, com espaço livre e bloqueio por falta de espaço.
 - **Seletor de episódios**: em pacotes de temporada, o download pausa assim que a lista de arquivos chega e você marca só o que quer baixar (também disponível depois, pelo botão **Episódios**).
 - Progresso em tempo real (SSE), velocidade, tempo estimado, pausar, retomar, cancelar e apagar arquivos.
+- **Assistir sem guardar**: o botão **Assistir** de cada resultado da busca toca o vídeo direto do torrent. O qBittorrent baixa o vídeo em ordem (download sequencial, primeira e última peças antes, sem fila), o player abre quando o começo chega (4% do arquivo, entre 16 e 64 MB) e cada trecho espera as peças dele. Em pacotes, você escolhe o episódio e só ele é baixado. Nada fica salvo: o vídeo não aparece na biblioteca nem em Downloads e é apagado (torrent e arquivos) 10 minutos depois que o player fecha; **Cancelar** na tela de preparação apaga na hora. Clicar em **Baixar** no mesmo torrent o transforma num download normal.
 
 **Armazenamento**
 - Raízes autorizadas, pastas registradas por tipo (filme, série, anime, geral) e pasta padrão por tipo.
@@ -277,6 +278,7 @@ O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (var
 
 ## Limitações conhecidas
 
+- **Assistir** depende do torrent: com poucos seeders demora a começar. O qBittorrent não deixa escolher a ordem das peças pela API, então pular para um trecho que ainda não baixou espera o download chegar lá, e com muitos peers lentos o começo do vídeo pode demorar a ficar contínuo. A prévia da barra de tempo só aparece depois que o vídeo terminou de baixar; legendas embutidas são recarregadas conforme o vídeo baixa.
 - O idioma exibido nos resultados é **inferido do nome** do release e não é garantido; as faixas reais aparecem no player.
 - Legendas em formato de imagem não são suportadas no player.
 - Pacotes que vêm como **um único arquivo** (temporada inteira em um MKV) não podem ser divididos pelo seletor de episódios.

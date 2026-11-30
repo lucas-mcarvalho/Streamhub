@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
-import { api, authHeaders, progressOf, type AudioTrack, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack } from '../api'
+import { ArrowLeft, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
+import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack } from '../api'
 import { Notice } from '../components/ui'
 import EpisodeGrid, { guideOf } from '../components/EpisodeGrid'
 import { parseVtt, subtitleAt, transcodeStart, type Cue } from '../lib/subtitles'
@@ -116,6 +116,8 @@ export default function Watch() {
   const [cues, setCues] = useState<Cue[]>([])
   // legenda .ass original (estilos, falas no topo, placas), desenhada pelo libass no navegador
   const [ass, setAss] = useState<string>()
+  // legenda .ass mais recente (enquanto o vídeo baixa ela cresce; o renderizador recriado usa esta)
+  const assLatest = useRef<string>()
   const [assFailed, setAssFailed] = useState(false)
   const assRenderer = useRef<JASSUB>()
   const [subtitleDelay, setSubtitleDelay] = useState(0)
@@ -241,6 +243,20 @@ export default function Watch() {
     return { seg: s, label, detail: s.mixed ? 'Tem cenas novas do episódio' : '', toNext: false, go: () => seek(s.end) }
   }, [info, abs, duration, next, nextLabel]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // assistindo enquanto baixa: quanto do vídeo já chegou (atualiza até terminar). Se o vídeo é só para assistir,
+  // segue avisando o servidor de vez em quando que o player está aberto: ele só é apagado depois que fechar.
+  const [dl, setDl] = useState<DownloadState>()
+  useEffect(() => {
+    setDl(undefined)
+    let dead = false
+    let timer: number | undefined
+    const load = () => api<DownloadState>(`/library/${id}/download`)
+      .then((d) => { if (dead) return; setDl(d); if (d.downloading || d.watchOnly) timer = window.setTimeout(load, d.downloading ? 3000 : 60000) })
+      .catch(() => { if (!dead) timer = window.setTimeout(load, 10000) })
+    load()
+    return () => { dead = true; window.clearTimeout(timer) }
+  }, [id])
+  const downloading = dl?.downloading ?? false
   // prévia da barra de tempo: grade de miniaturas gerada no servidor, pedida só depois que o vídeo começou a tocar
   // (gerar lê o arquivo inteiro e não deve atrasar o início da reprodução)
   const [started, setStarted] = useState(false)
@@ -248,7 +264,7 @@ export default function Watch() {
   const [hover, setHover] = useState<{ x: number; width: number; t: number }>()
   useEffect(() => { setStarted(false); setBoard(undefined); setHover(undefined) }, [id])
   useEffect(() => {
-    if (!started) return
+    if (!started || downloading) return // a grade lê o arquivo inteiro: só depois que o download terminar
     let dead = false
     let url: string | undefined
     fetch(`/api/library/${id}/storyboard`, { headers: authHeaders() })
@@ -262,7 +278,7 @@ export default function Watch() {
       })
       .catch(() => { /* sem miniaturas: a prévia mostra só o tempo */ })
     return () => { dead = true; if (url) URL.revokeObjectURL(url) }
-  }, [started, id])
+  }, [started, id, downloading])
   // posição do ponteiro → tempo, com a mesma conta do <input type=range> (o centro do botão vai de 8 px a largura − 8 px)
   const onSeekHover = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' && e.buttons === 0) return // no toque, só enquanto arrasta
@@ -307,9 +323,20 @@ export default function Watch() {
         }
       })
       .catch((e) => { if (!dead) setErr(e.message) })
-    api<LibraryFile[]>('/library').then((list) => { if (!dead) setFiles(list) }).catch(() => {})
+    api<LibraryFile[]>('/library?watching=true').then((list) => { if (!dead) setFiles(list) }).catch(() => {})
     return () => { dead = true }
   }, [id])
+
+  // a legenda extraída durante o download vai só até o trecho baixado: recarrega a cada 10% e ao terminar
+  const [subRev, setSubRev] = useState(0)
+  const subAt = useRef<number | null>(null)
+  useEffect(() => { subAt.current = null }, [id])
+  useEffect(() => {
+    if (!dl) return
+    const frac = dl.downloading && dl.size > 0 ? dl.buffered / dl.size : 1
+    if (subAt.current == null) { subAt.current = frac; return }
+    if (frac >= 1 ? subAt.current < 1 : frac - subAt.current >= 0.1) { subAt.current = frac; setSubRev((v) => v + 1) }
+  }, [dl])
 
   // legenda selecionada: .ass vai para o libass; as demais (ou se o libass falhar) viram texto simples
   const subCodec = info?.subtitles.find((s) => s.index === subIdx)?.codec
@@ -321,7 +348,7 @@ export default function Watch() {
     if (useAss) {
       fetch(`/api/library/stream/${id}/subtitle/${subIdx}/ass?token=${encodeURIComponent(token)}`)
         .then((r) => (r.ok ? r.text() : Promise.reject()))
-        .then((t) => { if (!dead) setAss(t) })
+        .then((t) => { if (!dead) { assLatest.current = t; setAss(t) } })
         .catch(() => { if (!dead) setAssFailed(true) })
       return () => { dead = true }
     }
@@ -333,6 +360,25 @@ export default function Watch() {
   }, [subIdx, token, id, useAss])
 
   useEffect(() => { setAssFailed(false) }, [id])
+
+  // recarrega a legenda com o que baixou desde a última vez, sem apagar a que está na tela
+  useEffect(() => {
+    if (subRev === 0 || subIdx < 0 || !token) return
+    let dead = false
+    const base = `/api/library/stream/${id}/subtitle/${subIdx}`
+    fetch(`${base}${useAss ? '/ass' : ''}?token=${encodeURIComponent(token)}`)
+      .then((r) => (r.ok ? r.text() : Promise.reject()))
+      .then((t) => {
+        if (dead) return
+        if (!useAss) { setCues(parseVtt(t)); return }
+        assLatest.current = t
+        const r = assRenderer.current
+        if (r) r.setTrack(t)
+        else setAss(t)
+      })
+      .catch(() => { /* fica com a legenda anterior */ })
+    return () => { dead = true }
+  }, [subRev]) // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const src = token
@@ -360,7 +406,7 @@ export default function Watch() {
     try {
       r = new JASSUB({
         video: v,
-        subContent: ass,
+        subContent: assLatest.current ?? ass,
         workerUrl: '/jassub/jassub-worker.js',
         wasmUrl: '/jassub/jassub-worker.wasm',
         modernWasmUrl: '/jassub/jassub-worker-modern.wasm',
@@ -636,7 +682,15 @@ export default function Watch() {
     <div>
       <div className="mb-2 flex items-center justify-between text-sm">
         <Link to="/library" className="flex items-center gap-1 text-zinc-400 hover:text-white"><ArrowLeft size={16} />Biblioteca</Link>
-        <span className="line-clamp-2 pl-4 text-right text-zinc-300 sm:truncate">{file?.group}{episodeLabel && ` · ${episodeLabel}`}{episodeTitle && <span className="text-zinc-400"> — {episodeTitle}</span>}{quality && <span title="Qualidade do vídeo" className="ml-2 rounded border border-line px-1.5 py-px align-middle text-[11px] font-bold text-zinc-300">{quality}</span>}</span>
+        <span className="line-clamp-2 pl-4 text-right text-zinc-300 sm:truncate">{file?.group}{episodeLabel && ` · ${episodeLabel}`}{episodeTitle && <span className="text-zinc-400"> — {episodeTitle}</span>}{quality && <span title="Qualidade do vídeo" className="ml-2 rounded border border-line px-1.5 py-px align-middle text-[11px] font-bold text-zinc-300">{quality}</span>}{dl?.downloading && (
+          <span title="Tocando enquanto o torrent baixa. Pular para um trecho que ainda não chegou espera o download chegar lá."
+            className="ml-2 inline-flex items-center gap-1 rounded border border-sky-400/40 bg-sky-500/10 px-1.5 py-px align-middle text-[11px] font-bold text-sky-300">
+            <CloudDownload size={12} />Baixando · {Math.floor((dl.buffered / Math.max(1, dl.size)) * 100)}% ({fmtBytes(dl.buffered)} de {fmtBytes(dl.size)})
+          </span>)}{dl?.watchOnly && (
+          <span title="Este vídeo não fica salvo: é apagado alguns minutos depois que você sair do player"
+            className="ml-2 inline-flex items-center gap-1 rounded border border-line px-1.5 py-px align-middle text-[11px] font-bold text-zinc-400">
+            <Trash2 size={12} />Apagado ao sair
+          </span>)}</span>
       </div>
       <div ref={box} data-tv-scope={isTV ? '' : undefined} onPointerMove={(e) => { if (e.pointerType === 'mouse') poke() }} onMouseLeave={() => !touch && playing && !menu && setShowUi(false)}
         className={`overflow-hidden bg-black ${fake ? 'fixed inset-0 z-[100] h-[100dvh] w-screen' : fs ? 'h-full w-full' : 'relative mx-auto aspect-video max-h-[calc(100dvh-5.5rem)] w-full rounded-lg'} ${uiVisible ? '' : 'cursor-none'}`}>
@@ -736,6 +790,12 @@ export default function Watch() {
             {hover && duration > 0 && <SeekPreview hover={hover} board={board} segment={info?.skips?.find((s) => hover.t >= s.start && hover.t < s.end)?.kind} />}
             <input type="range" min={0} max={Math.max(1, Math.floor(duration))} value={Math.floor(abs)} onChange={(e) => seek(Number(e.target.value))}
               className="seek mb-1 h-5 w-full cursor-pointer accent-accent-500" aria-label="Posição" />
+            {dl?.downloading && (
+              // trecho que já baixou (aproximado pelo tamanho): pular além dele espera o download chegar lá
+              <div className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded bg-white/10" title="Já baixado">
+                <div className="h-full bg-sky-400/80 transition-[width] duration-1000" style={{ width: `${Math.min(100, (dl.buffered / Math.max(1, dl.size)) * 100)}%` }} />
+              </div>
+            )}
           </div>
           <div className="flex min-w-0 items-center gap-0.5 text-sm sm:gap-1">
             <button ref={playBtn} onClick={toggle} className={ctl} aria-label="Reproduzir/Pausar">{playing ? <Pause size={22} fill="white" /> : <Play size={22} fill="white" />}</button>

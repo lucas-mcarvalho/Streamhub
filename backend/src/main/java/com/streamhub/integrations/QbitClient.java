@@ -115,7 +115,7 @@ public class QbitClient {
         return call(r -> r.get().uri(Http.uri(base(), "/api/v2/torrents/files", "hash", hash)).retrieve().body(LIST));
     }
 
-    /** priority 0 = não baixar; 1 = baixar. */
+    /** priority 0 = não baixar; 1 = baixar; 6 = alta; 7 = máxima. */
     public void setFilePriority(String hash, List<Integer> indexes, int priority) {
         if (indexes.isEmpty()) return;
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
@@ -141,6 +141,48 @@ public class QbitClient {
         form.add("location", location);
         call(r -> r.post().uri(Http.uri(base(), "/api/v2/torrents/setLocation"))
             .contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form).retrieve().toBodilessEntity());
+    }
+
+    /** Dados de um torrent (estado, seq_dl, f_l_piece_prio…) ou null se ele não existe. */
+    public Map<String, Object> info(String hash) {
+        List<Map<String, Object>> l = call(r -> r.get().uri(Http.uri(base(), "/api/v2/torrents/info", "hashes", hash)).retrieve().body(LIST));
+        return l == null || l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Propriedades do torrent; interessa o {@code piece_size}. */
+    public Map<String, Object> properties(String hash) {
+        return call(r -> r.get().uri(Http.uri(base(), "/api/v2/torrents/properties", "hash", hash)).retrieve()
+            .body(new ParameterizedTypeReference<Map<String, Object>>() {}));
+    }
+
+    /** Estado de cada peça: 0 = falta, 1 = baixando, 2 = baixada. */
+    public int[] pieceStates(String hash) {
+        List<Integer> l = call(r -> r.get().uri(Http.uri(base(), "/api/v2/torrents/pieceStates", "hash", hash)).retrieve()
+            .body(new ParameterizedTypeReference<List<Integer>>() {}));
+        if (l == null) return new int[0];
+        int[] out = new int[l.size()];
+        for (int i = 0; i < out.length; i++) out[i] = l.get(i) == null ? 0 : l.get(i);
+        return out;
+    }
+
+    private void hashesPost(String path, String hash, String... kv) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("hashes", hash);
+        for (int i = 0; i + 1 < kv.length; i += 2) form.add(kv[i], kv[i + 1]);
+        call(r -> r.post().uri(Http.uri(base(), path))
+            .contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form).retrieve().toBodilessEntity());
+    }
+
+    /**
+     * Prepara o torrent para tocar enquanto baixa: peças em ordem, primeira e última peça de cada arquivo antes
+     * (onde ficam o cabeçalho e o índice do vídeo) e sem esperar na fila de downloads.
+     */
+    public void enableStreaming(String hash) {
+        Map<String, Object> t = info(hash);
+        if (t == null) return;
+        if (!Boolean.TRUE.equals(t.get("seq_dl"))) hashesPost("/api/v2/torrents/toggleSequentialDownload", hash);
+        if (!Boolean.TRUE.equals(t.get("f_l_piece_prio"))) hashesPost("/api/v2/torrents/toggleFirstLastPiecePrio", hash);
+        hashesPost("/api/v2/torrents/setForceStart", hash, "value", "true");
     }
 
     public void recheck(String hash) {
