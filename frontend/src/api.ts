@@ -134,3 +134,14 @@ export const progressOf = (id: string) => {
 
 export type DownloadFile = { index: number; name: string; size: number; progress: number; selected: boolean }
 
+
+// ---- assistir enquanto baixa (torrent) ----
+/** Vídeo do player que ainda está baixando: tamanho e quanto já chegou em sequência desde o começo. */
+export type DownloadState = { downloading: boolean; size: number; buffered: number; watchOnly: boolean }
+export type WatchFile = { index: number; name: string; size: number; season?: number | null; episode?: number | null; progress: number }
+/** METADATA: esperando o torrent; CHOOSE: escolha o episódio; BUFFERING: baixando o começo; READY: fileId abre o player. */
+export type WatchStatus = {
+  phase: 'METADATA' | 'CHOOSE' | 'BUFFERING' | 'READY' | 'ERROR'; message?: string; files: WatchFile[]
+  fileIndex?: number | null; fileId?: string | null; fileName?: string | null; fileSize: number; buffered: number; needed: number
+  fileProgress: number; dlSpeed: number; seeds?: number | null; peers?: number | null
+}

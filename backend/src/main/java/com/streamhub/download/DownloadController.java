@@ -37,6 +37,18 @@ public class DownloadController {
     @PostMapping("/{id}/files")
     public void selectFiles(@PathVariable long id, @RequestBody SelectRequest req) { service.selectFiles(id, req.selected()); }
 
+    /** Assistir enquanto baixa: escolhe o vídeo do torrent, prioriza e diz quando o player já pode abrir. */
+    @GetMapping("/{id}/watch")
+    public DownloadService.WatchStatus watch(@PathVariable long id, @RequestParam(required = false) Integer file,
+                                             @RequestParam(required = false) Integer season,
+                                             @RequestParam(required = false) Integer episode) {
+        return service.watch(id, file, season, episode);
+    }
+
+    /** Fecha a tela de preparação sem assistir: apaga na hora o que era só para assistir. */
+    @DeleteMapping("/{id}/watch")
+    public void cancelWatch(@PathVariable long id) { service.cancelWatch(id); }
+
     @PostMapping("/{id}/pause")
     public void pause(@PathVariable long id) { service.pause(id); }
 

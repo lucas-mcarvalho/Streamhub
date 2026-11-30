@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import com.streamhub.download.TorrentPieces;
 import com.streamhub.integrations.JellyfinClient;
 
 @RestController
@@ -27,16 +28,22 @@ public class LibraryController {
     private final JellyfinClient jellyfin;
     private final VideoAccel accel;
     private final AniSkipService aniskip;
+    private final TorrentPieces pieces;
 
-    public LibraryController(LibraryService service, JellyfinClient jellyfin, VideoAccel accel, AniSkipService aniskip) {
+    public LibraryController(LibraryService service, JellyfinClient jellyfin, VideoAccel accel, AniSkipService aniskip,
+                             TorrentPieces pieces) {
         this.service = service;
         this.jellyfin = jellyfin;
         this.accel = accel;
         this.aniskip = aniskip;
+        this.pieces = pieces;
     }
 
     @GetMapping
-    public List<LibraryFile> list(@RequestParam(required = false) String kind) { return service.list(kind); }
+    public List<LibraryFile> list(@RequestParam(required = false) String kind,
+                                  @RequestParam(defaultValue = "false") boolean watching) {
+        return service.list(kind, watching);
+    }
 
     @GetMapping("/{id}/token")
     public Map<String, String> token(@PathVariable String id) { return Map.of("token", service.issueToken(id)); }
@@ -44,16 +51,36 @@ public class LibraryController {
     @GetMapping("/{id}/tracks")
     public List<LibraryService.Track> tracks(@PathVariable String id) { return service.tracks(id); }
 
-    /** Streaming com suporte a Range (o Spring trata o cabeçalho Range para Resource). */
+    /**
+     * Streaming com suporte a Range (o Spring trata o cabeçalho Range para Resource). Se o vídeo ainda está baixando,
+     * cada trecho espera as peças do torrent chegarem; {@code partial} para no primeiro trecho que falta.
+     */
     @GetMapping("/stream/{id}")
-    public ResponseEntity<Resource> stream(@PathVariable String id, @RequestParam String token) {
+    public ResponseEntity<Resource> stream(@PathVariable String id, @RequestParam String token,
+                                           @RequestParam(defaultValue = "false") boolean partial) {
         service.verifyToken(id, token);
         Path p = service.resolve(id);
         String name = p.getFileName().toString().toLowerCase();
         MediaType type = name.endsWith(".mp4") || name.endsWith(".m4v") ? MediaType.parseMediaType("video/mp4")
             : name.endsWith(".webm") ? MediaType.parseMediaType("video/webm")
             : name.endsWith(".mkv") ? MediaType.parseMediaType("video/x-matroska") : MediaType.APPLICATION_OCTET_STREAM;
-        return ResponseEntity.ok().contentType(type).body(new FileSystemResource(p));
+        return ResponseEntity.ok().contentType(type).body(pieces.resource(p, partial));
+    }
+
+    /**
+     * Download do vídeo, quando ele está sendo assistido enquanto baixa: tamanho e quanto já chegou em sequência.
+     * {@code watchOnly}: é só para assistir e será apagado depois que o player fechar (o player chama isto
+     * periodicamente, o que também conta como "em uso").
+     */
+    public record DownloadState(boolean downloading, long size, long buffered, boolean watchOnly) {}
+
+    @GetMapping("/{id}/download")
+    public DownloadState download(@PathVariable String id) {
+        Path p = service.resolve(id);
+        boolean watchOnly = pieces.isWatchOnly(p);
+        return pieces.locate(p).filter(s -> !s.done())
+            .map(s -> new DownloadState(true, s.size(), pieces.contiguous(s, 0), watchOnly))
+            .orElseGet(() -> new DownloadState(false, p.toFile().length(), p.toFile().length(), watchOnly));
     }
 
     /** Quadro do vídeo na posição `t` (segundos): usado em "Continuar assistindo". */

@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion'
-import { Calendar, ChevronDown, Clapperboard, Clock, Download, Film, Layers, Mic2, Radio, Search, Tv, User, Users } from 'lucide-react'
+import { Calendar, ChevronDown, Clapperboard, Clock, Download, Film, Layers, Mic2, Play, Radio, Search, Tv, User, Users } from 'lucide-react'
 import { api, fmtBytes, formatPt, genrePt, statusPt, type Episode, type Indexer, type Location, type Download as DownloadT, type Person, type Release, type Season, type TitleDetailsT } from '../api'
 import { btn, input, Modal, Notice, Spinner, Bar, Chip, Score } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { flyToDownloads } from '../components/DownloadFly'
 import { useEpisodePicker } from '../components/EpisodePicker'
+import TorrentWatch from '../components/TorrentWatch'
 import { useAsync } from '../hooks'
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim()
 
-function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, onClose }: {
-  release: Release; title: string; kind: string; catalogRef: string; relDefault: string; poster?: string; onClose: () => void
+/** Baixar o release, ou ({@code watch}) assistir enquanto baixa: o torrent baixa em ordem e o player abre logo. */
+function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, watch, onClose }: {
+  release: Release; title: string; kind: string; catalogRef: string; relDefault: string; poster?: string; watch?: boolean; onClose: () => void
 }) {
   const toast = useToast()
   const locs = useAsync(() => api<Location[]>('/storage/locations'), [])
@@ -21,7 +23,13 @@ function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, o
   const [busy, setBusy] = useState(false)
   const isPack = kind !== 'MOVIE' && release.episode == null
   const [chooseFiles, setChooseFiles] = useState(isPack)
-  const chosen = locs.data?.find((l) => String(l.id) === locId) ?? locs.data?.find((l) => l.kind === kind && l.isDefault) ?? locs.data?.find((l) => l.kind === 'GENERAL' && l.isDefault)
+  const [streaming, setStreaming] = useState<DownloadT>()
+  const [autoFailed, setAutoFailed] = useState(false)
+  const fits = (l?: Location) => !!l && !l.offline && l.usage.free > release.sizeBytes
+  const preferred = locs.data?.find((l) => l.kind === kind && l.isDefault) ?? locs.data?.find((l) => l.kind === 'GENERAL' && l.isDefault)
+  // só assistir: o disco só guarda o vídeo enquanto ele toca, então vale qualquer um com espaço (o padrão primeiro)
+  const roomiest = locs.data?.filter(fits).sort((a, b) => b.usage.free - a.usage.free)[0]
+  const chosen = locs.data?.find((l) => String(l.id) === locId) ?? (watch && !fits(preferred) ? roomiest ?? preferred : preferred)
   const enough = chosen ? chosen.usage.free > release.sizeBytes : false
 
   const removeChosen = async () => {
@@ -31,23 +39,48 @@ function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, o
   }
 
   const pick = useEpisodePicker()
-  const start = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    const from = e.currentTarget.getBoundingClientRect()
+  const start = async (e?: React.MouseEvent<HTMLButtonElement>) => {
+    const from = e?.currentTarget.getBoundingClientRect()
     setBusy(true)
     try {
       const created = await api<DownloadT>('/downloads', { method: 'POST', json: {
         title: release.title, kind, catalogRef, indexer: release.indexer, magnetUrl: release.magnetUrl, downloadUrl: release.downloadUrl,
-        sizeBytes: release.sizeBytes, locationId: chosen?.id, relativePath: rel, chooseFiles,
+        // assistir: o torrent espera a escolha do vídeo (que então baixa em ordem, do começo)
+        sizeBytes: release.sizeBytes, locationId: chosen?.id, relativePath: rel, chooseFiles: watch || chooseFiles, watchOnly: !!watch,
       } })
+      if (watch) { setStreaming(created); return }
       onClose()
       // escolher episódios: o seletor abre aqui mesmo, e a animação acontece ao confirmar a escolha
       if (chooseFiles) { pick(created); return }
-      flyToDownloads(from, poster)
+      if (from) flyToDownloads(from, poster)
       toast('Download iniciado')
-    } catch (e) { toast((e as Error).message, 'err') } finally { setBusy(false) }
+    } catch (e) { toast((e as Error).message, 'err'); if (watch) setAutoFailed(true) } finally { setBusy(false) }
+  }
+  // só assistir: sem perguntas, começa sozinho no disco escolhido acima (a escolha só aparece se nenhum disco servir)
+  const autoStarted = useRef(false)
+  const canAuto = watch && !locs.loading && !autoFailed && fits(chosen)
+  useEffect(() => {
+    if (!canAuto || autoStarted.current) return
+    autoStarted.current = true
+    start()
+  }, [canAuto]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (streaming || canAuto) {
+    if (!streaming) {
+      return (
+        <Modal title="Assistir" onClose={onClose}>
+          <div className="flex items-center gap-3"><Spinner /><p className="text-sm">Preparando o torrent…</p></div>
+        </Modal>
+      )
+    }
+    return (
+      <Modal title="Assistir" onClose={onClose}>
+        <TorrentWatch download={streaming} season={release.season} episode={release.episode} onClose={onClose} />
+      </Modal>
+    )
   }
   return (
-    <Modal title="Iniciar download" onClose={onClose}>
+    <Modal title={watch ? 'Assistir enquanto baixa' : 'Iniciar download'} onClose={onClose}>
       <dl className="mb-4 space-y-1 text-sm">
         <div><dt className="inline text-zinc-400">Conteúdo: </dt><dd className="inline break-all">{title}</dd></div>
         <div><dt className="inline text-zinc-400">Release: </dt><dd className="inline break-all">{release.title}</dd></div>
@@ -56,7 +89,7 @@ function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, o
       </dl>
       {locs.loading ? <Spinner /> : locs.data?.length === 0 ? <Notice text="Nenhuma pasta registrada. Vá em Armazenamento e registre uma." /> : (
         <>
-          <label className="text-xs text-zinc-400">Disco / pasta de destino</label>
+          <label className="text-xs text-zinc-400">{watch ? 'Disco usado enquanto assiste' : 'Disco / pasta de destino'}</label>
           <select className={input + ' mb-2'} value={chosen ? String(chosen.id) : ''} onChange={(e) => setLocId(e.target.value)}>
             {locs.data?.map((l) => <option key={l.id} value={l.id} disabled={l.offline}>{l.name} — {l.path} {l.offline ? '(disco desconectado)' : `(${fmtBytes(l.usage.free)} livres)`}</option>)}
           </select>
@@ -64,15 +97,25 @@ function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, o
           {chosen?.offline && <p className="mb-2 text-xs text-red-400">Este disco está desconectado. Conecte-o ou escolha outra pasta.</p>}
           {chosen && <div className="mb-3"><Bar percent={chosen.percentUsed} warn={!enough} />
             <p className={`mt-1 text-xs ${enough ? 'text-zinc-400' : 'text-red-400'}`}>Espaço livre: {fmtBytes(chosen.usage.free)} {enough ? '' : '— insuficiente para este download'}</p></div>}
-          <label className="text-xs text-zinc-400">Subpasta (opcional)</label>
-          <input className={input + ' mb-4'} value={rel} onChange={(e) => setRel(e.target.value)} />
+          {!watch && <>
+            <label className="text-xs text-zinc-400">Subpasta (opcional)</label>
+            <input className={input + ' mb-4'} value={rel} onChange={(e) => setRel(e.target.value)} />
+          </>}
+          {watch ? (
+            <p className="mb-4 rounded-lg border border-line bg-surface2/40 p-3 text-xs text-zinc-400">
+              Nada fica salvo: o vídeo usa este disco só enquanto você assiste e é apagado alguns minutos depois que você sair do player.
+              Ele baixa em ordem, do começo, e o player abre assim que o começo chegar. Se o torrent tiver vários episódios, você escolhe qual assistir.
+              Pular para um trecho que ainda não baixou espera o download chegar lá.
+            </p>
+          ) : (
           <label className="mb-4 flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-surface2/40 p-3 text-sm">
             <input type="checkbox" className="mt-0.5 accent-accent-500" checked={chooseFiles} onChange={(e) => setChooseFiles(e.target.checked)} />
             <span><b>Escolher quais episódios baixar</b><br /><span className="text-xs text-zinc-400">
               {isPack ? 'Este release parece um pacote com vários episódios. ' : ''}A lista de episódios abre aqui mesmo assim que o torrent informar os arquivos. Dá para mudar a escolha depois, com o download em andamento.</span></span>
           </label>
+          )}
           <button className={btn + ' w-full py-2.5'} disabled={busy || !chosen || chosen.offline || !enough} onClick={start}>
-            <Download size={16} />{busy ? 'Iniciando…' : 'Iniciar download'}</button>
+            {watch ? <><Play size={16} />{busy ? 'Iniciando…' : 'Assistir agora'}</> : <><Download size={16} />{busy ? 'Iniciando…' : 'Iniciar download'}</>}</button>
         </>
       )}
     </Modal>
@@ -81,6 +124,9 @@ function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, o
 
 /** Pedido vindo de fora da busca (botão "Baixar" do topo ou "Baixar temporada"): busca já com a temporada escolhida. */
 type SearchRequest = { n: number; season: number | null }
+
+/** Status de quem ainda não estreou (AniList e TMDB): não há torrent para assistir. */
+const UNRELEASED = new Set(['NOT_YET_RELEASED', 'Planned', 'In Production', 'Post Production', 'Rumored'])
 
 const kindNoun = (kind: string) => (kind === 'MOVIE' ? 'filme' : kind === 'ANIME' ? 'anime' : 'série')
 
@@ -124,7 +170,7 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
   const seasonCount = d.seasons.length > 0 ? Math.max(...d.seasons.map((s) => s.number)) : 0
   const [rows, setRows] = useState<Release[] | null>(null)
   const [loading, setLoading] = useState(false)
-  const [dl, setDl] = useState<Release | null>(null)
+  const [dl, setDl] = useState<{ release: Release; watch: boolean } | null>(null)
   const [moreFilters, setMoreFilters] = useState(false)
 
   useEffect(() => {
@@ -168,8 +214,8 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
   const select = input + ' !w-auto'
   return (
     <section id="baixar" className="mt-10 scroll-mt-28">
-      <h2 className="mb-1 flex items-center gap-2 font-display text-2xl font-semibold tracking-wide"><Download size={20} className="text-accent-400" />Baixar {kindNoun(item.kind)}</h2>
-      <p className="mb-4 text-xs text-zinc-500">Use apenas conteúdo que você tem autorização para obter.</p>
+      <h2 className="mb-1 flex items-center gap-2 font-display text-2xl font-semibold tracking-wide"><Download size={20} className="text-accent-400" />Assistir ou baixar {kindNoun(item.kind)}</h2>
+      <p className="mb-4 text-xs text-zinc-500"><b className="font-semibold text-zinc-400">Assistir</b> toca enquanto o torrent baixa; <b className="font-semibold text-zinc-400">Baixar</b> só baixa. Use apenas conteúdo que você tem autorização para obter.</p>
       <div className="glass rounded-2xl p-4">
         <form className="flex flex-col gap-3 sm:flex-row" onSubmit={(e) => { e.preventDefault(); search() }}>
           <div className="relative flex-1">
@@ -246,10 +292,17 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
                   <td className="py-2.5 text-xs">{[...r.audioHints, ...r.subtitleHints].join(', ') || 'não identificado'}</td>
                   <td className="py-2.5 text-xs">{r.indexer}</td>
                   <td className="py-2 pl-2">
-                    <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={() => setDl(r)}
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent-600/90 px-3 py-1.5 text-xs font-bold text-white shadow-md shadow-accent-600/20 transition hover:bg-accent-500">
-                      <Download size={14} />Baixar
-                    </motion.button>
+                    <div className="flex gap-1.5">
+                      <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={() => setDl({ release: r, watch: true })}
+                        title="Começa a tocar enquanto o torrent baixa"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/20">
+                        <Play size={14} />Assistir
+                      </motion.button>
+                      <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={() => setDl({ release: r, watch: false })}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent-600/90 px-3 py-1.5 text-xs font-bold text-white shadow-md shadow-accent-600/20 transition hover:bg-accent-500">
+                        <Download size={14} />Baixar
+                      </motion.button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -258,7 +311,7 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
           <p className="mt-2 text-xs text-zinc-500">O idioma é inferido do nome do arquivo e não é garantido. Após baixar, use "Verificar faixas" no player.</p>
         </div>
       ))}
-      {dl && <DownloadModal release={dl} title={item.title} kind={item.kind} catalogRef={item.ref} poster={item.posterUrl}
+      {dl && <DownloadModal release={dl.release} watch={dl.watch} title={item.title} kind={item.kind} catalogRef={item.ref} poster={item.posterUrl}
         relDefault={safeName(item.title) + (item.year ? ` (${item.year})` : '')} onClose={() => setDl(null)} />}
     </section>
   )
@@ -434,6 +487,13 @@ export default function TitlePage() {
             {genres.map((g) => <Chip key={g} to={exploreTo(g)}>{g}</Chip>)}
           </motion.div>
           <motion.div variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }} className="mt-6 flex flex-wrap items-center gap-3">
+            {!UNRELEASED.has(item.status ?? '') && (
+              <motion.button type="button" onClick={() => goDownload(null)} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}
+                title="Busca os torrents: escolha um release e clique em Assistir para tocar enquanto baixa"
+                className="inline-flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 px-6 py-3 text-base font-bold text-white shadow-xl backdrop-blur transition hover:bg-white/20">
+                <Play size={20} />Assistir
+              </motion.button>
+            )}
             <motion.button type="button" onClick={() => goDownload(null)} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}
               className="group relative inline-flex items-center gap-2.5 overflow-hidden rounded-xl bg-accent-600 px-6 py-3 text-base font-bold text-white shadow-xl shadow-accent-600/30 transition hover:bg-accent-500">
               <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-full" />

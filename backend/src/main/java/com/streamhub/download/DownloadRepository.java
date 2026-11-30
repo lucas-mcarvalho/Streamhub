@@ -9,4 +9,6 @@ public interface DownloadRepository extends JpaRepository<Download, Long> {
     List<Download> findAllByOrderByCreatedAtDesc();
 
     List<Download> findByStatusIn(Collection<String> statuses);
+
+    List<Download> findByWatchOnlyTrue();
 }
