@@ -7,6 +7,7 @@ import { btn, input, Modal, Notice, Spinner, Bar, Chip, Score } from '../compone
 import { useToast } from '../components/Toast'
 import { flyToDownloads } from '../components/DownloadFly'
 import { useEpisodePicker } from '../components/EpisodePicker'
+import AnimeOnline from '../components/AnimeOnline'
 import TorrentWatch from '../components/TorrentWatch'
 import { useAsync } from '../hooks'
 
@@ -75,7 +76,7 @@ function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, w
     }
     return (
       <Modal title="Assistir" onClose={onClose}>
-        <TorrentWatch download={streaming} season={release.season} episode={release.episode} onClose={onClose} />
+        <TorrentWatch download={streaming} initialFile={release.fileIdx} animeId={catalogRef.startsWith('anilist:anime:') && release.indexerId === 0 ? catalogRef.split(':')[2] : undefined} advertised={release.resolution} season={release.season} episode={release.episode} onClose={onClose} />
       </Modal>
     )
   }
@@ -438,6 +439,8 @@ function Seasons({ seasons, tvId, onDownload }: { seasons: Season[]; tvId: strin
 export default function TitlePage() {
   const { source, type, id } = useParams()
   const { data, loading, error } = useAsync(() => api<TitleDetailsT>(`/catalog/title/${source}/${type}/${id}`), [source, type, id])
+  const [online, setOnline] = useState(false)
+  const [torrent, setTorrent] = useState<Release>()
   const [full, setFull] = useState(false)
   const [request, setRequest] = useState<SearchRequest>()
   const reqN = useRef(0)
@@ -487,6 +490,7 @@ export default function TitlePage() {
             {genres.map((g) => <Chip key={g} to={exploreTo(g)}>{g}</Chip>)}
           </motion.div>
           <motion.div variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }} className="mt-6 flex flex-wrap items-center gap-3">
+            {anime && !UNRELEASED.has(item.status ?? '') && <button className={btn + ' px-6 py-3'} onClick={() => setOnline(true)}><Play size={20} />Assistir online</button>}
             {!UNRELEASED.has(item.status ?? '') && (
               <motion.button type="button" onClick={() => goDownload(null)} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}
                 title="Busca os torrents: escolha um release e clique em Assistir para tocar enquanto baixa"
@@ -509,6 +513,9 @@ export default function TitlePage() {
           </motion.div>
         </motion.div>
       </div>
+      {online && <AnimeOnline key={item.ref} item={item} onClose={() => setOnline(false)} onTorrent={r => { setOnline(false); setTorrent(r) }} />}
+      {torrent && <DownloadModal release={torrent} watch title={item.title} kind={item.kind} catalogRef={item.ref} poster={item.posterUrl}
+        relDefault={safeName(item.title)} onClose={() => setTorrent(undefined)} />}
       <CastSection directors={data.directors ?? []} cast={data.cast ?? []} />
       {seasons.length > 0 && <Seasons seasons={seasons} tvId={data.tvId ?? (source === 'tmdb' ? id ?? null : null)} onDownload={goDownload} />}
       <ReleaseSearch d={data} request={request} />

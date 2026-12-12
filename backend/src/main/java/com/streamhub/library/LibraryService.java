@@ -323,7 +323,7 @@ public class LibraryService {
             String output = run(30, "ffprobe", "-v", "error", "-show_entries",
                 "stream=codec_type,codec_name,pix_fmt,channels,width,height:stream_tags=language,title,mimetype,filename:format=duration"
                     + ":chapter=start_time,end_time:chapter_tags=title",
-                "-of", "compact=p=0", input(id, p));
+                "-of", "compact=p=0", input(id, p, TorrentPieces.canStartSequentially(p)));
             double duration = 0;
             String vcodec = null, pix = null;
             int width = 0, height = 0;
@@ -398,11 +398,13 @@ public class LibraryService {
         if (plan != null) cmd.addAll(List.of("-progress", "pipe:2", "-nostats"));
         if (plan != null) cmd.addAll(plan.input());
         if (start > 0) cmd.addAll(List.of("-ss", String.valueOf(start)));
+        else if (TorrentPieces.canStartSequentially(p) && pieces.incomplete(p)) cmd.addAll(List.of("-seekable", "0"));
         cmd.addAll(List.of("-i", input(id, p), "-map", "0:v:0"));
         if (!info.audio().isEmpty()) cmd.addAll(List.of("-map", "0:a:" + Math.max(0, Math.min(audioIndex, info.audio().size() - 1))));
         cmd.addAll(plan == null ? List.of("-c:v", "copy") : plan.video());
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k", "-ac", "2", "-sn",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"));
+            // Envia blocos de até 0,5 s mesmo quando a próxima imagem-chave está distante.
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "500000", "-f", "mp4", "pipe:1"));
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             if (plan == null) pb.redirectError(ProcessBuilder.Redirect.DISCARD);
@@ -503,7 +505,7 @@ public class LibraryService {
         try {
             List<Integer> idx = new ArrayList<>();
             String out = run(30, "ffprobe", "-v", "error", "-select_streams", "t", "-show_entries", "stream=index:stream_tags=mimetype,filename",
-                "-of", "compact=p=0", input(id, p));
+                "-of", "compact=p=0", input(id, p, TorrentPieces.canStartSequentially(p)));
             for (String line : out.split("\n")) {
                 java.util.Map<String, String> kv = new java.util.HashMap<>();
                 for (String part : line.trim().split("\\|")) {

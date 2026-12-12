@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useCaptions } from '../components/ExternalCaptions'
+import { dimensions, quality as parseQuality } from '../lib/addons'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack } from '../api'
 import { Notice } from '../components/ui'
@@ -99,6 +101,11 @@ function NextPreview({ file, still, label }: { file: LibraryFile; still?: string
 export default function Watch() {
   const { id = '' } = useParams()
   const nav = useNavigate()
+  const route = useLocation().state
+  const advertised = parseQuality(route?.advertised || '')
+  const [startup, setStartup] = useState('')
+  const [pixels, setPixels] = useState('')
+  const measure = (v: HTMLVideoElement) => setPixels(dimensions(v.videoWidth, v.videoHeight, advertised))
   const box = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const pending = useRef<number | null>(null)
@@ -114,6 +121,9 @@ export default function Watch() {
   const [audio, setAudio] = useState(0)
   const [subIdx, setSubIdx] = useState(-1)
   const [cues, setCues] = useState<Cue[]>([])
+  const ext = useCaptions(id, route?.captions, !!info && !!token,
+    !info?.subtitles.some(s => s.textBased && /brazil|brasil|pt[-_ ]?br/i.test(s.title || '')),
+    () => setSubIdx(-2))
   // legenda .ass original (estilos, falas no topo, placas), desenhada pelo libass no navegador
   const [ass, setAss] = useState<string>()
   // legenda .ass mais recente (enquanto o vídeo baixa ela cresce; o renderizador recriado usa esta)
@@ -342,7 +352,7 @@ export default function Watch() {
   const subCodec = info?.subtitles.find((s) => s.index === subIdx)?.codec
   const useAss = (subCodec === 'ass' || subCodec === 'ssa') && !assFailed
   useEffect(() => {
-    setCues([]); setAss(undefined)
+    setCues(subIdx === -2 ? ext.files : []); setAss(undefined)
     if (subIdx < 0 || !token) return
     let dead = false
     if (useAss) {
@@ -357,7 +367,7 @@ export default function Watch() {
       .then((t) => { if (!dead) setCues(parseVtt(t)) })
       .catch(() => { if (!dead) setErr('Não foi possível carregar a legenda selecionada.') })
     return () => { dead = true }
-  }, [subIdx, token, id, useAss])
+  }, [subIdx, token, id, useAss, ext.files])
 
   useEffect(() => { setAssFailed(false) }, [id])
 
@@ -378,7 +388,7 @@ export default function Watch() {
       })
       .catch(() => { /* fica com a legenda anterior */ })
     return () => { dead = true }
-  }, [subRev]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [subRev, subIdx]) // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const src = token
@@ -670,7 +680,7 @@ export default function Watch() {
   const expanded = fs || fake
   const tabs = [
     ...(info && info.audio.length > 1 ? [{ id: 'audio' as const, label: 'Áudio' }] : []),
-    ...(info && info.subtitles.length > 0 ? [{ id: 'sub' as const, label: 'Legenda' }] : []),
+    { id: 'sub' as const, label: 'Legenda' },
     ...(versions.length > 1 ? [{ id: 'quality' as const, label: 'Qualidade' }] : []),
     { id: 'rate' as const, label: 'Velocidade' },
     ...(info?.skips?.some((s) => s.kind === 'intro' || s.kind === 'recap') ? [{ id: 'skip' as const, label: 'Abertura' }] : []),
@@ -692,14 +702,19 @@ export default function Watch() {
             <Trash2 size={12} />Apagado ao sair
           </span>)}</span>
       </div>
+      {pixels && <p className="mb-2 text-xs text-zinc-400">{pixels}{startup}</p>}
       <div ref={box} data-tv-scope={isTV ? '' : undefined} onPointerMove={(e) => { if (e.pointerType === 'mouse') poke() }} onMouseLeave={() => !touch && playing && !menu && setShowUi(false)}
         className={`overflow-hidden bg-black ${fake ? 'fixed inset-0 z-[100] h-[100dvh] w-screen' : fs ? 'h-full w-full' : 'relative mx-auto aspect-video max-h-[calc(100dvh-5.5rem)] w-full rounded-lg'} ${uiVisible ? '' : 'cursor-none'}`}>
         {src && (
           <video key={src + (useMse ? '|mse' : '')} ref={video} src={useMse ? undefined : src} autoPlay playsInline className="h-full w-full" onClick={onTap} onDoubleClick={() => { if (!touch) fullscreen() }}
             onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); persist() }}
-            onWaiting={() => setWaiting(true)} onPlaying={() => { setWaiting(false); setStarted(true) }} onCanPlay={() => setWaiting(false)}
+            onWaiting={() => setWaiting(true)} onPlaying={() => { setWaiting(false); setStarted(true)
+              const elapsed = Date.now() - route?.startedAt
+              if (elapsed > 0 && elapsed < 600000) setStartup(prev => prev || ' · Preparação até reprodução em ' + (elapsed / 1000).toFixed(1) + ' s') }} onCanPlay={() => setWaiting(false)}
             onTimeUpdate={(e) => setCur(e.currentTarget.currentTime)}
+            onResize={e => measure(e.currentTarget)}
             onLoadedMetadata={(e) => {
+              measure(e.currentTarget)
               if (pending.current != null && mode === 'direct') { e.currentTarget.currentTime = pending.current; pending.current = null }
             }}
             onEnded={() => {
@@ -757,8 +772,9 @@ export default function Watch() {
             <div className="min-h-0 flex-1 overflow-y-auto">
               {activeTab === 'audio' && <MenuGroup items={info.audio.map((a) => ({ key: a.index, label: audioLabel(a), on: a.index === audio }))} onPick={(k) => { changeAudio(Number(k)); setMenu(false) }} />}
               {activeTab === 'sub' && <>
-                <MenuGroup items={[{ key: -1, label: 'Sem legenda', on: subIdx === -1 }, ...info.subtitles.map((x) => ({ key: x.index, label: subLabel(x), on: x.index === subIdx, disabled: !x.textBased }))]} onPick={(k) => setSubIdx(Number(k))} />
-                {subIdx >= 0 && <div className="mt-2 space-y-2 border-t border-white/10 px-3 py-3">
+                <MenuGroup items={[{ key: -1, label: 'Sem legenda', on: subIdx === -1 }, ...(ext.files.length ? [{ key: -2, label: 'Legenda externa', on: subIdx === -2 }] : []), ...info.subtitles.map((x) => ({ key: x.index, label: subLabel(x), on: x.index === subIdx, disabled: !x.textBased }))]} onPick={(k) => { ext.manual(); setSubIdx(Number(k)) }} />
+                {ext.panel}
+                {subIdx !== -1 && <div className="mt-2 space-y-2 border-t border-white/10 px-3 py-3">
                   <div className="flex items-center justify-between gap-2">
                     <span>Sincronização</span>
                     <output className="tabular-nums" aria-live="polite">{subtitleDelay > 0 ? '+' : ''}{subtitleDelay.toFixed(1)} s</output>

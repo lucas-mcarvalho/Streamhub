@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useRef, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, Loader2, Play, Search, Users } from 'lucide-react'
 import { api, fmtBytes, type Download, type WatchFile, type WatchStatus } from '../api'
@@ -47,11 +47,13 @@ function FilePicker({ files, current, onPick }: { files: WatchFile[]; current?: 
  * Assistir sem guardar: acompanha o torrent até o começo do vídeo chegar e abre o player.
  * O vídeo é apagado alguns minutos depois que o player fecha; Cancelar apaga na hora.
  */
-export default function TorrentWatch({ download, season, episode, onClose }: {
-  download: Download; season?: number | null; episode?: number | null; onClose: () => void
+export default function TorrentWatch({ download, season, episode, initialFile, animeId, advertised, onClose }: {
+  download: Download; initialFile?: number; animeId?: string; advertised?: string; season?: number | null; episode?: number | null; onClose: () => void
 }) {
   const nav = useNavigate()
-  const [file, setFile] = useState<number | null>(null)
+  const start = useRef(Date.now())
+  const changedFile = useRef(false)
+  const [file, setFile] = useState<number | null>(initialFile ?? null)
   const [choosing, setChoosing] = useState(false)
   const [st, setSt] = useState<WatchStatus>()
   const [err, setErr] = useState<string>()
@@ -70,10 +72,16 @@ export default function TorrentWatch({ download, season, episode, onClose }: {
         .then((s) => {
           if (dead) return
           setSt(s); setErr(undefined)
-          if (s.phase === 'READY' && s.fileId) { onClose(); nav(`/watch/${s.fileId}`); return }
+          if (s.phase === 'READY' && s.fileId) {
+            const captions = animeId && !changedFile.current
+              ? { anime: animeId, ep: episode ?? 1, movie: episode == null } : undefined
+            onClose()
+            nav(`/watch/${s.fileId}`, { state: { advertised, startedAt: start.current, captions } })
+            return
+          }
           if (s.phase === 'ERROR' || s.phase === 'CHOOSE') return
           if (s.fileIndex != null && file == null) { setFile(s.fileIndex); return } // fixa a escolha automática
-          timer = window.setTimeout(load, 1000)
+          timer = window.setTimeout(load, s.phase === 'METADATA' ? 450 : 750)
         })
         .catch((e) => { if (!dead) { setErr((e as Error).message); timer = window.setTimeout(load, 2500) } })
     }
@@ -88,7 +96,7 @@ export default function TorrentWatch({ download, season, episode, onClose }: {
     onClose()
   }
   const cancelBtn = <button className={btnGhost} disabled={cancelling} onClick={cancel}>{cancelling ? 'Cancelando…' : 'Cancelar'}</button>
-  const pick = (i: number) => { setChoosing(false); setSt((s) => (s ? { ...s, phase: 'BUFFERING', buffered: 0 } : s)); setFile(i) }
+  const pick = (i: number) => { changedFile.current = i !== initialFile; setChoosing(false); setSt((s) => (s ? { ...s, phase: 'BUFFERING', buffered: 0 } : s)); setFile(i) }
   const peers = st && (st.seeds != null || st.peers != null) && (
     <span className="inline-flex items-center gap-1"><Users size={12} />{st.seeds ?? 0} fontes · {st.peers ?? 0} baixando</span>
   )

@@ -41,7 +41,7 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - Escolha do disco e da pasta de destino **a cada download**, com espaço livre e bloqueio por falta de espaço.
 - **Seletor de episódios**: em pacotes de temporada, o download pausa assim que a lista de arquivos chega e você marca só o que quer baixar (também disponível depois, pelo botão **Episódios**).
 - Progresso em tempo real (SSE), velocidade, tempo estimado, pausar, retomar, cancelar e apagar arquivos.
-- **Assistir sem guardar**: o botão **Assistir** de cada resultado da busca toca o vídeo direto do torrent. O qBittorrent baixa o vídeo em ordem (download sequencial, primeira e última peças antes, sem fila), o player abre quando o começo chega (4% do arquivo, entre 16 e 64 MB) e cada trecho espera as peças dele. Em pacotes, você escolhe o episódio e só ele é baixado. Nada fica salvo: o vídeo não aparece na biblioteca nem em Downloads e é apagado (torrent e arquivos) 10 minutos depois que o player fecha; **Cancelar** na tela de preparação apaga na hora. Clicar em **Baixar** no mesmo torrent o transforma num download normal.
+- **Assistir sem guardar**: o botão **Assistir** de cada resultado da busca toca o vídeo direto do torrent. O qBittorrent baixa o vídeo em ordem (download sequencial, primeira e última peças antes, sem fila), o player abre quando o começo chega (1% do arquivo, entre 4 e 16 MiB) e cada trecho espera as peças dele. Em pacotes, você escolhe o episódio e só ele é baixado. Nada fica salvo: o vídeo não aparece na biblioteca nem em Downloads e é apagado (torrent e arquivos) 10 minutos depois que o player fecha; **Cancelar** na tela de preparação apaga na hora. Clicar em **Baixar** no mesmo torrent o transforma num download normal.
 
 **Armazenamento**
 - Raízes autorizadas, pastas registradas por tipo (filme, série, anime, geral) e pasta padrão por tipo.
@@ -286,3 +286,18 @@ O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (var
 - O progresso de reprodução fica salvo no navegador.
 - Elenco e diretores vêm do TMDB; animes não exibem elenco.
 - Não testado no Windows.
+
+### Addons de anime no navegado
+
+Em **Configurações → Addons de anime**, cole o link HTTPS ou stremio:// que termina em /manifest.json. O teste consulta o manifesto e verifica o recurso stream, os tipos e os identificadores. Não garante disponibilidade de um episódio. Só use serviços confiáveis e conteúdo autorizado. Links configurados podem conter tokens e são armazenados no localStorage deste navegador. Não compartilhe o perfil com outras pessoas.
+
+Em um título do AniList, escolha **Assistir online**. Informe o episódio e use **Buscar** ou os botões de avanço. Os filtros usam o texto das fontes. A resolução indicada na lista vem do anúncio. Durante a reprodução, as dimensões vêm do vídeo decodificado e podem mudar com a qualidade adaptativa. Isso não detecta upscale.
+
+- As consultas saem do navegador em paralelo, sem as credenciais da API do StreamHub. O servidor do addon precisa aceitar CORS. Para Kitsu e IMDb, o navegador consulta o ani.zip com o ID do AniList. Mapeamentos ficam em memória por uma hora e fontes por 90 segundos. O limite por requisição é 6,5 segundos.
+- Links HTTPS diretos usam os controles do navegador. Playlists .m3u8 usam HLS nativo ou hls.js. Não há proxy de cabeçalhos, transcodificação ou histórico para links diretos.
+- Torrents com infoHash v1 usam o fluxo temporário do qBittorrent, com fileIdx quando disponível. A descoberta usa DHT e rastreadores públicos reconhecidos quando fornecidos pelo addon. O tamanho pode ser desconhecido antes de receber os metadados.
+
+
+Em **Assistir online**, o player procura legendas por IMDb, temporada e episódio via OpenSubtitles v3. Uma faixa identificada como brasileira pode ser ativada automaticamente na ausência de uma faixa interna identificada como PT-BR. Português genérico fica disponível para escolha. Em **Legenda**, também é possível importar SRT e VTT em UTF-8 e ajustar o tempo. A busca não bloqueia o vídeo. Os horários da legenda podem divergir entre versões.
+
+A reprodução temporária de pacotes prioriza somente o arquivo escolhido. Para MKV, o player pode começar sem esperar pela última peça. Os demais formatos continuam aguardando o índice final. A medição de preparação começa após o cadastro do torrent e termina no primeiro evento de reprodução.

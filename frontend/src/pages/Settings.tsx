@@ -1,3 +1,4 @@
+import { AddonSettings } from '../components/AnimeOnline'
 import { useEffect, useState } from 'react'
 import { api, type Indexer, type Integration } from '../api'
 import { btn, btnGhost, input, Modal, Notice, PageTitle, Spinner } from '../components/ui'
@@ -144,6 +145,7 @@ export default function Settings() {
       <p className="mb-3 text-sm text-zinc-400">Credenciais são guardadas cifradas no banco. Chaves do Prowlarr/Sonarr/Radarr são lidas automaticamente do config.xml quando disponível.</p>
       <div className="mb-8 space-y-3">{ints.loading ? <Spinner /> : ints.data?.map((i) => <IntegrationRow key={i.service} it={i} onSaved={ints.reload} />)}</div>
 
+      <AddonSettings />
       <PlaybackSettings />
 
       <div className="mb-2 flex items-center justify-between">

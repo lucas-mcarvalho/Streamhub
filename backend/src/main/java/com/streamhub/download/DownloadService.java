@@ -56,13 +56,9 @@ public class DownloadService {
     }
 
     private static final java.util.regex.Pattern VIDEO_FILE = java.util.regex.Pattern.compile("(?i).+\\.(mkv|mp4|m4v|avi|mov|webm|ts|wmv)$");
-    /**
-     * Quanto do começo do vídeo precisa ter chegado antes de abrir o player (4% do arquivo, entre 16 e 64 MB).
-     * Com muitos peers, cada um baixa uma peça inteira e os lentos seguram o trecho contínuo: uma folga maior evita
-     * que o vídeo pare logo depois de começar.
-     */
+    /** Um por cento, entre 4 e 16 MiB. A leitura continua protegida por peça. */
     static long bufferNeeded(long size) {
-        return Math.min(size, Math.max(16L << 20, Math.min(64L << 20, size / 25)));
+        return Math.min(size, Math.max(4L << 20, Math.min(16L << 20, size / 100)));
     }
 
     private final DownloadRepository repo;
@@ -297,8 +293,18 @@ public class DownloadService {
      * Assistir um vídeo do torrent enquanto ele baixa. Sem {@code file}, escolhe sozinho quando dá (um só vídeo, ou o
      * episódio pedido); senão devolve a lista para escolher. O vídeo escolhido passa a baixar em ordem, do começo.
      */
+    // Encontra o magnet assim que o qBittorrent devolver a tag, sem esperar o ciclo de dois segundos.
+    private synchronized Download refreshWatch(long id) {
+        Download d = get(id);
+        if (d.getHash() == null && d.isWatchOnly() && !"ERROR".equals(d.getStatus())) {
+            applyTorrent(d, qbit.info());
+        }
+        return d;
+    }
+
     public WatchStatus watch(long id, Integer file, Integer season, Integer episode) {
         Download d = get(id);
+        if (d.getHash() == null) d = refreshWatch(id);
         if (d.getSavePath() != null) pieces.touch(Path.of(d.getSavePath()));   // a tela de preparação está aberta
         if ("ERROR".equals(d.getStatus())) {
             return WatchStatus.simple("ERROR", d.getErrorMessage() == null ? "O download falhou" : d.getErrorMessage(), 0, null, null);
@@ -324,11 +330,8 @@ public class DownloadService {
         Integer prio = raw.stream().filter(f -> Integer.valueOf(idx).equals(J.integer(f.get("index"))))
             .map(f -> J.integer(f.get("priority"))).findFirst().orElse(null);
         boolean stopped = d.isAwaitingSelection() || Set.of("SELECTING", "PAUSED").contains(d.getStatus());
-        if (stopped || (wf.progress() < 1.0 && (prio == null || prio != STREAM_PRIORITY))) {
-            // trocou de episódio: o assistido antes para de baixar (o que já chegou fica), senão viria primeiro na ordem
-            List<Integer> demote = raw.stream().filter(f -> Integer.valueOf(STREAM_PRIORITY).equals(J.integer(f.get("priority"))))
-                .filter(f -> !(J.dbl(f.get("progress")) != null && J.dbl(f.get("progress")) >= 1.0))
-                .map(f -> J.integer(f.get("index"))).filter(i -> i != null && i != idx).toList();
+        List<Integer> demote = otherFiles(raw, idx, d.isWatchOnly());
+        if (stopped || !demote.isEmpty() || (wf.progress() < 1.0 && (prio == null || prio != STREAM_PRIORITY))) {
             prepareStream(id, idx, demote);
         }
 
@@ -348,7 +351,7 @@ public class DownloadService {
             var span = pieces.spanOf(d.getHash(), wf.name());
             if (span.isPresent()) {
                 buffered = pieces.contiguous(span.get(), 0);
-                tail = pieces.tailReady(span.get());
+                tail = TorrentPieces.canStartSequentially(abs) || pieces.tailReady(span.get());
             } else {
                 buffered = 0;
                 tail = false;
@@ -356,9 +359,19 @@ public class DownloadService {
         }
         boolean ready = fileId != null && (wf.progress() >= 1.0 || (buffered >= needed && tail));
         String msg = ready ? "Pronto para assistir" : fileId == null && wf.progress() >= 1.0 ? "O arquivo não foi encontrado no disco"
-            : "Baixando o começo do vídeo…";
+            : buffered >= needed && !tail ? "Aguardando o índice no fim do vídeo…" : "Baixando o começo do vídeo…";
         return new WatchStatus(ready ? "READY" : "BUFFERING", msg, videos, idx, ready ? fileId : null, wf.name(), wf.size(),
             buffered, needed, wf.progress(), speed, seeds, peers);
+    }
+
+    // Em pacotes temporários até arquivos com prioridade normal competem com o episódio escolhido.
+    // Em downloads permanentes mantemos a seleção original do usuário.
+    static List<Integer> otherFiles(List<Map<String, Object>> raw, int chosen, boolean temporary) {
+        return raw.stream().filter(f -> {
+            Integer p = J.integer(f.get("priority"));
+            return p != null && (temporary ? p > 0 : p == STREAM_PRIORITY);
+        }).filter(f -> temporary || J.dbl(f.get("progress")) == null || J.dbl(f.get("progress")) < 1.0)
+          .map(f -> J.integer(f.get("index"))).filter(i -> i != null && i != chosen).toList();
     }
 
     static List<WatchFile> videoFiles(List<Map<String, Object>> raw) {

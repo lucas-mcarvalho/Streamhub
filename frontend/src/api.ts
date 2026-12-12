@@ -12,7 +12,7 @@ export type Season = { number: number; name: string; episodeCount: number; airDa
 export type Episode = { number: number; name: string; overview?: string; airDate?: string; stillUrl?: string; runtime?: number }
 export type GuideEpisode = { season: number; number: number; absolute: number; name: string; overview?: string; stillUrl?: string; runtime?: number }
 export type Release = {
-  guid: string; title: string; resolution: string; source?: string; codec?: string; sizeBytes: number
+  fileIdx?: number; guid: string; title: string; resolution: string; source?: string; codec?: string; sizeBytes: number
   seeders?: number; leechers?: number; indexer: string; indexerId: number; publishDate?: string
   magnetUrl?: string; downloadUrl?: string; infoUrl?: string; audioHints: string[]; subtitleHints: string[]
   season?: number; seasonEnd?: number; episode?: number
