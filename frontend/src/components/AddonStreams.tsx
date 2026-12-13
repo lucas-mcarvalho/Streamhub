@@ -9,20 +9,24 @@ import StreamCheckModal, { type WatchContext } from './StreamCheckModal'
 
 const RES_ORDER: Record<string, number> = { '4K': 4, '1440p': 3.5, '1080p': 3, '720p': 2, '480p': 1 }
 const resRank = (r?: string) => (r ? RES_ORDER[r] ?? 0 : 0)
+/** Na ordem recomendada o Full HD vem primeiro: 4K pesa 15–60 GB por filme e nem todo aparelho toca; depois 4K, depois 720p. */
+const PREFERRED: Record<string, number> = { '1080p': 3, '1440p': 2.8, '4K': 2.6, '720p': 2, '480p': 1 }
+const preferRank = (r?: string) => (r ? PREFERRED[r] ?? 0 : 0)
 type Sort = 'best' | 'addon' | 'quality' | 'seeders'
 
-const PT_BR = /pt[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|\blegendado\b|\bdublado\b|\bpob\b|\bbr\b/i
+// 🇵🇹 é a bandeira que o Torrentio usa para português; Comando, BluDV e Mico-Leão são sites brasileiros (lançamentos dual áudio)
+const PT_BR = /pt[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|🇵🇹|\blegendado\b|\bdublado\b|\bnacional\b|\bpob\b|\bbr\b|\bcomando\b|\bbludv\b|mico[- ]?le[aã]o/i
 /** A fonte diz ter áudio ou legenda em português do Brasil (no nome, na descrição ou nas faixas informadas). */
 export const isPtBr = (s: AddonStream) =>
   PT_BR.test([s.name, s.description, s.filename, ...s.audioHints, ...s.subtitleHints].filter(Boolean).join(' '))
 
 const VERDICT_SCORE = { ESTAVEL: 20, ATENCAO: 0, INSTAVEL: -60, OFFLINE: -300 } as const
 /**
- * Ordem recomendada: a melhor qualidade primeiro (a real, se a fonte já foi testada), depois PT-BR, fontes que tocam na
+ * Ordem recomendada: a melhor qualidade primeiro, com Full HD na frente do 4K (a real, se a fonte já foi testada), depois PT-BR, fontes que tocam na
  * hora e torrents com mais gente compartilhando. Uma fonte reprovada no teste vai para o fim.
  */
 function score(s: AddonStream, c?: StreamCheck) {
-  let v = resRank(c?.resolution ?? s.resolution) * 100
+  let v = preferRank(c?.resolution ?? s.resolution) * 100
   if (isPtBr(s)) v += 40
   if (s.kind === 'HTTP') v += 15
   if (s.kind === 'TORRENT') v += s.seeders == null ? 0 : s.seeders >= 20 ? 15 : s.seeders >= 5 ? 5 : -40
