@@ -1,0 +1,70 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Loader2, Star, X } from 'lucide-react'
+
+/** Peças visuais do app (seguem o tema: cores pelas variáveis CSS). */
+
+export const btn = 'press inline-flex items-center justify-center gap-2 rounded-xl bg-accent-500 px-4 py-2.5 text-sm font-bold text-onaccent shadow-lg shadow-accent-500/25 disabled:opacity-50'
+export const btnGhost = 'press inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface2/70 px-4 py-2.5 text-sm font-semibold text-fg disabled:opacity-50'
+export const input = 'w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-fg outline-none placeholder:text-muted focus:border-accent-500'
+export const card = 'rounded-2xl border border-line/60 bg-surface'
+
+export function Spinner({ label, className = '' }: { label?: string; className?: string }) {
+  return <div className={`flex items-center justify-center gap-2 py-6 text-sm text-muted ${className}`}><Loader2 size={18} className="animate-spin text-accent-400" />{label}</div>
+}
+
+export function Notice({ text, action }: { text: string; action?: ReactNode }) {
+  return <div className={`${card} p-4 text-sm text-muted`}>{text}{action && <div className="mt-3">{action}</div>}</div>
+}
+
+export function Chip({ children, on, onClick }: { children: ReactNode; on?: boolean; onClick?: () => void }) {
+  return (
+    <button type="button" onClick={onClick}
+      className={`press shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold ${on ? 'bg-accent-500 text-onaccent' : 'bg-surface2 text-fg/85'}`}>{children}</button>
+  )
+}
+
+export function Pill({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'accent' | 'good' | 'warn' | 'bad' }) {
+  const cls = { plain: 'bg-fg/10 text-fg/80', accent: 'bg-accent-500/15 text-accent-400', good: 'bg-emerald-500/15 text-emerald-500', warn: 'bg-amber-500/15 text-amber-500', bad: 'bg-red-500/15 text-red-500' }[tone]
+  return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-bold ${cls}`}>{children}</span>
+}
+
+export function Score({ value }: { value?: number }) {
+  if (!value) return null
+  return <span className="inline-flex items-center gap-0.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-bold text-white backdrop-blur"><Star size={10} className="fill-amber-400 text-amber-400" />{value.toFixed(1).replace('.', ',')}</span>
+}
+
+/** Imagem com carregamento suave e um fundo enquanto não chega. */
+export function Img({ src, alt = '', className = '' }: { src?: string; alt?: string; className?: string }) {
+  if (!src) return <div className={`shimmer ${className}`} />
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className={`bg-surface2 object-cover ${className}`}
+    onLoad={(e) => e.currentTarget.classList.add('animate-fade')} onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
+}
+
+/** Painel que sobe de baixo (padrão de app de celular). Fecha no X, tocando fora ou no voltar do Android. */
+export function Sheet({ title, subtitle, onClose, children, tall }: { title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; tall?: boolean }) {
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const back = () => { close.current(); return true }
+    backStack.push(back)
+    return () => { document.body.style.overflow = prev; const i = backStack.lastIndexOf(back); if (i >= 0) backStack.splice(i, 1) }
+  }, [])
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 animate-fade" onClick={onClose}>
+      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
+        className={`safe-bottom flex w-full max-w-2xl animate-up flex-col rounded-t-3xl border-t border-line/60 bg-canvas ${tall ? 'h-[92dvh]' : 'max-h-[88dvh]'}`}>
+        <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-line" />
+        <div className="flex items-start gap-3 px-5 pb-3 pt-3">
+          <div className="min-w-0 flex-1"><h2 className="text-lg font-bold leading-tight">{title}</h2>{subtitle && <div className="mt-0.5 text-xs text-muted">{subtitle}</div>}</div>
+          <button onClick={onClose} aria-label="Fechar" className="press rounded-full bg-surface2 p-2 text-muted"><X size={18} /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+/** Pilha do botão voltar do Android: painéis abertos fecham antes de a tela voltar. */
+export const backStack: (() => boolean)[] = []
