@@ -16,6 +16,8 @@ type Sort = 'best' | 'addon' | 'quality' | 'seeders'
 
 // 🇵🇹 é a bandeira que o Torrentio usa para português; Comando, BluDV e Mico-Leão são sites brasileiros (lançamentos dual áudio)
 const PT_BR = /pt[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|🇵🇹|\blegendado\b|\bdublado\b|\bnacional\b|\bpob\b|\bbr\b|\bcomando\b|\bbludv\b|mico[- ]?le[aã]o/i
+/** Áudio em português, pela leitura do servidor ("Dublado", "Áudio: Português", DUAL dos sites brasileiros...). */
+export const isDub = (s: AddonStream) => s.audioHints.includes('Português')
 /** A fonte diz ter áudio ou legenda em português do Brasil (no nome, na descrição ou nas faixas informadas). */
 export const isPtBr = (s: AddonStream) =>
   PT_BR.test([s.name, s.description, s.filename, ...s.audioHints, ...s.subtitleHints].filter(Boolean).join(' '))
@@ -53,6 +55,7 @@ function StreamRow({ s, check, onPick }: { s: AddonStream; check?: StreamCheck; 
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <Pill cls="bg-accent-500/15 text-accent-300">{s.addonName}</Pill>
           {isPtBr(s) && <Pill cls="bg-emerald-500/15 text-emerald-300">PT-BR</Pill>}
+          {isDub(s) && <Pill cls="bg-sky-500/15 text-sky-300">Dublado</Pill>}
           {check && <StabilityBadge check={check} />}
           {s.kind === 'TORRENT' && <Pill><Magnet size={10} className="mr-0.5 inline" />Torrent</Pill>}
           {s.kind === 'HTTP' && <Pill><Server size={10} className="mr-0.5 inline" />Direto</Pill>}
@@ -61,7 +64,7 @@ function StreamRow({ s, check, onPick }: { s: AddonStream; check?: StreamCheck; 
           {s.seeders != null && <Pill cls={seedCls}>{s.seeders} seeders</Pill>}
           {s.codec && <Pill>{s.codec}</Pill>}
           {s.source && <Pill>{s.source}</Pill>}
-          {[...s.audioHints, ...s.subtitleHints].slice(0, 3).map((h) => <Pill key={h}>{h}</Pill>)}
+          {[...s.audioHints.filter((h) => h !== 'Português'), ...s.subtitleHints].slice(0, 3).map((h) => <Pill key={h}>{h}</Pill>)}
         </div>
       </div>
       <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={onPick}
@@ -85,6 +88,7 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
   const [res, setRes] = useState('')
   const [kind, setKind] = useState<'' | 'HTTP' | 'TORRENT'>('')
   const [ptbr, setPtbr] = useState(false)
+  const [dub, setDub] = useState(false)
   const [text, setText] = useState('')
   const [sort, setSort] = useState<Sort>('best')
   const [picked, setPicked] = useState<AddonStream>()
@@ -97,13 +101,13 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
   const shown = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
     const l = streams.filter((s) => (addon === 'all' || s.addonId === addon) && (!res || (res === 'outros' ? !RES_ORDER[s.resolution] || s.resolution === '480p' : s.resolution === res))
-      && (!kind || s.kind === kind) && (!ptbr || isPtBr(s))
+      && (!kind || s.kind === kind) && (!ptbr || isPtBr(s)) && (!dub || isDub(s))
       && (!words.length || words.every((w) => [s.name, s.description, s.filename, s.addonName, ...s.audioHints, ...s.subtitleHints].join(' ').toLowerCase().includes(w))))
     if (sort === 'best') return [...l].sort((a, b) => score(b, checks[b.key]) - score(a, checks[a.key]) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     if (sort === 'quality') return [...l].sort((a, b) => resRank(b.resolution) - resRank(a.resolution) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     if (sort === 'seeders') return [...l].sort((a, b) => (b.seeders ?? -1) - (a.seeders ?? -1))
     return l
-  }, [streams, addon, res, kind, ptbr, text, sort, checks])
+  }, [streams, addon, res, kind, ptbr, dub, text, sort, checks])
 
   const waiting = pending.length > 0 && (
     <div className="mb-3 flex items-center gap-2 text-xs text-zinc-400"><Loader2 size={14} className="animate-spin" />
@@ -132,6 +136,7 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
         <button className={chip(kind === 'HTTP')} onClick={() => setKind(kind === 'HTTP' ? '' : 'HTTP')} title="Tocam na hora, pelo servidor">Diretas</button>
         <button className={chip(kind === 'TORRENT')} onClick={() => setKind(kind === 'TORRENT' ? '' : 'TORRENT')} title="Baixam em ordem pelo qBittorrent enquanto tocam">Torrents</button>
         <button className={chip(ptbr)} onClick={() => setPtbr(!ptbr)} title="Fontes que dizem ter áudio ou legenda em português do Brasil. As outras também servem: o player busca legenda PT-BR sozinho.">PT-BR</button>
+        <button className={chip(dub)} onClick={() => setDub(!dub)} title="Só as fontes com áudio em português: dubladas ou DUAL (português e inglês)">Dublado ({streams.filter(isDub).length})</button>
         <select className="ml-auto rounded-lg border border-line bg-surface2/60 px-2 py-1 text-xs" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Ordenar fontes">
           <option value="best">Recomendadas</option><option value="quality">Melhor qualidade</option><option value="seeders">Mais seeders</option><option value="addon">Ordem dos addons</option>
         </select>

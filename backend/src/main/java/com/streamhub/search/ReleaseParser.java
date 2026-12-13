@@ -39,11 +39,37 @@ public final class ReleaseParser {
         List<String> out = new ArrayList<>();
         // em releases multi-legendas ("[ENG][POR-BR][SPA-LA]..."), as siglas de idioma são das legendas, não do áudio
         boolean multiSub = multiSub(t);
-        if (has(t, multiSub ? "dual|dublado|dubbed|\\bnacional\\b" : "dual|dublado|dubbed|pt-?br(?!.?(sub|leg))|portuguese(?!.?sub)|\\bnacional\\b")) out.add("Português");
+        if (portugueseAudio(t, multiSub)) out.add("Português");
         if (!multiSub && has(t, "multi(?!.?sub)")) out.add("Multi");
         if (!multiSub && has(t, "\\beng(lish)?\\b")) out.add("Inglês");
         if (has(t, "\\bjap(anese)?\\b|\\bjpn\\b")) out.add("Japonês");
         return out;
+    }
+
+    /** Dizem com todas as letras que o áudio é português ("Dublado", "Áudio: Português", "🌎 Português" do FrostStream). */
+    private static final String PT_AUDIO = "dublad[oa]|dublagem|\\bnacional\\b|[áa]udio:?\\s*(pt|portugu)|🌎\\s*portugu";
+    /** Sites brasileiros: o "DUAL" deles é português + inglês. */
+    private static final String BR_SITE = "\\bcomando\\b|\\bbludv\\b|mico.?le[aã]o|🇧🇷";
+    /** Sinais de que o "Dual Audio" é de outro par de idiomas (hindi + inglês, inglês + japonês dos fansubs de anime...). */
+    private static final String OTHER_DUAL = "hindi|tamil|telugu|turk|\\bita\\b|\\brus\\b|\\bukr\\b|\\bjap(anese)?\\b|\\bjpn\\b|\\bkor(ean)?\\b"
+        + "|\\blat(ino|am)?\\b|castellano|espa[ñn]ol|spanish|\\bcr\\b|crunchyroll|funimation|hidive"
+        + "|(eng(lish)?|ger(man)?|spa(nish)?|fre(nch)?).?dub|(^|\\s)\\[[^\\]]+\\]\\s+\\S";
+    /** Bandeiras de idioma (o Torrentio lista as do lançamento): se há bandeiras e nenhuma é de português, o DUAL é outro. */
+    private static final Pattern FLAG = Pattern.compile("[\\x{1F1E6}-\\x{1F1FF}]{2}");
+
+    /**
+     * Áudio em português. "Dubbed" sozinho não basta (costuma ser dublagem em inglês) e "Dual" vale como o padrão
+     * brasileiro (português + inglês) só quando nada indica outro par de idiomas. Legendado sem dublagem não conta.
+     */
+    static boolean portugueseAudio(String t, boolean multiSub) {
+        if (has(t, PT_AUDIO)) return true;
+        boolean subOnly = has(t, "legendad|\\bleg\\b") && !has(t, "\\bdual\\b");
+        if (!multiSub && !subOnly && has(t, "pt-?br(?!.?(sub|leg))|portuguese(?!.?sub)")) return true;
+        if (!has(t, "\\bdual\\b")) return false;
+        if (has(t, BR_SITE)) return true;
+        // o Torrentio ("⚙️ Site") sempre marca 🇵🇹 quando o lançamento é em português
+        boolean otherFlags = (FLAG.matcher(t).find() || t.contains("⚙️")) && !has(t, "🇵🇹");
+        return !multiSub && !otherFlags && !has(t, OTHER_DUAL);
     }
 
     static final String SUB_PT_BR = "Legenda PT-BR";

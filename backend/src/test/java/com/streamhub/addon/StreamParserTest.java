@@ -15,7 +15,7 @@ class StreamParserTest {
     void torrentStreamWithStatsInTitle() {
         var p = StreamParser.parse(1, "Fontes", Map.of(
             "name", "Fontes\n4k HDR",
-            "title", "Movie.2023.2160p.WEB-DL.DV.HDR10.HEVC.DUAL-XYZ\n👤 87 💾 14.2 GB ⚙️ Tracker",
+            "title", "Movie.2023.2160p.WEB-DL.DV.HDR10.HEVC.DUAL-XYZ\n👤 87 💾 14.2 GB ⚙️ Tracker Dual Audio / 🇬🇧 / 🇵🇹",
             "infoHash", "AABBCCDDEEFF00112233445566778899AABBCCDD", "fileIdx", 2,
             "sources", List.of("tracker:udp://tracker.example:1337/announce", "dht:AABB")));
         assertNotNull(p);

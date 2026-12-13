@@ -43,6 +43,30 @@ class ReleaseParserTest {
     }
 
     @Test
+    void portugueseAudioOnlyWhenTheReleaseSaysSo() {
+        // dublagem brasileira, do jeito que cada addon escreve
+        assertTrue(ReleaseParser.audio("Dune.Part.Two.2024.1080p.WEBRip.Dublado.mkv").contains("Português"));
+        assertTrue(ReleaseParser.audio("Torrentio 4k Duna - Parte 2 2024 WEB-DL 2160p DUAL 5.1 ⚙️ BluDV Dual Audio / 🇬🇧 / 🇵🇹").contains("Português"));
+        assertTrue(ReleaseParser.audio("Breaking Bad 2008 - 1ª Temporada Completa [1080p] WWW.BLUDV.COM Breaking.Bad.S01E01.1080p.BluRay.DUAL ⚙️ Comando").contains("Português"));
+        assertTrue(ReleaseParser.audio("FrostStream 1080p 🎬 A Origem (2010) 🌊 Nower 🌎 Português e Inglês").contains("Português"));
+        assertTrue(ReleaseParser.audio("Nika 1080p 🎬 Frieren T01 EP01 (2023) 🔊 Dublado · Áudio: Português 🔗 MP4").contains("Português"));
+        // não é áudio em português
+        assertTrue(ReleaseParser.audio("Nika 1080p 🎬 Frieren T01 EP01 (2023) 💬 Legendado · embutida (PT-BR) 🔗 MP4").isEmpty());
+        assertTrue(ReleaseParser.audio("FrostStream 720p 🎬 Duna: Parte Dois - 2024 🌊 Argon 🧩 Legendado").isEmpty());
+        assertTrue(ReleaseParser.audio("Breaking Bad (2008) S01-S05 1080p BluRay REMUX Dual Audio [Hindi+Eng]").stream().noneMatch("Português"::equals));
+        assertTrue(ReleaseParser.audio("Dune Part Two 2024 720p BluRay x264 DuaL-TURKO").stream().noneMatch("Português"::equals));
+        assertTrue(ReleaseParser.audio("[Yameii] Frieren - Beyond Journey's End - S01E01 [English Dub] [CR WEB-DL 1080p] Dubbed").stream().noneMatch("Português"::equals));
+        assertTrue(ReleaseParser.audio("Sousou no Frieren - Beyond Journeys End S1 Ger Dub (1080p) HDR Dubbed").stream().noneMatch("Português"::equals));
+        assertTrue(ReleaseParser.audio("Torrentio 1080p [Salieri] Frieren - Beyond Journey's End S1 - BD (1080p) (HDR) [Dual Audio]").isEmpty());
+        assertTrue(ReleaseParser.audio("One Piece S01E1097-E1108 1080p CR WEB-DL DDP2.0 H 264 DUAL-VARYG (Dual-Audio Multi-Subs)").isEmpty());
+        assertTrue(ReleaseParser.audio("Torrentio 1080p Duna.Parte.dos.2024.1080p-Dual-Lat 👤 6 💾 2.34 GB ⚙️ TorrentGalaxy Dual Audio / 🇲🇽").isEmpty());
+        assertTrue(ReleaseParser.audio("Frieren Beyond Journeys End S01 Season 1 1080p CR WEBRip Dual Audio 10bits x265-Rapta").isEmpty());
+        assertTrue(ReleaseParser.audio("Inception 3D BluRay 1080p Half SBS DTS TehDiNGO DUAL ASM 👤 3 💾 9.83 GB ⚙️ ThePirateBay Dual Audio").isEmpty());
+        assertTrue(ReleaseParser.audio("Movie.2020.1080p.WEB-DL.DUAL ⚙️ ThePirateBay Dual Audio / 🇬🇧 / 🇵🇹").contains("Português"));
+        assertTrue(ReleaseParser.audio("Torrentio 1080p [Erai-raws] One Piece - 1089 ~ 1104 [1080p][BATCH][Multiple Subtitle] [ENG][POR-BR] 🇬🇧 / 🇵🇹").isEmpty());
+    }
+
+    @Test
     void parsesSeasons() {
         assertEquals(1, ReleaseParser.season("Black.Clover.S01.1080p").season());
         assertEquals(3, ReleaseParser.season("Show.S03E12.720p").season());
