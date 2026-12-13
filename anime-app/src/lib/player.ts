@@ -8,6 +8,8 @@ export type PlayRequest = {
   ref: string; title: string; cover?: string; banner?: string
   episode?: number; episodeTitle?: string; label: string
   source: Source; subtitles: Subtitle[]; skips: Skip[]; hasNext: boolean
+  /** fonte de torrent já iniciada no aparelho: o player lê pelo endereço local */
+  torrent?: { hash: string; url: string }
 }
 export type Closed = { position: number; duration: number; ended: boolean; next: boolean; width?: number; height?: number }
 
@@ -37,12 +39,13 @@ export function play(r: PlayRequest) {
   current = r
   const s = getSettings()
   const start = load<number>(POS_KEY(r.ref, r.episode), 0)
+  const url = r.torrent?.url ?? r.source.url
   const payload = {
-    url: r.source.url, headers: r.source.headers, title: r.title, subtitle: r.label,
-    advertised: r.source.resolution || 0, ptbr: r.source.ptbr, hls: /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(r.source.url ?? ''), subtitles: r.subtitles, skips: r.skips, startMs: Math.max(0, Math.round(start * 1000)),
+    url, headers: r.torrent ? {} : r.source.headers, torrent: !!r.torrent, torrentHash: r.torrent?.hash, title: r.title, subtitle: r.label,
+    advertised: r.source.resolution || 0, ptbr: r.source.ptbr, hls: !r.torrent && /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(url ?? ''), subtitles: r.subtitles, skips: r.skips, startMs: Math.max(0, Math.round(start * 1000)),
     hasNext: r.hasNext, autoSkip: s.autoSkip, subtitleSize: s.subtitleSize, addon: r.source.addon,
   }
   if (window.Native) { window.Native.play(JSON.stringify(payload)); return }
   // navegador (desenvolvimento): abre o vídeo numa aba
-  window.open(r.source.url, '_blank', 'noopener')
+  window.open(url, '_blank', 'noopener')
 }

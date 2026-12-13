@@ -18,8 +18,9 @@ android {
         applicationId = "com.streamhub.anime"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // a mesma versão da release do GitHub (o app compara com ela ao procurar atualização)
+        versionCode = 7
+        versionName = (findProperty("appVersionName") as String?) ?: "0.7.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) {
@@ -33,6 +34,8 @@ android {
     }
     buildTypes {
         release {
+            // só para testar a versão final no emulador (-PdebuggableRelease=true); a release publicada não usa
+            isDebuggable = findProperty("debuggableRelease") == "true"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -46,9 +49,12 @@ android {
     kotlinOptions { jvmTarget = "17" }
     // o app web vem pronto em assets/www: não comprimir acelera a abertura
     androidResources { noCompress += listOf("js", "css", "html") }
+    // a biblioteca do torrent é grande: comprimida no APK (o Android extrai ao instalar), o download cai pela metade
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 val media3 = "1.5.1"
+val libtorrent = "2.1.0-39"
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
@@ -58,4 +64,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // torrent no próprio celular (libtorrent); as bibliotecas nativas de cada processador
+    implementation("org.libtorrent4j:libtorrent4j:$libtorrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrent")
+    implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$libtorrent")
 }

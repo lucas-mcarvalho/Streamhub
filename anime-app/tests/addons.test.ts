@@ -58,3 +58,32 @@ test('ponte: nome-base e episódio pela temporada da série', () => {
   assert.equal(episodeIn(flat, { types: [], ids: [], episode: 1, absolute: 171 }, false)?.id, 'x171')
   assert.equal(episodeIn(flat, { types: [], ids: [], episode: 170 }, true)?.id, 'x170')
 })
+
+test('POR-BR dos releases multi-legendas conta como PT-BR', () => {
+  assert.equal(parseStream({ infoHash: 'a'.repeat(40), title: '[Erai-raws] Show - 01 [1080p][Multiple Subtitle] [ENG][POR-BR][SPA-LA]' }, addon())!.ptbr, true)
+})
+
+test('fonte de torrent: hash, arquivo, trackers e o nome do arquivo para a legenda', async () => {
+  const { parseStream } = await import('../src/lib/addons')
+  const t = parseStream({
+    name: '[p2p] Aniscraper 1080P', description: '🎬 [SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE].mkv\n📏 1.5 GiB | 🌱 116',
+    infoHash: 'ABCDEF0123456789ABCDEF0123456789ABCDEF01', fileIdx: 2, sources: ['tracker:udp://t.test:1337/announce', 'dht:abc'],
+  }, addon())!
+  assert.equal(t.kind, 'TORRENT')
+  assert.equal(t.infoHash, 'abcdef0123456789abcdef0123456789abcdef01')
+  assert.equal(t.fileIdx, 2)
+  assert.deepEqual(t.trackers, ['udp://t.test:1337/announce'])
+  assert.equal(t.filename, '[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE].mkv')
+  assert.equal(t.seeders, 116)
+})
+
+test('torrent com muita gente compartilhando fica logo atrás do link direto; com pouca, bem atrás', () => {
+  const base = { key: 'k', addon: 'A', addonUrl: 'u', name: '', description: '', headers: {}, resolution: 1080, ptbr: false, dub: false, subtitles: [] }
+  const http = score({ ...base, kind: 'HTTP' })
+  const many = score({ ...base, kind: 'TORRENT', seeders: 120 })
+  const few = score({ ...base, kind: 'TORRENT', seeders: 1 })
+  assert.ok(http > many && many > few)
+  // 4K em torrent conta como 1080p; PT-BR pesa mais que a resolução entre os torrents
+  assert.equal(score({ ...base, kind: 'TORRENT', seeders: 120, resolution: 2160 }), many)
+  assert.ok(score({ ...base, kind: 'TORRENT', seeders: 20, ptbr: true }) > score({ ...base, kind: 'TORRENT', seeders: 120, resolution: 2160 }))
+})

@@ -13,6 +13,7 @@ import Browse from './pages/Browse'
 import Welcome from './components/Welcome'
 import { backStack } from './components/ui'
 import { installDefaults } from './lib/addons'
+import { checkUpdate } from './lib/update'
 import { applyTheme } from './lib/theme'
 import { getSettings, useSettings } from './lib/store'
 
@@ -81,7 +82,7 @@ function Shell() {
     return () => mq?.removeEventListener('change', on)
   }, [])
   const [first, setFirst] = useState(() => !localStorage.getItem('anime.welcomed'))
-  useEffect(() => { installDefaults() }, [])
+  useEffect(() => { installDefaults(); checkUpdate() }, [])
   return (
     <div className="mx-auto min-h-dvh max-w-2xl pb-20">
       <BackHandler />

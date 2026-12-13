@@ -22,6 +22,9 @@ object Net {
         .retryOnConnectionFailure(true)
         .build()
 
+    /** Para o servidor local (torrent): a leitura espera as peças chegarem, sem o limite de 30 s das fontes HTTP. */
+    val local: OkHttpClient by lazy { client.newBuilder().readTimeout(5, TimeUnit.MINUTES).retryOnConnectionFailure(true).build() }
+
     private val probes = Executors.newCachedThreadPool { r -> Thread(r, "probe").apply { isDaemon = true } }
 
     private fun request(url: String, headers: JSONObject?): Request.Builder {

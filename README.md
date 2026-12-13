@@ -159,25 +159,28 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 
 ## App de anime para celular
 
-`anime-app/` (React) + `android-anime/` (Kotlin) geram o **StreamHub Anime**, um APK **independente**: não precisa do servidor, nem do PC ligado. Só anime e streaming pelos addons, sem downloads.
+`anime-app/` (React) + `android-anime/` (Kotlin) geram o **StreamHub Anime**, um APK **independente**: não precisa do servidor, nem do PC ligado. Só anime: links diretos dos addons e torrents tocados no próprio celular, sem guardar nada.
 
 - **Gerar o APK:** `./scripts/build-anime-apk.sh` (só precisa de Docker). Sai em `android-anime/dist/StreamHub-Anime.apk`. Copie para o celular e instale, permitindo "fontes desconhecidas".
 - **Chave de assinatura:** a primeira compilação cria `android-anime/keystore/` e `android-anime/keystore.properties`. Os dois ficam fora do git. **Guarde uma cópia**: sem essa chave, o Android não aceita instalar uma versão nova por cima da antiga.
 - **Como funciona:**
   - O catálogo, os episódios e as temporadas vêm do AniList e do ani.zip. Ao tocar num episódio, o app consulta os addons instalados em paralelo, direto do celular.
   - Os addons de ids próprios, como o AnimesFHD, são achados pelo nome e pelo ano.
+  - Addons que vêm instalados: AnimesFHD, Nika, Animes BR, **Nyaa Anime BR** (o app gera o token dele em cada aparelho), **AniScraper** (Nyaa na hora), **Torrentio** filtrado para anime, Anime Kitsu e OpenSubtitles. Os que uma versão nova passa a indicar entram sozinhos uma vez; os que a pessoa remove não voltam.
   - A fonte escolhida passa por um teste: velocidade, tempo de resposta e salto no vídeo, além da resolução e da taxa de bits reais comparadas com o anúncio.
   - O vídeo toca no player nativo (ExoPlayer), que tem:
-    - legendas PT-BR do OpenSubtitles;
+    - legendas sempre procuradas, como na web: pelos ids do episódio e pelo arquivo (nome e, no torrent, o hash do OpenSubtitles), com as feitas para a mesma versão do vídeo primeiro. O servidor local do app converte para WebVTT, corrige a codificação (Windows-1252 e "tambÃ©m") e tira as marcações do ASS/SRT. Sem nenhuma em português, o player avisa;
     - pular abertura pelo AniSkip e próximo episódio;
     - toque duplo para ±10 s, gestos de brilho e volume;
     - imagem em imagem (picture-in-picture).
 - **Personalização:** tema escuro, preto (AMOLED), claro ou automático, e 8 cores de destaque. O **Guia** dentro do app explica cada parte.
-- **Torrents:** fontes de torrent (Torrentio) só tocam com um serviço debrid configurado no próprio addon; sem isso ficam ocultas.
+- **Torrents no celular** (libtorrent4j): o app baixa só o arquivo do episódio, em ordem, priorizando o trecho que o player está lendo (e o fim do arquivo, onde fica o índice do MKV/MP4). O player lê por um servidor HTTP local (`127.0.0.1`) com suporte a Range, então avançar o vídeo funciona. Antes de abrir, a tela mostra conexões e velocidade; ao fechar o player, o torrent sai e o arquivo é apagado. Um torrent por vez, em `cache/torrents`. Dá para desligar em **Mais → Reprodução → Fontes de torrent**.
+- **Atualização:** o app procura a release mais nova deste repositório no GitHub (ao abrir, no máximo a cada 12 h, e em **Mais → Atualização do app**). Baixa o APK `StreamHub-Anime-*.apk` da release, confere o SHA-256 que o GitHub informa e abre o instalador do Android. Por isso toda release do app precisa trazer o APK com esse nome e a tag com a versão (`v0.7.0`), igual ao `versionName` em `android-anime/app/build.gradle.kts` (suba também o `versionCode`).
 - **Desenvolvimento:**
   - Para rodar no navegador: `cd anime-app && npm install && npm run dev`. No navegador, a CORS de alguns addons bloqueia as consultas; no APK elas saem pelo Android.
   - Testes: `npm test`.
   - Teste ao vivo contra os addons: `npx tsx tests/live.ts <id AniList> <episódio>`.
+  - Versão de teste inspecionável pelo Chrome (`chrome://inspect`): `./gradlew assembleDebug`, ou a release com `-PdebuggableRelease=true`. `-PappVersionName=0.5.0` simula uma versão antiga para testar a atualização.
 
 ## Configuração
 

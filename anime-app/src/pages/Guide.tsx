@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Bookmark, ChevronDown, Gauge, Home, LifeBuoy, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv } from 'lucide-react'
+import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv } from 'lucide-react'
 import { PageHeader } from '../components/cards'
 import { card, Pill } from '../components/ui'
 
@@ -56,6 +56,31 @@ const TOPICS: Topic[] = [
     </>,
   },
   {
+    id: 'torrents', icon: Magnet, title: 'Torrents', summary: 'Assistir os torrents do Nyaa direto no celular',
+    body: <>
+      <P>Fontes marcadas como <Pill><Magnet size={10} />Torrent</Pill> tocam pelo próprio app: ele baixa <B>só o episódio escolhido</B>, na ordem do vídeo, e o player começa quando o início (e o fim, onde fica o índice do vídeo) chegam. Ao avançar o vídeo, o app passa a baixar a partir dali.</P>
+      <P>Antes de abrir o player aparecem as <B>conexões</B> e a <B>velocidade</B>. Quanto mais gente compartilhando, mais rápido começa: prefira fontes com números altos em “Compartilhando”.</P>
+      <P>Ao fechar o player, o torrent para e <B>o arquivo é apagado</B>. Não fica nada guardado.</P>
+      <P><B>Dados móveis</B>: no 4G, o episódio inteiro sai do seu plano (o tamanho aparece na fonte), mais um pouco de envio para os outros participantes.</P>
+    </>,
+  },
+  {
+    id: 'legendas', icon: Captions, title: 'Legendas', summary: 'Como o app acha a legenda em português',
+    body: <>
+      <P>Toda vez que você toca um episódio, o app procura legendas nos addons de legenda (como o OpenSubtitles) pelo episódio <B>e pelo arquivo</B>: o nome e, nos torrents, a “impressão digital” do vídeo. Com isso aparecem primeiro as legendas feitas para aquela versão, que já vêm no tempo certo.</P>
+      <P>O player escolhe sozinho a de <B>português do Brasil</B>; depois, português e inglês. As legendas são convertidas no próprio aparelho: acentos quebrados (como “nÃ£o”) são corrigidos e formatos como ASS viram texto simples.</P>
+      <P>Se o vídeo não tem legenda em português e os addons não acharam nenhuma, o player avisa. As outras ficam no botão de legendas.</P>
+    </>,
+  },
+  {
+    id: 'atualizacao', icon: Download, title: 'Atualização', summary: 'Instalar a versão nova sem perder nada',
+    body: <>
+      <P>O app procura uma versão nova nas releases do StreamHub no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
+      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o StreamHub Anime: permita, volte e toque em <B>Instalar</B>.</P>
+      <P>A atualização instala por cima: a Minha lista, o progresso e os addons continuam.</P>
+    </>,
+  },
+  {
     id: 'verificacao', icon: ShieldCheck, title: 'Verificação da fonte', summary: 'O teste que confere se a fonte é boa e a qualidade é real',
     body: <>
       <P>Quando você escolhe uma fonte, o app baixa alguns segundos dela e lê o próprio vídeo, antes de tocar. Dá para assistir sem esperar o teste terminar.</P>
@@ -78,11 +103,12 @@ const TOPICS: Topic[] = [
     body: <>
       <P>O app não hospeda vídeos: ele pergunta aos <B>addons</B>, serviços no padrão do Stremio que dizem onde cada episódio está. Na primeira abertura, o app instala os indicados para anime em português.</P>
       <ul className="mt-2 space-y-1">
-        <Li><Pill tone="good">fontes</Pill> trazem os episódios (AnimesFHD, Nika, Animes BR).</Li>
+        <Li><Pill tone="good">fontes</Pill> trazem os episódios por link direto (AnimesFHD, Nika, Animes BR).</Li>
+        <Li><Pill tone="warn">torrent</Pill> trazem os torrents do Nyaa (Nyaa Anime BR, AniScraper, Torrentio): tocam baixando no próprio celular. Veja “Torrents”.</Li>
         <Li><Pill>catálogo</Pill> trazem listas e os ids que os outros addons entendem (Anime Kitsu).</Li>
         <Li><Pill tone="accent">legendas</Pill> trazem legendas em português para o player (OpenSubtitles).</Li>
-        <Li><Pill tone="warn">debrid</Pill> como o Torrentio: vêm de torrents e só tocam no celular com um serviço debrid pago (Real-Debrid, TorBox…) configurado no site do addon. Depois de configurar, cole o link novo aqui.</Li>
       </ul>
+      <P>Addons novos que o app passa a indicar numa atualização são instalados sozinhos uma vez; se você remover, não voltam. O Nyaa Anime BR pede um token, que o app gera para este aparelho.</P>
       <P>Para instalar outro, cole o link do manifest em “Adicionar pelo link”. O botão liga/desliga sem remover; as setas mudam a ordem; a lixeira remove.</P>
     </>,
   },
@@ -99,7 +125,8 @@ const TOPICS: Topic[] = [
       <Li><B>Próximo episódio automático</B>: ao terminar, abre o próximo com o mesmo addon e a melhor fonte dele.</Li>
       <Li><B>Pular abertura sozinho</B>: usa os tempos do AniSkip, que conhece a abertura de muitos animes. Desligado, aparece um botão para pular.</Li>
       <Li><B>Tamanho da legenda</B>: pequena, média ou grande.</Li>
-      <Li><B>Mostrar fontes de torrent</B>: só se você configurou um debrid nos addons.</Li>
+      <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes.</Li>
+      <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
     </ul>,
   },
@@ -109,7 +136,8 @@ const TOPICS: Topic[] = [
       <Li><B>Nenhuma fonte</B>: lançamentos novos podem levar algumas horas para chegar aos addons. Tente “Consultar de novo”, outro episódio ou instale mais addons. Para temporadas novas, abra a página daquela temporada (em “Temporadas e relacionados”).</Li>
       <Li><B>Addon “fora do ar”</B>: são serviços gratuitos de terceiros e às vezes caem; os outros continuam. Tente mais tarde.</Li>
       <Li><B>Vídeo travando</B>: escolha uma fonte <Pill tone="good">Estável</Pill> ou de resolução menor; no 4G, 720p gasta bem menos dados.</Li>
-      <Li><B>Sem legenda</B>: no player, toque no botão de legendas; se a fonte já é legendada, a legenda vem embutida na imagem. Instale o OpenSubtitles em Addons para ter mais opções.</Li>
+      <Li><B>Sem legenda</B>: no player, toque no botão de legendas; se a fonte já é legendada, a legenda vem embutida na imagem. O player avisa quando não achou nenhuma em português; deixe o OpenSubtitles ligado em Addons.</Li>
+      <Li><B>Torrent não começa</B>: com poucas pessoas compartilhando, achar o arquivo demora ou não acontece. Escolha uma fonte com mais “Compartilhando”. Em algumas redes (Wi-Fi de empresa ou escola) os torrents são bloqueados.</Li>
       <Li><B>Áudio sem imagem ou tela preta</B>: alguns vídeos HEVC/10-bit não rodam em celulares antigos: prefira fontes H.264.</Li>
     </ul>,
   },

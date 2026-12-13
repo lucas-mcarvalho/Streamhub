@@ -34,6 +34,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -94,6 +95,8 @@ class PlayerActivity : ComponentActivity() {
     private var warnedSlow = false
     private var inPip = false
     private var seekAccum = 0L
+    private var torrent = false
+    private var subsChecked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,7 +156,8 @@ class PlayerActivity : ComponentActivity() {
         args.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.getString(k) } }
         val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: Net.USER_AGENT
         headers.keys.removeAll { it.equals("User-Agent", true) }
-        val http = OkHttpDataSource.Factory(Net.client).setUserAgent(ua).setDefaultRequestProperties(headers)
+        torrent = args.optBoolean("torrent")
+        val http = OkHttpDataSource.Factory(if (torrent) Net.local else Net.client).setUserAgent(ua).setDefaultRequestProperties(headers)
         val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
 
         // começa rápido (1,5 s de vídeo na memória basta) e depois segura até 2 min, para aguentar quedas da fonte
@@ -189,8 +193,9 @@ class PlayerActivity : ComponentActivity() {
                 val lang = s.optString("lang")
                 val isDefault = !defaultSet && lang.startsWith("pt")
                 if (isDefault) defaultSet = true
-                subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.getString("url")))
-                    .setMimeType(subtitleMime(s.getString("url")))
+                // passa pelo servidor local: codificação corrigida e tudo em WebVTT (SRT, ASS, zip/gzip)
+                subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(LocalServer.subtitleUrl(s.getString("url"))))
+                    .setMimeType(MimeTypes.TEXT_VTT)
                     .setLanguage(lang.ifBlank { null })
                     .setLabel(s.optString("label").ifBlank { null })
                     .setSelectionFlags(if (isDefault) C.SELECTION_FLAG_DEFAULT else 0)
@@ -214,6 +219,15 @@ class PlayerActivity : ComponentActivity() {
                     Player.STATE_ENDED -> { ended = true; finishWithResult() }
                     else -> {}
                 }
+            }
+
+            /** Igual ao StreamHub da web: avisa quando não há legenda em português (nem no vídeo nem nos addons). */
+            override fun onTracksChanged(tracks: Tracks) {
+                if (subsChecked || ptbrSource || tracks.groups.isEmpty()) return
+                if (tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) return
+                subsChecked = true
+                val pt = tracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.getTrackFormat(it).language?.lowercase()?.startsWith("pt") == true } }
+                if (!pt) showNotice("Sem legenda em português para este vídeo: nem no arquivo nem nos addons de legenda.\nAs legendas em inglês ficam no botão de legendas.", "subs", 8000)
             }
 
             override fun onVideoSizeChanged(size: VideoSize) {
@@ -244,16 +258,6 @@ class PlayerActivity : ComponentActivity() {
         exo.setMediaItem(item.build(), args.optLong("startMs", 0))
         exo.prepare()
         exo.playWhenReady = true
-    }
-
-    private fun subtitleMime(url: String): String {
-        val path = Uri.parse(url).path?.lowercase() ?: ""
-        return when {
-            path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
-            path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
-            path.endsWith(".ttml") || path.endsWith(".dfxp") -> MimeTypes.APPLICATION_TTML
-            else -> MimeTypes.APPLICATION_SUBRIP   // OpenSubtitles e a maioria dos addons entregam SRT
-        }
     }
 
     /** Legenda de anime: branca com contorno preto, sem caixa, no tamanho escolhido no app; barra de progresso na cor do app. */
@@ -319,11 +323,27 @@ class PlayerActivity : ComponentActivity() {
                 seekTo((s.end * 1000).toLong())
                 flash(if (s.kind == "recap") "Recapitulação pulada" else "Abertura pulada")
             }
+            if (torrent) torrentInfo()
             nextBtn.visibility = if (showNext) View.VISIBLE else View.GONE
             skipBtn.visibility = if (s != null && !showNext && !inPip) View.VISIBLE else View.GONE
             if (s != null) skipBtn.text = when (s.kind) { "ed" -> "Pular encerramento  ›"; "recap" -> "Pular recapitulação  ›"; else -> "Pular abertura  ›" }
             ui.postDelayed(this, 500)
         }
+    }
+
+    /** Carregando do torrent: mostra de quantos participantes e a que velocidade, para a pessoa saber que está andando. */
+    private var torrentTick = 0
+    private fun torrentInfo() {
+        if (exo.playbackState != Player.STATE_BUFFERING || inPip) {
+            if (notice.tag == "torrent") notice.visibility = View.GONE
+            return
+        }
+        if (torrentTick++ % 2 != 0) return
+        if (notice.visibility == View.VISIBLE && notice.tag != "torrent") return
+        val st = Torrents.status()
+        val rate = st.optInt("rate") / 1024.0 / 1024.0
+        val pct = if (st.optLong("size") > 0) st.optLong("done") * 100 / st.optLong("size") else 0
+        showNotice("Carregando do torrent · ${String.format("%.1f", rate).replace('.', ',')} MB/s · ${st.optInt("peers")} conexões · $pct% baixado", "torrent", 0)
     }
 
     private fun seekTo(ms: Long) {
@@ -467,12 +487,15 @@ class PlayerActivity : ComponentActivity() {
             .put("height", videoH)
         setResult(RESULT_OK, Intent().putExtra(RESULT, result.toString()))
         exo.pause()
+        if (torrent) { exo.stop(); Torrents.stopHash(args.optString("torrentHash")) }
         finish()
     }
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
         exo.release()
+        // assistido (ou desistiu): o torrent sai e o arquivo é apagado
+        if (torrent) Torrents.stopHash(args.optString("torrentHash"))
         super.onDestroy()
     }
 }

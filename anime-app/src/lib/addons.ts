@@ -17,29 +17,74 @@ export type Addon = { url: string; manifest: Manifest; enabled: boolean }
 
 const KEY = 'anime.addons.v1'
 
-/** Sugestões para animes em PT-BR e legendas. Torrentio e afins só servem com um serviço debrid configurado neles. */
-export const SUGGESTED: { url: string; name: string; why: string; kind: 'fontes' | 'catálogo' | 'legendas' | 'debrid' }[] = [
-  { url: 'https://animesfhd.net/stremio/manifest.json', name: 'AnimesFHD', why: 'Catálogo próprio de animes legendados e dublados em PT-BR, com links diretos.', kind: 'fontes' },
-  { url: 'https://b4b91c1c2864-nika.baby-beamup.club/manifest.json', name: 'Nika', why: 'Links diretos de animes em português, legendados e dublados.', kind: 'fontes' },
-  { url: 'https://animes-br-self.vercel.app/manifest.json', name: 'Animes BR', why: 'Episódios dublados e legendados em PT-BR.', kind: 'fontes' },
-  { url: 'https://anime-kitsu.strem.fun/manifest.json', name: 'Anime Kitsu', why: 'Catálogos de anime (em alta, populares) e ids que os outros addons entendem.', kind: 'catálogo' },
-  { url: 'https://opensubtitles-v3.strem.io/manifest.json', name: 'OpenSubtitles', why: 'Legendas em português para quase tudo (o player escolhe PT-BR sozinho).', kind: 'legendas' },
-  { url: 'https://torrentio.strem.fun/providers=nyaasi,animetosho,tokyotosho,anidex%7Csort=qualitysize%7Cqualityfilter=480p,other,scr,cam,unknown/manifest.json',
-    name: 'Torrentio (anime)', why: 'Nyaa e afins em alta qualidade. Só toca no app com um serviço debrid configurado no site do Torrentio.', kind: 'debrid' },
+export type Suggestion = {
+  id: string; url: string; name: string; why: string; kind: 'fontes' | 'torrent' | 'catálogo' | 'legendas'
+  /** addon que pede um token gerado no site dele (o app gera um por aparelho) */
+  token?: string
+}
+
+/** Sugestões para anime em PT-BR, torrents do Nyaa (tocam pelo próprio app) e legendas. Todas vêm instaladas. */
+export const SUGGESTED: Suggestion[] = [
+  { id: 'net.animesfhd.stremio', url: 'https://animesfhd.net/stremio/manifest.json', name: 'AnimesFHD', why: 'Catálogo próprio de animes legendados e dublados em PT-BR, com links diretos.', kind: 'fontes' },
+  { id: 'br.nika.beamup.anime', url: 'https://b4b91c1c2864-nika.baby-beamup.club/manifest.json', name: 'Nika', why: 'Links diretos de animes em português, legendados e dublados.', kind: 'fontes' },
+  { id: 'org.stremio.animesbr', url: 'https://animes-br-self.vercel.app/manifest.json', name: 'Animes BR', why: 'Episódios dublados e legendados em PT-BR.', kind: 'fontes' },
+  { id: 'community.nyaa', url: 'https://stremio-br-anime.onrender.com/manifest.json', token: 'https://stremio-br-anime.onrender.com/generate-token',
+    name: 'Nyaa Anime BR', why: 'Torrents do Nyaa com legenda em português (releases multi-legendas, como os da Erai-raws).', kind: 'torrent' },
+  { id: 'community.aniscraper.anime.addon', url: 'https://c5541ffce7d3-aniscraper.baby-beamup.club/manifest.json', name: 'AniScraper (Nyaa)',
+    why: 'Pesquisa no Nyaa na hora: episódios recém-lançados em 1080p, inclusive da SubsPlease.', kind: 'torrent' },
+  { id: 'com.stremio.torrentio.addon', url: 'https://torrentio.strem.fun/providers=nyaasi,animetosho,tokyotosho,anidex%7Csort=qualitysize%7Cqualityfilter=480p,other,scr,cam,unknown/manifest.json',
+    name: 'Torrentio (anime)', why: 'Nyaa, AnimeTosho e afins pelo índice do Torrentio, em alta qualidade.', kind: 'torrent' },
+  { id: 'community.anime.kitsu', url: 'https://anime-kitsu.strem.fun/manifest.json', name: 'Anime Kitsu', why: 'Catálogos de anime (em alta, populares) e ids que os outros addons entendem.', kind: 'catálogo' },
+  { id: 'org.stremio.opensubtitlesv3', url: 'https://opensubtitles-v3.strem.io/manifest.json', name: 'OpenSubtitles', why: 'Legendas em português para quase tudo: o player escolhe PT-BR sozinho.', kind: 'legendas' },
 ]
-/** Instalados na primeira vez que o app abre. */
-const DEFAULTS = SUGGESTED.filter((s) => s.kind !== 'debrid').map((s) => s.url)
+
+/** Já instalado? Pelo id do addon (o Nyaa Anime BR tem um link diferente em cada aparelho, por causa do token). */
+export const hasSuggestion = (list: Addon[], s: Suggestion) => list.some((a) => a.url === s.url || a.manifest.id === s.id)
+
+/** Instala uma sugestão; a que pede token ganha um (o servidor dela pode levar até 1 min para acordar). */
+export async function installSuggestion(s: Suggestion): Promise<Addon> {
+  let url = s.url
+  if (s.token) {
+    const r = await getJson<{ token?: string }>(s.token, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' }, timeout: 90000 })
+    if (!r.token || !/^[\w-]{8,}$/.test(r.token)) throw new Error('O addon não gerou o token: tente de novo')
+    url = url.replace(/\/manifest\.json$/, `/${r.token}/manifest.json`)
+  }
+  return verify(url)
+}
 
 export function installed(): Addon[] { return load<Addon[]>(KEY, []) }
 export function saveAddons(list: Addon[]) { save(KEY, list) }
 
-/** Primeira abertura: instala as sugestões (as que responderem). */
-export async function installDefaults() {
-  if (localStorage.getItem(KEY) != null) return
-  save(KEY, [])
-  const got = await Promise.all(DEFAULTS.map((u) => verify(u).catch(() => null)))
-  const list = got.filter((a): a is Addon => !!a)
-  if (installed().length === 0) saveAddons(list)
+/** Sugestões já oferecidas a este aparelho: as novas de cada versão entram sozinhas, as removidas não voltam. */
+const OFFERED = 'anime.addons.offered'
+/** As que já vinham na versão 0.6 (aparelhos dessa versão não guardavam a lista acima). */
+const OFFERED_IN_06 = ['net.animesfhd.stremio', 'br.nika.beamup.anime', 'org.stremio.animesbr', 'community.anime.kitsu', 'org.stremio.opensubtitlesv3']
+
+/**
+ * Na abertura: instala as sugestões ainda não oferecidas (na primeira vez, todas). Quem não responder agora é
+ * tentado de novo na próxima abertura.
+ */
+let installing: Promise<void> | null = null
+export function installDefaults() {
+  installing ??= runInstallDefaults().finally(() => { installing = null })
+  return installing
+}
+
+async function runInstallDefaults() {
+  const first = localStorage.getItem(KEY) == null
+  const offered = new Set(load<string[]>(OFFERED, first ? [] : OFFERED_IN_06))
+  if (first) save(KEY, [])
+  for (const s of SUGGESTED) if (hasSuggestion(installed(), s)) offered.add(s.id)
+  const todo = SUGGESTED.filter((s) => !offered.has(s.id))
+  if (todo.length) {
+    const got = await Promise.all(todo.map((s) => installSuggestion(s).then((a) => ({ s, a })).catch(() => null)))
+    const now = installed()
+    const add = got.filter((x): x is { s: Suggestion; a: Addon } => !!x && !hasSuggestion(now, x.s))
+    for (const x of got) if (x) offered.add(x.s.id)
+    // na ordem das sugestões (links diretos antes dos torrents)
+    if (add.length) saveAddons(first ? add.map((x) => x.a) : [...now, ...add.map((x) => x.a)])
+  }
+  save(OFFERED, [...offered])
 }
 
 /** Endereço base: o do manifest sem "/manifest.json". Aceita stremio:// e links sem o /manifest.json. */
@@ -110,17 +155,19 @@ export type Source = {
   name: string; description: string; url?: string; headers: Record<string, string>; filename?: string
   resolution: number; sizeBytes?: number; seeders?: number; ptbr: boolean; dub: boolean; hdr?: string; codec?: string
   subtitles: { url: string; lang: string }[]
+  /** torrent: hash, arquivo indicado pelo addon e trackers extras */
+  infoHash?: string; fileIdx?: number; trackers?: string[]; magnet?: string
 }
 
 type RawStream = {
   url?: string; ytId?: string; infoHash?: string; fileIdx?: number; externalUrl?: string; name?: string; title?: string; description?: string
-  subtitles?: { url?: string; lang?: string }[]
+  subtitles?: { url?: string; lang?: string }[]; sources?: string[]
   behaviorHints?: { filename?: string; videoSize?: number; proxyHeaders?: { request?: Record<string, string> }; notWebReady?: boolean }
 }
 
 const SIZE = /(?:💾|📦)?\s*(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|TiB|GiB|MiB)\b(?!\s*\/\s*s)/gi
 const SEEDERS = /(?:👤|🌱|⬆️?|👥)\s*(\d+)|\bseed(?:er)?s?\s*[:=]?\s*(\d+)/i
-const PT_BR = /pt[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|\blegendado\b|\bdublado\b|\bpob\b|\bleg\b|\bdub\b/i
+const PT_BR = /pt[-_. ]?br|por[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|\blegendado\b|\bdublado\b|\bpob\b|\bleg\b|\bdub\b/i
 
 export function resolutionOf(text: string) {
   if (/2160p|\b4k\b|\buhd\b/i.test(text)) return 2160
@@ -139,6 +186,12 @@ function sizeOf(text: string): number | undefined {
     const bytes = n * mult
     if (bytes >= 5 * 1024 ** 2) return bytes   // o primeiro tamanho é o do arquivo; "5 MB/s" e bitrates não contam
   }
+}
+
+/** Nome do arquivo no texto da fonte ("🎬 [SubsPlease] Show - 01 (1080p).mkv"): para achar a legenda da mesma versão. */
+function torrentFilename(text: string) {
+  const line = text.split('\n')[0].replace(/^[^\p{L}\p{N}[(]+/u, '').trim()
+  return /\.(mkv|mp4|avi|webm)$/i.test(line) ? line : undefined
 }
 
 export function parseStream(s: RawStream, a: Addon): Source | null {
@@ -162,6 +215,12 @@ export function parseStream(s: RawStream, a: Addon): Source | null {
     seeders: seed ? Number(seed[1] ?? seed[2]) : undefined, ptbr: PT_BR.test(text), dub: /\bdub(lado)?\b|dual[- ]?audio|áudio pt/i.test(text),
     hdr, codec,
     subtitles: (s.subtitles ?? []).filter((x): x is { url: string; lang: string } => !!x.url).map((x) => ({ url: x.url, lang: x.lang ?? '' })),
+    ...(kind === 'TORRENT' ? {
+      infoHash: s.infoHash?.toLowerCase(), fileIdx: typeof s.fileIdx === 'number' ? s.fileIdx : undefined,
+      magnet: s.url?.startsWith('magnet:') ? s.url : undefined,
+      trackers: (s.sources ?? []).filter((x) => x.startsWith('tracker:')).map((x) => x.slice(8).trim()),
+      filename: s.behaviorHints?.filename ?? torrentFilename(s.title ?? s.description ?? ''),
+    } : {}),
   }
 }
 
@@ -265,12 +324,17 @@ export async function streamsFor(a: Addon, q: Lookup): Promise<AddonResult> {
   return { addon: a, sources, error: sources.length ? undefined : results.find((r) => r.error)?.error }
 }
 
-/** Ordem recomendada: qualidade, PT-BR, fontes que tocam no celular; reprovadas no teste vão para o fim. */
+/**
+ * Ordem recomendada: qualidade, PT-BR, fontes que começam rápido; reprovadas no teste vão para o fim. Torrent toca
+ * no app, mas depende de quem compartilha: com muitos participantes fica logo atrás dos links diretos.
+ */
 export function score(s: Source, verdict?: string) {
-  let v = s.resolution / 10
-  if (s.ptbr) v += 40
+  // torrent em 4K quase sempre é HEVC pesado: no celular, conta como 1080p (fica entre os de 1080p, pelos participantes)
+  let v = (s.kind === 'TORRENT' ? Math.min(s.resolution, 1080) : s.resolution) / 10
+  if (s.ptbr) v += s.kind === 'TORRENT' ? 70 : 40
   if (s.ptbr && !s.dub) v += 5   // legendado antes do dublado
   if (s.kind === 'HTTP') v += 300
+  if (s.kind === 'TORRENT') v += s.seeders == null ? 150 : s.seeders >= 50 ? 280 : s.seeders >= 15 ? 250 : s.seeders >= 5 ? 180 : 20
   if (verdict === 'ESTAVEL') v += 25
   if (verdict === 'INSTAVEL') v -= 120
   if (verdict === 'OFFLINE') v -= 1000
@@ -315,29 +379,89 @@ export async function meta(type: string, id: string): Promise<Meta & { addon: st
   throw last ?? new Error('Nenhum addon instalado tem os detalhes deste título')
 }
 
-export type Subtitle = { url: string; lang: string; label: string }
+export type Subtitle = { url: string; lang: string; label: string; sameRelease?: boolean }
 const LANG: Record<string, string> = { pob: 'Português (Brasil)', 'pt-br': 'Português (Brasil)', ptbr: 'Português (Brasil)', pb: 'Português (Brasil)', por: 'Português', pt: 'Português', eng: 'Inglês', en: 'Inglês', spa: 'Espanhol', es: 'Espanhol' }
 export const isBr = (lang: string) => /^(pob|pt-br|pt_br|ptbr|pb)$/i.test(lang)
 const isPt = (lang: string) => isBr(lang) || /^(por|pt)$/i.test(lang)
 
-/** Legendas em português (PT-BR primeiro) e algumas em inglês, dos addons de legenda e da própria fonte. */
-export async function subtitles(types: string[], ids: string[], source?: Source): Promise<Subtitle[]> {
-  const found: { url: string; lang: string; from: string }[] = (source?.subtitles ?? []).map((s) => ({ ...s, from: source!.addon }))
-  await Promise.all(active().map(async (a) => {
-    const chosen = pick(a, 'subtitles', types, ids)
-    if (!chosen) return
-    try {
-      const extra = source?.filename ? 'filename=' + encodeURIComponent(source.filename) : undefined
-      const d = await getJson<{ subtitles?: { url?: string; lang?: string }[] }>(resourceUrl(a, 'subtitles', chosen.type, chosen.id, extra), { ttl: 30 * 60_000, timeout: 12000 })
-      for (const s of d.subtitles ?? []) if (s.url) found.push({ url: s.url, lang: s.lang ?? '', from: a.manifest.name })
-    } catch { /* addon de legenda fora do ar: segue com os outros */ }
-  }))
+const RELEASE_TOKEN = /^(2160p|1080p|720p|480p|webdl|webrip|web|hdtv|bluray|bdrip|brrip|remux|x264|x265|h264|h265|hevc|avc|amzn|nf|cr|dsnp|hmax|atvp)$/
+const stripExt = (n: string) => n.toLowerCase().replace(/\.(mkv|mp4|avi|m4v|webm|srt|ass|ssa|vtt|sub)$/, '').replace(/\.(hi|pb|pt|br|por|pt-br)$/, '')
+
+/** Grupo do release: "[SubsPlease] Show - 01" ou "Show.S01E01.1080p-GROUP". */
+export function releaseGroup(name: string) {
+  const n = stripExt(name)
+  const m = /^\[([^\]]+)\]/.exec(n)
+  if (m) return m[1]
+  const dash = n.lastIndexOf('-')
+  if (dash > 0 && dash < n.length - 1) {
+    const g = n.slice(dash + 1).replace(/[[\]() ].*$/, '')
+    if (/^[a-z0-9]{2,15}$/.test(g)) return g
+  }
+  return undefined
+}
+
+/** Quanto o release da legenda combina com o do vídeo (igual ao servidor): mesmo grupo vale 3; resolução, fonte e codec, 1 cada. */
+export function similarity(video: string, release?: string) {
+  if (!release) return 0
+  const v = stripExt(video), r = stripExt(release)
+  let score = 0
+  const gv = releaseGroup(v), gr = releaseGroup(r)
+  if (gv && gv === gr) score += 3
+  const vt = new Set(v.replace('web-dl', 'webdl').replace(/h\.26/g, 'h26').split(/[^a-z0-9]+/))
+  for (const t of new Set(r.replace('web-dl', 'webdl').replace(/h\.26/g, 'h26').split(/[^a-z0-9]+/))) if (RELEASE_TOKEN.test(t) && vt.has(t)) score++
+  return score
+}
+
+/** O que se sabe do arquivo de vídeo para achar a legenda feita para ele (hash do OpenSubtitles e nome). */
+export type VideoFile = { filename?: string; videoHash?: string; videoSize?: number }
+
+/** Parte "extra" do pedido de legendas no protocolo dos addons (videoHash, videoSize, filename). */
+export function subtitleExtra(f?: VideoFile) {
+  const parts: string[] = []
+  if (f?.videoHash) parts.push('videoHash=' + encodeURIComponent(f.videoHash))
+  if (f?.videoHash && f.videoSize) parts.push('videoSize=' + f.videoSize)
+  if (f?.filename) parts.push('filename=' + encodeURIComponent(f.filename))
+  return parts.length ? parts.join('&') : undefined
+}
+
+type Found = { url: string; lang: string; from: string; release?: string; order: number }
+
+/** Ordena como a web: PT-BR, depois PT, depois inglês; dentro de cada um, as feitas para a mesma versão do vídeo. */
+export function rankSubtitles(found: Found[], filename?: string): Subtitle[] {
   const rank = (l: string) => (isBr(l) ? 0 : isPt(l) ? 1 : /^(eng|en)$/i.test(l) ? 2 : 3)
   const seen = new Set<string>()
   const counts = new Map<string, number>()
   return found
     .filter((s) => rank(s.lang) < 3 && !seen.has(s.url) && seen.add(s.url))
-    .sort((a, b) => rank(a.lang) - rank(b.lang))
-    .filter((s) => { const n = (counts.get(s.lang) ?? 0) + 1; counts.set(s.lang, n); return rank(s.lang) < 2 ? n <= 12 : n <= 3 })
-    .map((s) => ({ url: s.url, lang: isBr(s.lang) ? 'pt-BR' : isPt(s.lang) ? 'pt' : 'en', label: `${LANG[s.lang.toLowerCase()] ?? s.lang} · ${s.from}` }))
+    .map((s) => ({ s, sim: filename ? similarity(filename, s.release) : 0 }))
+    .sort((a, b) => rank(a.s.lang) - rank(b.s.lang) || b.sim - a.sim || a.s.order - b.s.order)
+    .filter(({ s }) => { const n = (counts.get(s.lang) ?? 0) + 1; counts.set(s.lang, n); return rank(s.lang) < 2 ? n <= 12 : n <= 3 })
+    .map(({ s, sim }) => {
+      const same = !!filename && sim >= 3
+      return {
+        url: s.url, lang: isBr(s.lang) ? 'pt-BR' : isPt(s.lang) ? 'pt' : 'en', sameRelease: same || undefined,
+        label: `${LANG[s.lang.toLowerCase()] ?? s.lang} · ${s.from}${same ? ' · mesma versão' : ''}`,
+      }
+    })
+}
+
+/**
+ * Legendas em português (PT-BR primeiro) e algumas em inglês, dos addons de legenda e da própria fonte. Com o arquivo
+ * conhecido (nome e hash), os addons acham a legenda feita para ele, que já vem no tempo certo.
+ */
+export async function subtitles(types: string[], ids: string[], source?: Source, file?: VideoFile): Promise<Subtitle[]> {
+  let order = 0
+  const found: Found[] = (source?.subtitles ?? []).map((s) => ({ ...s, from: source!.addon, order: order++ }))
+  const f: VideoFile = { filename: file?.filename ?? source?.filename, videoHash: file?.videoHash, videoSize: file?.videoSize }
+  const extra = subtitleExtra(f)
+  await Promise.all(active().map(async (a) => {
+    const chosen = pick(a, 'subtitles', types, ids)
+    if (!chosen) return
+    try {
+      const d = await getJson<{ subtitles?: { url?: string; lang?: string; SubFileName?: string; release?: string; id?: string }[] }>(
+        resourceUrl(a, 'subtitles', chosen.type, chosen.id, extra), { ttl: 30 * 60_000, timeout: 12000 })
+      for (const s of d.subtitles ?? []) if (s.url) found.push({ url: s.url, lang: s.lang ?? '', from: a.manifest.name, release: s.release ?? s.SubFileName, order: order++ })
+    } catch { /* addon de legenda fora do ar: segue com os outros */ }
+  }))
+  return rankSubtitles(found, f.filename)
 }

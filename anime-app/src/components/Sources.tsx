@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Activity, AlertTriangle, CheckCircle2, Clock, Gauge, Info, Loader2, Magnet, MonitorPlay, Move, Play, Puzzle, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, WifiOff } from 'lucide-react'
-import { score, streamAddons, streamsFor, subtitles as findSubtitles, type AddonResult, type Source, type Subtitle } from '../lib/addons'
+import { Activity, AlertTriangle, CheckCircle2, Clock, Gauge, HardDrive, Info, Loader2, Magnet, MonitorPlay, Move, Play, Puzzle, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, Users, WifiOff } from 'lucide-react'
+import { score, streamAddons, streamsFor, subtitles as findSubtitles, type AddonResult, type Source, type Subtitle, type VideoFile } from '../lib/addons'
 import { checkSource, cachedCheck, type Check, type Verdict } from '../lib/check'
 import { skips as findSkips, type Skip } from '../lib/anilist'
 import { play } from '../lib/player'
+import { fmtRate, startTorrent, stopTorrent, torrentHash, torrentStatus, torrentSupported, type TorrentStatus } from '../lib/torrent'
 import { getSettings, load, save } from '../lib/store'
 import { btn, btnGhost, Chip, Pill, Sheet, Spinner } from './ui'
 
@@ -48,7 +49,7 @@ function SourceRow({ s, check, onPick }: { s: Source; check?: Check; onPick: () 
             <Pill tone="accent">{s.addon}</Pill>
             {s.ptbr && <Pill tone="good">PT-BR</Pill>}
             {s.dub && <Pill>Dublado</Pill>}
-            {s.kind === 'TORRENT' && <Pill><Magnet size={10} />Torrent</Pill>}
+            {s.kind === 'TORRENT' && <Pill tone={s.seeders != null && s.seeders < 5 ? 'warn' : 'plain'}><Magnet size={10} />Torrent{s.seeders != null ? ` · ${s.seeders}` : ''}</Pill>}
             {s.sizeBytes ? <Pill>{fmtSize(s.sizeBytes)}</Pill> : null}
             {s.codec && <Pill>{s.codec}</Pill>}
             {check && <Badge c={check} />}
@@ -115,6 +116,51 @@ export function CheckPanel({ c }: { c: Check }) {
   )
 }
 
+/** Andamento do torrent antes de abrir o player: conectando, carregando o começo do vídeo, procurando a legenda. */
+type TorrentPhase = { step: 'connecting' | 'buffering' | 'subtitles' | 'error'; status?: TorrentStatus; error?: string }
+
+function TorrentProgress({ phase, onOpenNow }: { phase: TorrentPhase; onOpenNow?: () => void }) {
+  const st = phase.status
+  if (phase.step === 'error') {
+    return <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-4 text-[13px]"><p className="flex items-center gap-2 font-bold"><ShieldX size={16} />Não deu para abrir o torrent</p><p className="mt-1">{phase.error}</p></div>
+  }
+  const title = phase.step === 'connecting' ? 'Procurando quem compartilha…' : phase.step === 'buffering' ? 'Carregando o começo do vídeo…' : 'Procurando legenda em português…'
+  const pct = Math.round((st?.buffer ?? 0) * 100)
+  return (
+    <div className="rounded-2xl border border-line/60 bg-surface p-4">
+      <p className="flex items-center gap-2 font-semibold"><Loader2 size={18} className="shrink-0 animate-spin text-accent-400" />{title}</p>
+      {phase.step === 'buffering' && (
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-fg/10"><div className="h-full rounded-full bg-accent-500 transition-all" style={{ width: `${Math.max(4, pct)}%` }} /></div>
+      )}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Metric icon={Users} label="Conexões" value={String(st?.peers ?? 0)} />
+        <Metric icon={Gauge} label="Velocidade" value={fmtRate(st?.rate)} />
+      </div>
+      {st?.name && <p className="mt-2 truncate text-[11px] text-muted">{st.name}</p>}
+      <p className="mt-2 text-xs text-muted">{phase.step === 'connecting'
+        ? 'Com poucos participantes isso pode levar até um minuto.'
+        : 'O vídeo baixa enquanto você assiste; ao fechar o player, o arquivo é apagado.'}</p>
+      {phase.step === 'buffering' && onOpenNow && <button className={btnGhost + ' mt-3 w-full'} onClick={onOpenNow}><Play size={15} />Abrir o player já</button>}
+    </div>
+  )
+}
+
+function TorrentInfo({ s }: { s: Source }) {
+  return (
+    <div className="space-y-2 rounded-2xl border border-line/60 bg-surface p-4 text-[13px]">
+      <p className="flex items-center gap-2 font-bold"><Magnet size={16} className="text-accent-400" />Torrent: toca baixando</p>
+      <p className="text-muted">O app baixa só este episódio, na ordem do vídeo, e começa a tocar em alguns segundos. Ao fechar o player, o arquivo é apagado.</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Metric icon={Users} label="Compartilhando" value={s.seeders == null ? '—' : String(s.seeders)} />
+        <Metric icon={HardDrive} label="Tamanho" value={fmtSize(s.sizeBytes) || '—'} />
+      </div>
+      {s.seeders != null && s.seeders < 5 && <p className="flex gap-2 text-amber-500"><AlertTriangle size={14} className="mt-0.5 shrink-0" />Poucas pessoas compartilhando: pode demorar ou travar.</p>}
+      {s.codec === 'HEVC' && <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />HEVC (H.265): celulares recentes tocam pelo hardware; nos antigos, prefira H.264.</p>}
+      <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />No 4G, usa os seus dados (o tamanho acima, mais um pouco de envio).</p>
+    </div>
+  )
+}
+
 /**
  * Painel com as fontes dos addons para um episódio (ou filme). As de cada addon aparecem assim que ele responde.
  * {@code autoAddon}: ao vir do episódio anterior, toca sozinho a melhor fonte deste addon.
@@ -129,6 +175,12 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
   const [check, setCheck] = useState<Check>()
   const [checking, setChecking] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [tphase, setTphase] = useState<TorrentPhase>()
+  const openNow = useRef<() => void>()
+  const cancelled = useRef(false)
+  /** torrent começando (ainda não entregue ao player): se o painel sumir, ele é cancelado */
+  const torrentBusy = useRef<string | false>(false)
+  useEffect(() => () => { if (torrentBusy.current) { cancelled.current = true; stopTorrent(torrentBusy.current) } }, [])
   const [, setTick] = useState(0)
   const subsP = useRef<Promise<Subtitle[]>>()
   const skipsP = useRef<Promise<Skip[]>>()
@@ -148,7 +200,8 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
 
   const pending = addons.filter((a) => !results[a.url])
   const all = Object.values(results).flatMap((r) => r.sources)
-  const playable = all.filter((s) => s.kind === 'HTTP' || (settings.showTorrents && s.kind !== 'EXTERNAL'))
+  const torrents = settings.torrents && torrentSupported()
+  const playable = all.filter((s) => s.kind === 'HTTP' || (torrents && s.kind === 'TORRENT'))
   const hidden = all.length - playable.length
   const errors = Object.values(results).filter((r) => r.error)
   const shown = playable
@@ -156,22 +209,89 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
     .sort((a, b) => score(b, cachedCheck(b.key)?.verdict) - score(a, cachedCheck(a.key)?.verdict) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
   const addonNames = [...new Set(playable.map((s) => s.addon))]
 
+  // espera só um pouco: o que não chegar a tempo fica de fora, para não atrasar o vídeo
+  const wait = <T,>(p: Promise<T> | undefined, ms: number, fb: T) => Promise.race([p ?? Promise.resolve(fb), new Promise<T>((r) => setTimeout(() => r(fb), ms))])
+  const merge = (a: Subtitle[], b: Subtitle[]) => [...a, ...b.filter((x) => !a.some((y) => y.url === x.url))]
+  const ptCount = (l: Subtitle[]) => l.filter((x) => x.lang.startsWith('pt')).length
+
+  /**
+   * Legendas sempre procuradas, como na web: pelos ids do episódio (já em andamento desde que o painel abriu) e pelo
+   * arquivo (nome e, no torrent, o hash do OpenSubtitles, que acha a legenda feita para ele). Sem nenhuma em
+   * português, espera um pouco mais pelos addons de legenda.
+   */
+  const findAllSubs = async (s: Source, file?: VideoFile) => {
+    const byFile = (file?.filename || file?.videoHash || s.filename || s.subtitles.length) ? findSubtitles(ctx.types, ctx.ids, s, file).catch(() => [] as Subtitle[]) : undefined
+    let subs = merge(await wait(byFile, 6000, [] as Subtitle[]), await wait(subsP.current, 4000, [] as Subtitle[]))
+    if (!ptCount(subs)) subs = merge(subs, await wait(subsP.current, 6000, [] as Subtitle[]))
+    return subs
+  }
+
   const start = async (s: Source) => {
+    if (s.kind === 'TORRENT') return startT(s)
     if (starting) return
     setStarting(true)
     try {
-      // espera as legendas só um pouco: o que não chegar a tempo fica de fora, para não atrasar o vídeo
-      const wait = <T,>(p: Promise<T> | undefined, ms: number, fb: T) => Promise.race([p ?? Promise.resolve(fb), new Promise<T>((r) => setTimeout(() => r(fb), ms))])
-      const fromSource = s.subtitles.length ? await findSubtitles(ctx.types, [], s).catch(() => []) : []
-      const [subs, skips] = await Promise.all([wait(subsP.current, 2500, [] as Subtitle[]), wait(skipsP.current, 1500, [] as Skip[])])
+      const [subs, skips] = await Promise.all([findAllSubs(s), wait(skipsP.current, 1500, [] as Skip[])])
       save(LAST_ADDON(ctx.ref), s.addonUrl)
       play({
         ref: ctx.ref, title: ctx.title, cover: ctx.cover, banner: ctx.banner, episode: ctx.episode, episodeTitle: ctx.episodeTitle,
-        label: ctx.label, source: s, subtitles: [...fromSource, ...subs.filter((x) => !fromSource.some((f) => f.url === x.url))], skips, hasNext: ctx.hasNext,
+        label: ctx.label, source: s, subtitles: subs, skips, hasNext: ctx.hasNext,
       })
       onClose()
     } finally { setStarting(false) }
   }
+
+  /** Torrent: começa no aparelho, espera o começo do vídeo (e o fim, onde fica o índice), acha a legenda e abre o player. */
+  const startT = async (s: Source) => {
+    if (starting) return
+    setStarting(true)
+    cancelled.current = false
+    torrentBusy.current = torrentHash(s) ?? false
+    setTphase({ step: 'connecting' })
+    let poll: ReturnType<typeof setInterval> | undefined
+    const update = (step: TorrentPhase['step']) => torrentStatus().then((st) => { if (!cancelled.current) setTphase((p) => (p?.step === 'error' ? p : { step: p?.step === 'subtitles' ? 'subtitles' : step, status: st })) }).catch(() => undefined)
+    try {
+      poll = setInterval(() => update('connecting'), 1000)
+      const t = await startTorrent(s)
+      if (cancelled.current) return
+      clearInterval(poll)
+      // começo do vídeo: até ficar pronto, ou até a pessoa pedir para abrir já
+      let st: TorrentStatus = { state: 'buffering' }
+      let now = false
+      openNow.current = () => { now = true }
+      const t0 = Date.now()
+      while (!cancelled.current && !now) {
+        st = await torrentStatus()
+        setTphase({ step: 'buffering', status: st })
+        if (st.state === 'ready' || st.state === 'idle') break
+        if (Date.now() - t0 > 120_000) { now = true; break }
+        await new Promise((r) => setTimeout(r, 700))
+      }
+      openNow.current = undefined
+      if (cancelled.current) return
+      setTphase({ step: 'subtitles', status: st })
+      const [subs, skips] = await Promise.all([
+        findAllSubs(s, { filename: t.name, videoHash: st.videoHash, videoSize: st.videoSize }),
+        wait(skipsP.current, 1500, [] as Skip[]),
+      ])
+      if (cancelled.current) return
+      save(LAST_ADDON(ctx.ref), s.addonUrl)
+      play({
+        ref: ctx.ref, title: ctx.title, cover: ctx.cover, banner: ctx.banner, episode: ctx.episode, episodeTitle: ctx.episodeTitle,
+        label: ctx.label, source: { ...s, filename: t.name }, subtitles: subs, skips, hasNext: ctx.hasNext, torrent: { hash: t.hash, url: t.url },
+      })
+      torrentBusy.current = false
+      onClose()
+    } catch (e) {
+      // o Android já desfaz o torrent nos próprios erros; aqui só o que falhou depois de ele começar
+      if (!cancelled.current) { setTphase({ step: 'error', error: (e as Error).message }); if (torrentBusy.current) stopTorrent(torrentBusy.current); torrentBusy.current = false }
+    } finally {
+      if (poll) clearInterval(poll)
+      setStarting(false)
+    }
+  }
+
+  const cancelTorrent = () => { const h = torrentBusy.current || (picked && torrentHash(picked)) || undefined; cancelled.current = true; torrentBusy.current = false; openNow.current = undefined; setTphase(undefined); setStarting(false); stopTorrent(h) }
 
   // próximo episódio automático: assim que o addon da vez responder, toca a melhor fonte dele
   const autoDone = useRef(false)
@@ -180,8 +300,8 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
     const r = results[autoAddon]
     if (!r) return
     autoDone.current = true
-    const best = r.sources.filter((s) => s.kind === 'HTTP').sort((a, b) => score(b) - score(a))[0]
-    if (best) start(best)
+    const best = r.sources.filter((s) => s.kind === 'HTTP' || (torrents && s.kind === 'TORRENT')).sort((a, b) => score(b) - score(a))[0]
+    if (best) { if (best.kind === 'TORRENT') setPicked(best); start(best) }
   }, [results]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (s: Source) => {
@@ -194,25 +314,28 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
   }
 
   if (picked) {
+    const isT = picked.kind === 'TORRENT'
+    const close = () => { if (tphase) cancelTorrent(); onClose() }
     return (
-      <Sheet title={ctx.title} subtitle={ctx.label} onClose={onClose}>
+      <Sheet title={ctx.title} subtitle={ctx.label} onClose={close}>
         <p className="mb-3 line-clamp-3 break-words text-xs text-muted"><b className="text-fg">{picked.addon}</b> · {picked.description || picked.name}</p>
-        {picked.kind === 'TORRENT' ? (
-          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-[13px]">
-            Esta fonte é um torrent. O app toca só links diretos: configure um serviço debrid (Real-Debrid, TorBox…) no site do addon e cole o link novo na aba Addons. Veja o Guia.
-          </div>
-        ) : checking ? (
+        {isT ? (tphase ? <TorrentProgress phase={tphase} onOpenNow={tphase.step === 'buffering' ? () => openNow.current?.() : undefined} /> : <TorrentInfo s={picked} />)
+          : checking ? (
           <div className="flex items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4">
             <Loader2 size={22} className="shrink-0 animate-spin text-accent-400" />
             <div><p className="font-semibold">Testando a fonte…</p><p className="text-xs text-muted">Velocidade, estabilidade e a resolução real do vídeo. Leva poucos segundos; dá para assistir sem esperar.</p></div>
           </div>
         ) : check && <CheckPanel c={check} />}
         <div className="mt-4 flex gap-2">
-          <button className={btn + ' flex-1 py-3.5 text-base'} disabled={picked.kind !== 'HTTP' || starting || check?.verdict === 'OFFLINE'} onClick={() => start(picked)}>
-            {starting ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} className="fill-current" />}
-            {starting ? 'Abrindo…' : check?.verdict === 'INSTAVEL' ? 'Assistir mesmo assim' : checking ? 'Assistir agora' : 'Assistir'}
-          </button>
-          <button className={btnGhost} onClick={() => { setPicked(undefined); setCheck(undefined) }}>Outra fonte</button>
+          {isT && tphase && tphase.step !== 'error' ? (
+            <button className={btnGhost + ' flex-1 py-3.5'} onClick={cancelTorrent}>Cancelar</button>
+          ) : (
+            <button className={btn + ' flex-1 py-3.5 text-base'} disabled={starting || (!isT && check?.verdict === 'OFFLINE')} onClick={() => start(picked)}>
+              {starting ? <Loader2 size={18} className="animate-spin" /> : <Play size={18} className="fill-current" />}
+              {starting ? 'Abrindo…' : isT ? (tphase?.step === 'error' ? 'Tentar de novo' : 'Assistir') : check?.verdict === 'INSTAVEL' ? 'Assistir mesmo assim' : checking ? 'Assistir agora' : 'Assistir'}
+            </button>
+          )}
+          <button className={btnGhost} onClick={() => { if (tphase) cancelTorrent(); setPicked(undefined); setCheck(undefined) }}>Outra fonte</button>
         </div>
       </Sheet>
     )
@@ -245,7 +368,7 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
                 {!playable.length && <p className="mt-2 text-xs">Tente outro episódio, ou adicione mais addons. Lançamentos novos podem levar algumas horas para aparecer.</p>}
               </div>
             )}
-          {hidden > 0 && !settings.showTorrents && <p className="mt-3 text-xs text-muted">{hidden} {hidden === 1 ? 'fonte de torrent oculta' : 'fontes de torrent ocultas'}: só tocam com debrid (veja o Guia).</p>}
+          {hidden > 0 && <p className="mt-3 text-xs text-muted">{hidden} {hidden === 1 ? 'fonte oculta' : 'fontes ocultas'}{!settings.torrents ? ': os torrents estão desligados em Mais → Reprodução.' : ' (links que só abrem no navegador).'}</p>}
           {errors.length > 0 && <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-500"><AlertTriangle size={13} className="mt-0.5 shrink-0" />Fora do ar agora: {errors.map((e) => e.addon.manifest.name).join(', ')}</p>}
           {pending.length === 0 && (
             <button className={btnGhost + ' mt-4 w-full'} onClick={() => { setResults({}); for (const a of addons) streamsFor(a, lookup).then((r) => setResults((m) => ({ ...m, [a.url]: r }))) }}>

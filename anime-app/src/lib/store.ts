@@ -32,11 +32,11 @@ export type Settings = {
   theme: ThemeMode; accent: string; translate: boolean; autoNext: boolean; subtitleSize: 'p' | 'm' | 'g'
   /** pula a abertura sozinho quando o AniSkip conhece os tempos */
   autoSkip: boolean
-  /** mostrar também fontes que dependem de torrent (só tocam com debrid configurado no addon) */
-  showTorrents: boolean
+  /** mostrar fontes de torrent (tocam pelo próprio app, baixando enquanto assiste) */
+  torrents: boolean
 }
 export const SETTINGS_KEY = 'anime.settings'
-export const DEFAULT_SETTINGS: Settings = { theme: 'dark', accent: 'vermelho', translate: true, autoNext: true, subtitleSize: 'm', autoSkip: false, showTorrents: false }
+export const DEFAULT_SETTINGS: Settings = { theme: 'dark', accent: 'vermelho', translate: true, autoNext: true, subtitleSize: 'm', autoSkip: false, torrents: true }
 export const getSettings = () => ({ ...DEFAULT_SETTINGS, ...load<Partial<Settings>>(SETTINGS_KEY, {}) })
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
   const [s, set] = useStored<Partial<Settings>>(SETTINGS_KEY, {})

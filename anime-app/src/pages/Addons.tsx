@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUp, ClipboardPaste, HelpCircle, Loader2, Plus, Puzzle, Trash2 } from 'lucide-react'
-import { abilities, installed, normalize, saveAddons, SUGGESTED, verify, type Addon } from '../lib/addons'
+import { abilities, hasSuggestion, installed, installSuggestion, normalize, saveAddons, SUGGESTED, verify, type Addon, type Suggestion } from '../lib/addons'
 import { useStored } from '../lib/store'
 import { toast } from '../lib/native'
 import { PageHeader } from '../components/cards'
 import { btn, btnGhost, card, Img, input, Pill } from '../components/ui'
 
-const KIND_TONE = { fontes: 'good', 'catálogo': 'plain', legendas: 'accent', debrid: 'warn' } as const
+const KIND_TONE = { fontes: 'good', torrent: 'warn', 'catálogo': 'plain', legendas: 'accent' } as const
 
 function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -24,6 +24,7 @@ export default function Addons() {
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
+  const [sugError, setSugError] = useState<string>()
 
   const add = async (raw: string) => {
     setError(undefined)
@@ -38,10 +39,20 @@ export default function Addons() {
       toast(`${a.manifest.name} instalado`)
     } catch (e) { setError((e as Error).message) } finally { setBusy(undefined) }
   }
+  /** Sugestão: algumas pedem um token gerado no site do addon (o app gera sozinho). */
+  const addSuggestion = async (s: Suggestion) => {
+    setSugError(undefined)
+    setBusy(s.url)
+    try {
+      const a = await installSuggestion(s)
+      if (!hasSuggestion(installed(), s)) saveAddons([...installed(), a])
+      toast(`${a.manifest.name} instalado`)
+    } catch (e) { setSugError(`${s.name}: ${(e as Error).message}`) } finally { setBusy(undefined) }
+  }
   const update = (fn: (l: Addon[]) => Addon[]) => saveAddons(fn(installed()))
   const move = (i: number, d: number) => update((l) => { const c = [...l]; const [x] = c.splice(i, 1); c.splice(i + d, 0, x); return c })
   const paste = async () => { try { setUrl(await navigator.clipboard.readText()) } catch { setError('Não deu para ler a área de transferência: cole com toque longo') } }
-  const missing = SUGGESTED.filter((s) => !list.some((a) => a.url === s.url))
+  const missing = SUGGESTED.filter((s) => !hasSuggestion(list, s))
 
   return (
     <div className="animate-fade">
@@ -90,6 +101,7 @@ export default function Addons() {
         {missing.length > 0 && (
           <section>
             <h2 className="mb-2 text-sm font-bold text-muted">Sugestões para anime em PT-BR</h2>
+            {sugError && <p className="mb-2 text-xs text-red-500">{sugError}</p>}
             <ul className="space-y-2">
               {missing.map((s) => (
                 <li key={s.url} className={card + ' flex items-center gap-3 p-3'}>
@@ -97,7 +109,7 @@ export default function Addons() {
                     <p className="flex items-center gap-2 font-semibold">{s.name}<Pill tone={KIND_TONE[s.kind]}>{s.kind}</Pill></p>
                     <p className="mt-0.5 text-xs text-muted">{s.why}</p>
                   </div>
-                  <button className={btnGhost + ' px-3'} disabled={!!busy} onClick={() => add(s.url)} aria-label={`Instalar ${s.name}`}>
+                  <button className={btnGhost + ' px-3'} disabled={!!busy} onClick={() => addSuggestion(s)} aria-label={`Instalar ${s.name}`}>
                     {busy === s.url ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
                   </button>
                 </li>

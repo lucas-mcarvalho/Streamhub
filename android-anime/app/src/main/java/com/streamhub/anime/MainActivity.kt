@@ -40,11 +40,15 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Torrents.init(this)
+        if (savedInstanceState == null) Updater.cleanup(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val base = prefs.getInt("base", Color.parseColor("#101013"))
         root = FrameLayout(this).apply { setBackgroundColor(base) }
         applyBars(prefs.getBoolean("dark", true), base)
 
+        // só nas versões de teste (debug): inspecionar o app web pelo Chrome
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
         val assets = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         web = WebView(this).apply {
             setBackgroundColor(base)
@@ -96,6 +100,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) Torrents.cancel()
         web.destroy()
         super.onDestroy()
     }
@@ -132,7 +137,8 @@ class MainActivity : ComponentActivity() {
 
 /** window.Native no JavaScript. Os métodos rodam fora da thread da tela; as respostas voltam por __nativeDone. */
 class Bridge(private val a: MainActivity) {
-    private val pool = Executors.newFixedThreadPool(8)
+    // o início de um torrent espera até 90 s: um pool que cresce, para não travar as outras requisições
+    private val pool = Executors.newCachedThreadPool()
 
     @JavascriptInterface
     fun request(id: String, json: String) {
@@ -142,10 +148,18 @@ class Bridge(private val a: MainActivity) {
                 when (args.getString("op")) {
                     "http" -> true to Net.http(args).toString()
                     "speed" -> true to Net.speed(args).toString()
+                    "torrent.start" -> true to Torrents.start(args).toString()
+                    "torrent.status" -> true to Torrents.status().toString()
+                    // com hash, só aquele torrent (um pedido antigo não derruba o novo)
+                    "torrent.stop" -> { if (args.isNull("hash") || args.optString("hash").isBlank()) Torrents.cancel() else Torrents.stopHash(args.optString("hash").lowercase()); true to "{}" }
+                    "update.download" -> true to Updater.download(a, args).toString()
+                    "update.status" -> true to Updater.status().toString()
+                    "update.install" -> true to Updater.install(a).toString()
                     else -> false to "Operação desconhecida"
                 }
             } catch (e: Exception) {
                 false to (when (e) {
+                    is InterruptedException -> "Cancelado"
                     is java.net.UnknownHostException -> "Sem internet (ou o site não existe)"
                     is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "Tempo esgotado"
                     is javax.net.ssl.SSLException -> "Falha de conexão segura"

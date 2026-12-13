@@ -6,6 +6,7 @@ import { catalog, catalogs, type MetaPreview } from '../lib/addons'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { animePoster, metaPoster, Row } from '../components/cards'
 import { btn, btnGhost, Img, Notice } from '../components/ui'
+import { UpdateBanner } from '../components/Update'
 
 function useList(key: string, load: () => Promise<Anime[]>) {
   const [items, setItems] = useState<Anime[]>()
@@ -108,6 +109,7 @@ export default function Home() {
   return (
     <div className="animate-fade">
       {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Hero items={trending.items ?? []} />}
+      <UpdateBanner />
       <ContinueRow />
       <Row title="Em alta agora" loading={!trending.items} more="/explorar/trending">{trending.items?.map((a) => animePoster(a))}</Row>
       <Row title={`Temporada de ${seasonName} ${year}`} loading={!seasonal.items} more="/explorar/season">{seasonal.items?.map((a) => animePoster(a))}</Row>
