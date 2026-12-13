@@ -319,11 +319,21 @@ public class LibraryService {
         String key = infoKey(p);
         MediaInfo cached = infoCache.get(key);
         if (cached != null) return cached;
+        MediaInfo info = probe(input(id, p, TorrentPieces.canStartSequentially(p)), ext(p));
+        infoCache.put(key, info);
+        return info;
+    }
+
+    /**
+     * Analisa um vídeo com ffprobe: {@code input} é um caminho ou uma URL (fontes dos addons); {@code ext} é a extensão
+     * do arquivo, que decide se o navegador consegue tocá-lo direto.
+     */
+    public MediaInfo probe(String input, String ext) {
         try {
             String output = run(30, "ffprobe", "-v", "error", "-show_entries",
                 "stream=codec_type,codec_name,pix_fmt,channels,width,height:stream_tags=language,title,mimetype,filename:format=duration"
                     + ":chapter=start_time,end_time:chapter_tags=title",
-                "-of", "compact=p=0", input(id, p, TorrentPieces.canStartSequentially(p)));
+                "-of", "compact=p=0", input);
             double duration = 0;
             String vcodec = null, pix = null;
             int width = 0, height = 0;
@@ -362,14 +372,11 @@ public class LibraryService {
                     fonts++;
                 }
             }
-            String ext = ext(p);
-            boolean directPlay = Set.of("mp4", "m4v", "webm", "mkv").contains(ext)
+            boolean directPlay = ext != null && Set.of("mp4", "m4v", "webm", "mkv").contains(ext.toLowerCase())
                 && vcodec != null && Set.of("h264", "vp8", "vp9", "av1").contains(vcodec)
                 && "yuv420p".equals(pix)
                 && (audio.isEmpty() || Set.of("aac", "mp3", "opus", "vorbis", "flac").contains(audio.get(0).codec()));
-            MediaInfo info = new MediaInfo(duration, vcodec, pix, directPlay, audio, subs, skipsFromChapters(chapters), fonts, qualityLabel(width, height));
-            infoCache.put(key, info);
-            return info;
+            return new MediaInfo(duration, vcodec, pix, directPlay, audio, subs, skipsFromChapters(chapters), fonts, qualityLabel(width, height));
         } catch (IOException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "NO_FFPROBE", "ffprobe não está disponível ou falhou");
         } catch (InterruptedException e) {
@@ -391,15 +398,25 @@ public class LibraryService {
      */
     public Transcode startTranscode(String id, double start, int audioIndex) {
         Path p = resolve(id);
-        MediaInfo info = info(id);
+        boolean unseekable = TorrentPieces.canStartSequentially(p) && pieces.incomplete(p);
+        return startTranscode(input(id, p), p.toString(), info(id), start, audioIndex, unseekable);
+    }
+
+    /** O mesmo, a partir de qualquer entrada do ffmpeg (arquivo ou URL); {@code probeInput} serve ao teste da GPU. */
+    public Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, int audioIndex) {
+        return startTranscode(input, probeInput, info, start, audioIndex, false);
+    }
+
+    /** {@code unseekable}: torrent ainda baixando em ordem, lido do começo sem buscas. */
+    private Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, int audioIndex, boolean unseekable) {
         boolean copyVideo = "h264".equals(info.videoCodec()) && "yuv420p".equals(info.pixFmt());
-        VideoAccel.Plan plan = copyVideo ? null : accel.plan(p, info);
+        VideoAccel.Plan plan = copyVideo ? null : accel.plan(probeInput, info);
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-v", "error", "-nostdin"));
         if (plan != null) cmd.addAll(List.of("-progress", "pipe:2", "-nostats"));
         if (plan != null) cmd.addAll(plan.input());
         if (start > 0) cmd.addAll(List.of("-ss", String.valueOf(start)));
-        else if (TorrentPieces.canStartSequentially(p) && pieces.incomplete(p)) cmd.addAll(List.of("-seekable", "0"));
-        cmd.addAll(List.of("-i", input(id, p), "-map", "0:v:0"));
+        else if (unseekable) cmd.addAll(List.of("-seekable", "0"));
+        cmd.addAll(List.of("-i", input, "-map", "0:v:0"));
         if (!info.audio().isEmpty()) cmd.addAll(List.of("-map", "0:a:" + Math.max(0, Math.min(audioIndex, info.audio().size() - 1))));
         cmd.addAll(plan == null ? List.of("-c:v", "copy") : plan.video());
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k", "-ac", "2", "-sn",
@@ -456,15 +473,42 @@ public class LibraryService {
     /** Extrai uma legenda de texto como WebVTT. */
     public String subtitleVtt(String id, int index) {
         Path p = resolve(id);
-        MediaInfo info = info(id);
+        return extractSubtitle(input(id, p, true), info(id), index, false);
+    }
+
+    /**
+     * Extrai a legenda {@code index} de uma entrada do ffmpeg (arquivo ou URL): WebVTT ou, com {@code ass}, o .ass
+     * original com estilos e posições.
+     */
+    public String extractSubtitle(String input, MediaInfo info, int index, boolean ass) {
         if (index < 0 || index >= info.subtitles().size()) throw new ApiException(HttpStatus.NOT_FOUND, "NO_SUB", "Legenda não encontrada");
-        if (!info.subtitles().get(index).textBased()) {
+        String codec = info.subtitles().get(index).codec();
+        if (ass && !"ass".equals(codec) && !"ssa".equals(codec)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "NOT_ASS", "A legenda não está no formato ASS");
+        }
+        if (!ass && !info.subtitles().get(index).textBased()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "IMAGE_SUB", "Legenda em imagem não é suportada");
         }
         try {
-            return run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", input(id, p, true), "-map", "0:s:" + index, "-f", "webvtt", "pipe:1");
+            return ass
+                ? run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", input, "-map", "0:s:" + index, "-c:s", "copy", "-f", "ass", "pipe:1")
+                : run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", input, "-map", "0:s:" + index, "-f", "webvtt", "pipe:1");
         } catch (IOException e) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SUB_FAILED", "Não foi possível extrair a legenda");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERRUPTED", "Interrompido");
+        }
+    }
+
+    /** Converte uma legenda avulsa (SRT, VTT, ASS…), local ou por URL, em WebVTT. */
+    public String toVtt(String input) {
+        try {
+            String out = run(60, "ffmpeg", "-v", "error", "-nostdin", "-i", input, "-f", "webvtt", "pipe:1");
+            if (out.isBlank()) throw new IOException("vazia");
+            return out;
+        } catch (IOException e) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "SUB_FAILED", "Não foi possível baixar a legenda");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERRUPTED", "Interrompido");
@@ -482,20 +526,7 @@ public class LibraryService {
     /** Legenda .ass/.ssa original, com estilos e posições, para o player desenhar como nos serviços de anime. */
     public String subtitleAss(String id, int index) {
         Path p = resolve(id);
-        MediaInfo info = info(id);
-        if (index < 0 || index >= info.subtitles().size()) throw new ApiException(HttpStatus.NOT_FOUND, "NO_SUB", "Legenda não encontrada");
-        String codec = info.subtitles().get(index).codec();
-        if (!"ass".equals(codec) && !"ssa".equals(codec)) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "NOT_ASS", "A legenda não está no formato ASS");
-        }
-        try {
-            return run(90, "ffmpeg", "-v", "error", "-nostdin", "-i", input(id, p, true), "-map", "0:s:" + index, "-c:s", "copy", "-f", "ass", "pipe:1");
-        } catch (IOException e) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SUB_FAILED", "Não foi possível extrair a legenda");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERRUPTED", "Interrompido");
-        }
+        return extractSubtitle(input(id, p, true), info(id), index, true);
     }
 
     /** Extrai a n-ésima fonte anexada ao arquivo (guardada em cache no diretório temporário). */
@@ -701,18 +732,31 @@ public class LibraryService {
 
     public String issueToken(String id) {
         resolve(id);
-        long exp = System.currentTimeMillis() / 1000 + 6 * 3600;
-        return exp + "." + sign(id + "|" + exp);
+        return signToken(id);
     }
 
-    public void verifyToken(String id, String token) {
+    public void verifyToken(String id, String token) { checkToken(id, token); }
+
+    /** Token de reprodução para qualquer chave (arquivo da biblioteca ou sessão de um addon), válido por 6 horas. */
+    public String signToken(String key) {
+        long exp = System.currentTimeMillis() / 1000 + 6 * 3600;
+        return exp + "." + sign(key + "|" + exp);
+    }
+
+    public void checkToken(String key, String token) {
         try {
             String[] parts = token.split("\\.", 2);
             long exp = Long.parseLong(parts[0]);
-            if (exp < System.currentTimeMillis() / 1000 || !MessageDigest.isEqual(sign(id + "|" + exp).getBytes(StandardCharsets.UTF_8),
+            if (exp < System.currentTimeMillis() / 1000 || !MessageDigest.isEqual(sign(key + "|" + exp).getBytes(StandardCharsets.UTF_8),
                 parts[1].getBytes(StandardCharsets.UTF_8))) throw new IllegalArgumentException();
         } catch (Exception e) {
             throw new ApiException(HttpStatus.FORBIDDEN, "BAD_TOKEN", "Token de reprodução inválido ou expirado");
         }
     }
+
+    /** Executa o ffprobe/ffmpeg e devolve a saída padrão (para os addons, que analisam URLs). */
+    public String runTool(long timeoutSeconds, String... cmd) throws IOException, InterruptedException { return run(timeoutSeconds, cmd); }
+
+    /** Nome da resolução (4K, 1080p…) pelo tamanho da imagem. */
+    public static String resolutionOf(int width, int height) { return qualityLabel(width, height); }
 }

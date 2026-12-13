@@ -52,7 +52,7 @@ export function useCaptions(id: string, key: EpisodeKey | undefined, ready: bool
       else setStatus(list[0]?.br ? 'PT-BR disponível' : list.length ? 'Português sem confirmação de PT-BR' : 'Sem legenda em português no OpenSubtitles')
     }).catch(() => { if (!closed && !selected.current) setStatus('Busca de legendas indisponível') })
     return () => { closed = true }
-  }, [id, ready, auto, key?.anime, key?.ep, key?.movie])
+  }, [id, ready, auto, key?.anime, key?.ep, key?.movie, key?.imdb])
   const panel = <div className="space-y-2 border-t border-white/10 px-3 py-3 text-xs">
     <p className="font-semibold text-accent-400">Legendas externas</p>
     {status && <p role="status" className="break-words text-zinc-300">{status}</p>}

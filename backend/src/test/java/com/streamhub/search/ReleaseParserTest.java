@@ -30,6 +30,19 @@ class ReleaseParserTest {
     }
 
     @Test
+    void detectsMultiSubReleasesFromAnimeGroups() {
+        String erai = "[Erai-raws] Sousou no Frieren - 05 [1080p CR WEB-DL AVC AAC][MultiSub][ENG][POR-BR][SPA-LA][SPA][ARA][FRE][GER][ITA][RUS]";
+        assertTrue(ReleaseParser.subs(erai).contains(ReleaseParser.SUB_PT_BR));
+        assertTrue(ReleaseParser.audio(erai).isEmpty(), "as siglas são das legendas, não do áudio");
+        String eraiOld = "[Erai-raws] Kaiju 8-gou - 03 [1080p][Multiple Subtitle] [ENG][POR-BR][SPA-LA]";
+        assertTrue(ReleaseParser.subs(eraiOld).contains(ReleaseParser.SUB_PT_BR));
+        assertTrue(ReleaseParser.subs("[ToonsHub] Dandadan S02E01 1080p CR WEB-DL AAC2.0 H.264 (Multi-Subs)").contains(ReleaseParser.SUB_MULTI));
+        assertTrue(ReleaseParser.subs("Dandadan S02E01 1080p CR WEB-DL DUAL AAC2.0 H 264 MSubs-VARYG").contains(ReleaseParser.SUB_MULTI));
+        assertTrue(ReleaseParser.subs("[SubsPlease] Dandadan - 13 (1080p) [ABCD1234].mkv").isEmpty());
+        assertTrue(ReleaseParser.audio("[Erai-raws] Show - 01 [Multiple Subtitle]").stream().noneMatch("Multi"::equals));
+    }
+
+    @Test
     void parsesSeasons() {
         assertEquals(1, ReleaseParser.season("Black.Clover.S01.1080p").season());
         assertEquals(3, ReleaseParser.season("Show.S03E12.720p").season());

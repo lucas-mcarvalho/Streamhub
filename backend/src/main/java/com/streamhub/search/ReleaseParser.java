@@ -19,7 +19,7 @@ public final class ReleaseParser {
         return "?";
     }
 
-    static String source(String t) {
+    public static String source(String t) {
         if (has(t, "remux")) return "REMUX";
         if (has(t, "blu-?ray|bdrip|brrip")) return "BluRay";
         if (has(t, "web-?dl")) return "WEB-DL";
@@ -28,18 +28,20 @@ public final class ReleaseParser {
         return null;
     }
 
-    static String codec(String t) {
+    public static String codec(String t) {
         if (has(t, "av1")) return "AV1";
         if (has(t, "x265|hevc|h\\.?265")) return "HEVC";
         if (has(t, "x264|avc|h\\.?264")) return "H.264";
         return null;
     }
 
-    static List<String> audio(String t) {
+    public static List<String> audio(String t) {
         List<String> out = new ArrayList<>();
-        if (has(t, "dual|dublado|dubbed|pt-?br(?!.?(sub|leg))|portuguese(?!.?sub)|\\bnacional\\b")) out.add("Português");
-        if (has(t, "multi(?!.?sub)")) out.add("Multi");
-        if (has(t, "\\beng(lish)?\\b")) out.add("Inglês");
+        // em releases multi-legendas ("[ENG][POR-BR][SPA-LA]..."), as siglas de idioma são das legendas, não do áudio
+        boolean multiSub = multiSub(t);
+        if (has(t, multiSub ? "dual|dublado|dubbed|\\bnacional\\b" : "dual|dublado|dubbed|pt-?br(?!.?(sub|leg))|portuguese(?!.?sub)|\\bnacional\\b")) out.add("Português");
+        if (!multiSub && has(t, "multi(?!.?sub)")) out.add("Multi");
+        if (!multiSub && has(t, "\\beng(lish)?\\b")) out.add("Inglês");
         if (has(t, "\\bjap(anese)?\\b|\\bjpn\\b")) out.add("Japonês");
         return out;
     }
@@ -47,10 +49,20 @@ public final class ReleaseParser {
     static final String SUB_PT_BR = "Legenda PT-BR";
     static final String SUB_MULTI = "Multi-legendas (pode incluir PT-BR)";
 
-    static List<String> subs(String t) {
+    /**
+     * Release com várias legendas: "Multi-Subs" (ToonsHub), "[Multiple Subtitle]" (Erai-raws), "MSubs" (VARYG),
+     * "MultiSub". Os de anime costumam trazer as legendas oficiais da Crunchyroll, quase sempre com PT-BR.
+     */
+    static boolean multiSub(String t) {
+        return has(t, "multi.?subs?|multiple.?sub(title)?s?|\\bm-?subs?\\b");
+    }
+
+    public static List<String> subs(String t) {
         List<String> out = new ArrayList<>();
-        if (has(t, "legendado|\\bleg\\b|pt-?br.?(sub|leg)|(sub|leg)s?.?pt-?br|portuguese.?sub")) out.add(SUB_PT_BR);
-        else if (has(t, "multi.?subs?")) out.add(SUB_MULTI);
+        boolean multi = multiSub(t);
+        if (has(t, "legendado|\\bleg\\b|pt-?br.?(sub|leg)|(sub|leg)s?.?pt-?br|portuguese.?sub")
+            || (multi && has(t, "por.?br|pt.?br|\\bpob\\b|portuguese|brazil"))) out.add(SUB_PT_BR);
+        else if (multi) out.add(SUB_MULTI);
         else if (has(t, "\\bsubs?\\b")) out.add("Legendas (idioma não informado)");
         if (has(t, "vostfr")) out.add("Francês");
         return out;

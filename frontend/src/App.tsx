@@ -16,6 +16,8 @@ import Storage from './pages/Storage'
 import TitlePage from './pages/TitlePage'
 import Watch from './pages/Watch'
 import Episodes from './pages/Episodes'
+import Addons from './pages/Addons'
+import AddonTitle from './pages/AddonTitle'
 import TvNavigator from './components/TvNavigator'
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -69,7 +71,10 @@ export default function App() {
             <Route path="animes" element={<Navigate to="/?aba=animes" replace />} />
             <Route path="library" element={<Library />} />
             <Route path="search" element={<SearchPage />} />
+            <Route path="title/addon/:type/:id" element={<AddonTitle />} />
             <Route path="title/:source/:type/:id" element={<TitlePage />} />
+            <Route path="addons" element={<Addons />} />
+            <Route path="play/:id" element={<Watch remote />} />
             <Route path="downloads" element={<Downloads />} />
             <Route path="storage" element={<Storage />} />
             <Route path="settings" element={<Settings />} />

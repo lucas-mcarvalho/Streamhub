@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCaptions } from '../components/ExternalCaptions'
-import { dimensions, quality as parseQuality } from '../lib/addons'
+import { belowAdvertised, dimensions, quality as parseQuality } from '../lib/addons'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
-import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack } from '../api'
+import { ArrowLeft, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
+import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack, type SubtitleApplied, type SubtitleSearch, hasPortugueseSub } from '../api'
 import { Notice } from '../components/ui'
+import { StabilityBadge } from '../components/StreamCheckView'
+import SubtitleFinder from '../components/SubtitleFinder'
 import EpisodeGrid, { guideOf } from '../components/EpisodeGrid'
 import { parseVtt, subtitleAt, transcodeStart, type Cue } from '../lib/subtitles'
 import { attachStream, mseSupported } from '../lib/mseStream'
@@ -14,13 +16,15 @@ import JASSUB from 'jassub'
 import { isTV, keepScreenOn, onBack, setKeyInterceptor } from '../lib/tv'
 
 const LANGS: Record<string, string> = {
-  por: 'Português', eng: 'Inglês', jpn: 'Japonês', spa: 'Espanhol', fre: 'Francês', ger: 'Alemão', ita: 'Italiano',
+  por: 'Português', pob: 'Português (Brasil)', eng: 'Inglês', jpn: 'Japonês', spa: 'Espanhol', fre: 'Francês', ger: 'Alemão', ita: 'Italiano',
   ara: 'Árabe', ind: 'Indonésio', tha: 'Tailandês', vie: 'Vietnamita', rus: 'Russo', kor: 'Coreano', chi: 'Chinês', und: 'Indefinido',
 }
 const langName = (l?: string) => (l ? LANGS[l] ?? l : 'Idioma não marcado')
 const audioLabel = (a: AudioTrack) => `${langName(a.language)}${a.title ? ' — ' + a.title : ''} (${a.codec}${a.channels > 2 ? ' ' + a.channels + 'ch' : ''})`
 const subLabel = (s: SubTrack) =>
-  `${langName(s.language)}${s.language === 'por' && /brazil/i.test(s.title ?? '') ? ' (PT-BR)' : ''}${s.title ? ' — ' + s.title : ''}${s.textBased ? '' : ' [imagem, indisponível]'}`
+  `${langName(s.language)}${s.language === 'por' && /brazil/i.test(s.title ?? '') ? ' (PT-BR)' : ''}${subTitle(s) ? ' — ' + subTitle(s) : ''}${s.textBased ? '' : ' [imagem, indisponível]'}`
+/** Nome da faixa sem o "Brazil · " das legendas externas (o idioma já diz PT-BR). */
+const subTitle = (s: SubTrack) => (s.language === 'por' ? (s.title ?? '').replace(/^(Brazil|Portugal) · /, '') : s.title ?? '')
 
 const ctl = 'grid h-9 w-9 shrink-0 sm:h-10 sm:w-10 place-items-center rounded-full text-white transition hover:bg-white/15 active:bg-white/25'
 
@@ -98,14 +102,22 @@ function NextPreview({ file, still, label }: { file: LibraryFile; still?: string
   )
 }
 
-export default function Watch() {
+/** {@code remote}: fonte de um addon (o vídeo passa pelo servidor, sem arquivo na biblioteca). */
+export default function Watch({ remote = false }: { remote?: boolean }) {
   const { id = '' } = useParams()
+  // os dois modos têm os mesmos endereços, só muda a base
+  const lib = remote ? '/addons/play' : '/library'
+  const streamBase = remote ? '/api/addons/stream' : '/api/library/stream'
   const nav = useNavigate()
   const route = useLocation().state
   const advertised = parseQuality(route?.advertised || '')
   const [startup, setStartup] = useState('')
   const [pixels, setPixels] = useState('')
-  const measure = (v: HTMLVideoElement) => setPixels(dimensions(v.videoWidth, v.videoHeight, advertised))
+  const [lowRes, setLowRes] = useState(false)
+  const measure = (v: HTMLVideoElement) => {
+    setPixels(dimensions(v.videoWidth, v.videoHeight, advertised))
+    setLowRes(belowAdvertised(v.videoWidth, v.videoHeight, advertised))
+  }
   const box = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const pending = useRef<number | null>(null)
@@ -138,6 +150,24 @@ export default function Watch() {
     try { localStorage.setItem('streamhub.subtitleDelay.' + id, String(delay)) } catch { /* armazenamento indisponível */ }
   }
   const [playing, setPlaying] = useState(false)
+  /** Relê a lista de faixas (depois de baixar ou remover legendas) e escolhe {@code pick}. */
+  const reloadInfo = (pick?: number) =>
+    api<MediaInfo>(`${lib}/${id}/info`).then((i) => {
+      setInfo(i)
+      setSubIdx((cur) => (pick != null ? pick : cur === -2 || i.subtitles.some((s) => s.index === cur) ? cur : -1))
+    })
+  const onSubApplied = (a: SubtitleApplied) => { setSubBanner(false); showSubNote(a.message); reloadInfo(a.index) }
+  const applyBestSub = async () => {
+    const best = autoSubs?.candidates[0]
+    if (!best) return
+    setBannerBusy(true)
+    try { onSubApplied(await api<SubtitleApplied>(`/library/${id}/subtitles`, { method: 'POST', json: { key: best.key } })) }
+    catch (e) { showSubNote((e as Error).message, true) } finally { setBannerBusy(false) }
+  }
+  const dismissSubBanner = () => {
+    setSubBanner(false)
+    try { localStorage.setItem('streamhub.subPrompt.off.' + id, '1') } catch { /* armazenamento indisponível */ }
+  }
   const [waiting, setWaiting] = useState(true)
   const [volume, setVolume] = useState(1)
   const [muted, setMuted] = useState(false)
@@ -150,6 +180,17 @@ export default function Watch() {
   const healthySince = useRef<number | null>(null)
   const retries = useRef(0)
   const [tab, setTab] = useState<'audio' | 'sub' | 'quality' | 'rate' | 'skip'>('sub')
+  // vídeo sem legenda em português: busca nos addons de legenda e oferece baixar
+  const [autoSubs, setAutoSubs] = useState<SubtitleSearch>()
+  const [subBanner, setSubBanner] = useState(false)
+  const [bannerBusy, setBannerBusy] = useState(false)
+  const [subNote, setSubNote] = useState<{ text: string; err?: boolean }>()
+  const noteTimer = useRef<number>()
+  const showSubNote = (text: string, isErr = false) => {
+    setSubNote({ text, err: isErr })
+    window.clearTimeout(noteTimer.current)
+    noteTimer.current = window.setTimeout(() => setSubNote(undefined), 9000)
+  }
   const [fs, setFs] = useState(false)
   const [fake, setFake] = useState(isTV)
   const [flash, setFlash] = useState<{ side: number; n: number }>()
@@ -258,6 +299,7 @@ export default function Watch() {
   const [dl, setDl] = useState<DownloadState>()
   useEffect(() => {
     setDl(undefined)
+    if (remote) return
     let dead = false
     let timer: number | undefined
     const load = () => api<DownloadState>(`/library/${id}/download`)
@@ -265,7 +307,7 @@ export default function Watch() {
       .catch(() => { if (!dead) timer = window.setTimeout(load, 10000) })
     load()
     return () => { dead = true; window.clearTimeout(timer) }
-  }, [id])
+  }, [id, remote])
   const downloading = dl?.downloading ?? false
   // prévia da barra de tempo: grade de miniaturas gerada no servidor, pedida só depois que o vídeo começou a tocar
   // (gerar lê o arquivo inteiro e não deve atrasar o início da reprodução)
@@ -274,7 +316,7 @@ export default function Watch() {
   const [hover, setHover] = useState<{ x: number; width: number; t: number }>()
   useEffect(() => { setStarted(false); setBoard(undefined); setHover(undefined) }, [id])
   useEffect(() => {
-    if (!started || downloading) return // a grade lê o arquivo inteiro: só depois que o download terminar
+    if (!started || downloading || remote) return // a grade lê o arquivo inteiro: só depois que o download terminar
     let dead = false
     let url: string | undefined
     fetch(`/api/library/${id}/storyboard`, { headers: authHeaders() })
@@ -288,7 +330,7 @@ export default function Watch() {
       })
       .catch(() => { /* sem miniaturas: a prévia mostra só o tempo */ })
     return () => { dead = true; if (url) URL.revokeObjectURL(url) }
-  }, [started, id, downloading])
+  }, [started, id, downloading, remote])
   // posição do ponteiro → tempo, com a mesma conta do <input type=range> (o centro do botão vai de 8 px a largura − 8 px)
   const onSeekHover = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' && e.buttons === 0) return // no toque, só enquanto arrasta
@@ -306,8 +348,9 @@ export default function Watch() {
     const savedDelay = Number(localStorage.getItem('streamhub.subtitleDelay.' + id))
     setSubtitleDelay(Number.isFinite(savedDelay) ? Math.max(-120, Math.min(120, savedDelay)) : 0)
     setInfo(undefined); setToken(undefined); setErr(undefined); setCues([]); setCur(0); setOffset(0); setAudio(0); setWaiting(true)
+    setAutoSubs(undefined); setSubBanner(false); setSubNote(undefined)
     // o progresso vem do servidor antes, para continuar de onde parou mesmo que tenha sido em outro aparelho
-    Promise.all([api<MediaInfo>(`/library/${id}/info`), api<{ token: string }>(`/library/${id}/token`), syncProgress()])
+    Promise.all([api<MediaInfo>(`${lib}/${id}/info`), api<{ token: string }>(`${lib}/${id}/token`), syncProgress()])
       .then(([i, t]) => {
         if (dead) return
         setProgressVersion((v) => v + 1)
@@ -319,8 +362,31 @@ export default function Watch() {
           ?? i.subtitles.find((s) => s.language === 'por' && s.textBased)
         setSubIdx(pt ? pt.index : -1)
         setInfo(i); setToken(t.token)
+        // fonte de addon: o player abre sem esperar os addons de legenda; as legendas deles entram na lista quando chegarem
+        if (remote && i.subsPending) {
+          let tries = 0
+          const more = () => {
+            if (dead || ++tries > 6) return
+            api<MediaInfo>(`${lib}/${id}/info`).then((n) => {
+              if (dead) return
+              setInfo((cur) => (cur ? { ...cur, subtitles: n.subtitles, subsPending: n.subsPending } : cur))
+              // nenhuma legenda escolhida ainda: liga a PT-BR que acabou de chegar
+              const br = n.subtitles.find((x) => x.language === 'por' && x.textBased && /brazil/i.test(x.title ?? ''))
+              if (br) setSubIdx((cur) => (cur === -1 ? br.index : cur))
+              if (n.subsPending) window.setTimeout(more, 2500)
+            }).catch(() => { /* segue com as legendas que já tem */ })
+          }
+          window.setTimeout(more, 2000)
+        }
+        if (!remote && !hasPortugueseSub(i)) {
+          api<SubtitleSearch>(`/library/${id}/subtitles/search`).then((r) => {
+            if (dead || r.candidates.length === 0) return
+            setAutoSubs(r)
+            if (localStorage.getItem('streamhub.subPrompt.off.' + id) !== '1') setSubBanner(true)
+          }).catch(() => { /* sem addons de legenda ou título não identificado: fica só o botão no menu */ })
+        }
         // arquivo sem abertura nos capítulos: completa com os tempos da comunidade (AniSkip), sem atrasar o início
-        if (!i.skips?.some((s) => s.kind === 'intro')) {
+        if (!remote && !i.skips?.some((s) => s.kind === 'intro')) {
           api<SkipSegment[]>(`/library/${id}/aniskip`).then((found) => {
             if (dead || found.length === 0) return
             setInfo((cur) => {
@@ -333,9 +399,9 @@ export default function Watch() {
         }
       })
       .catch((e) => { if (!dead) setErr(e.message) })
-    api<LibraryFile[]>('/library?watching=true').then((list) => { if (!dead) setFiles(list) }).catch(() => {})
+    if (!remote) api<LibraryFile[]>('/library?watching=true').then((list) => { if (!dead) setFiles(list) }).catch(() => {})
     return () => { dead = true }
-  }, [id])
+  }, [id, remote]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // a legenda extraída durante o download vai só até o trecho baixado: recarrega a cada 10% e ao terminar
   const [subRev, setSubRev] = useState(0)
@@ -356,13 +422,13 @@ export default function Watch() {
     if (subIdx < 0 || !token) return
     let dead = false
     if (useAss) {
-      fetch(`/api/library/stream/${id}/subtitle/${subIdx}/ass?token=${encodeURIComponent(token)}`)
+      fetch(`${streamBase}/${id}/subtitle/${subIdx}/ass?token=${encodeURIComponent(token)}`)
         .then((r) => (r.ok ? r.text() : Promise.reject()))
         .then((t) => { if (!dead) { assLatest.current = t; setAss(t) } })
         .catch(() => { if (!dead) setAssFailed(true) })
       return () => { dead = true }
     }
-    fetch(`/api/library/stream/${id}/subtitle/${subIdx}?token=${encodeURIComponent(token)}`)
+    fetch(`${streamBase}/${id}/subtitle/${subIdx}?token=${encodeURIComponent(token)}`)
       .then((r) => (r.ok ? r.text() : Promise.reject()))
       .then((t) => { if (!dead) setCues(parseVtt(t)) })
       .catch(() => { if (!dead) setErr('Não foi possível carregar a legenda selecionada.') })
@@ -375,7 +441,7 @@ export default function Watch() {
   useEffect(() => {
     if (subRev === 0 || subIdx < 0 || !token) return
     let dead = false
-    const base = `/api/library/stream/${id}/subtitle/${subIdx}`
+    const base = `${streamBase}/${id}/subtitle/${subIdx}`
     fetch(`${base}${useAss ? '/ass' : ''}?token=${encodeURIComponent(token)}`)
       .then((r) => (r.ok ? r.text() : Promise.reject()))
       .then((t) => {
@@ -393,8 +459,8 @@ export default function Watch() {
 
   const src = token
     ? mode === 'direct'
-      ? `/api/library/stream/${id}?token=${encodeURIComponent(token)}&r=${reload}`
-      : `/api/library/stream/${id}/transcode?token=${encodeURIComponent(token)}&start=${transcodeStart(offset)}&audio=${audio}&r=${reload}`
+      ? `${streamBase}/${id}?token=${encodeURIComponent(token)}&r=${reload}`
+      : `${streamBase}/${id}/transcode?token=${encodeURIComponent(token)}&start=${transcodeStart(offset)}&audio=${audio}&r=${reload}`
     : undefined
 
   // Vídeo convertido: a página lê o fluxo e alimenta o player (MediaSource). Deixar o navegador baixar por conta própria
@@ -423,7 +489,7 @@ export default function Watch() {
         legacyWasmUrl: '/jassub/jassub-worker.wasm.js',
         availableFonts: { 'liberation sans': '/jassub/default.woff2' },
         fallbackFont: 'liberation sans',
-        fonts: Array.from({ length: info?.fonts ?? 0 }, (_, n) => `/api/library/stream/${id}/font/${n}?token=${encodeURIComponent(token)}`),
+        fonts: Array.from({ length: info?.fonts ?? 0 }, (_, n) => `${streamBase}/${id}/font/${n}?token=${encodeURIComponent(token)}`),
         useLocalFonts: false,
       })
     } catch {
@@ -472,7 +538,11 @@ export default function Watch() {
   // travou (sem dados por vários segundos) ou o fluxo acabou antes da hora: reabre o vídeo na posição atual,
   // o mesmo que voltar 10 s à mão
   const recover = () => {
-    if (retries.current >= 5) { setErr('A reprodução travou várias vezes seguidas. Verifique a conexão com o servidor e tente de novo.'); return }
+    if (retries.current >= 5) {
+      setErr(remote ? 'A fonte travou várias vezes seguidas: ela parece instável. Volte ao título e escolha outra fonte.'
+        : 'A reprodução travou várias vezes seguidas. Verifique a conexão com o servidor e tente de novo.')
+      return
+    }
     retries.current++
     if (mode === 'transcode') { setOffset(abs); setCur(0) } else pending.current = abs
     setWaiting(true)
@@ -691,8 +761,8 @@ export default function Watch() {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between text-sm">
-        <Link to="/library" className="flex items-center gap-1 text-zinc-400 hover:text-white"><ArrowLeft size={16} />Biblioteca</Link>
-        <span className="line-clamp-2 pl-4 text-right text-zinc-300 sm:truncate">{file?.group}{episodeLabel && ` · ${episodeLabel}`}{episodeTitle && <span className="text-zinc-400"> — {episodeTitle}</span>}{quality && <span title="Qualidade do vídeo" className="ml-2 rounded border border-line px-1.5 py-px align-middle text-[11px] font-bold text-zinc-300">{quality}</span>}{dl?.downloading && (
+        <Link to={remote ? info?.back ?? '/addons' : '/library'} className="flex items-center gap-1 text-zinc-400 hover:text-white"><ArrowLeft size={16} />{remote ? 'Voltar ao título' : 'Biblioteca'}</Link>
+        <span className="line-clamp-2 pl-4 text-right text-zinc-300 sm:truncate">{remote && <>{info?.title}{info?.subtitle && <span className="text-zinc-400"> · {info.subtitle}</span>}{info?.check && <StabilityBadge check={info.check} />}</>}{file?.group}{episodeLabel && ` · ${episodeLabel}`}{episodeTitle && <span className="text-zinc-400"> — {episodeTitle}</span>}{quality && <span title="Qualidade do vídeo" className="ml-2 rounded border border-line px-1.5 py-px align-middle text-[11px] font-bold text-zinc-300">{quality}</span>}{dl?.downloading && (
           <span title="Tocando enquanto o torrent baixa. Pular para um trecho que ainda não chegou espera o download chegar lá."
             className="ml-2 inline-flex items-center gap-1 rounded border border-sky-400/40 bg-sky-500/10 px-1.5 py-px align-middle text-[11px] font-bold text-sky-300">
             <CloudDownload size={12} />Baixando · {Math.floor((dl.buffered / Math.max(1, dl.size)) * 100)}% ({fmtBytes(dl.buffered)} de {fmtBytes(dl.size)})
@@ -702,7 +772,8 @@ export default function Watch() {
             <Trash2 size={12} />Apagado ao sair
           </span>)}</span>
       </div>
-      {pixels && <p className="mb-2 text-xs text-zinc-400">{pixels}{startup}</p>}
+      {pixels && <p className={`mb-2 text-xs ${lowRes ? 'font-semibold text-amber-300' : 'text-zinc-400'}`}
+        title={lowRes ? 'A fonte anunciou uma resolução maior que a do vídeo real' : undefined}>{lowRes ? '⚠ ' : ''}{pixels}{startup}</p>}
       <div ref={box} data-tv-scope={isTV ? '' : undefined} onPointerMove={(e) => { if (e.pointerType === 'mouse') poke() }} onMouseLeave={() => !touch && playing && !menu && setShowUi(false)}
         className={`overflow-hidden bg-black ${fake ? 'fixed inset-0 z-[100] h-[100dvh] w-screen' : fs ? 'h-full w-full' : 'relative mx-auto aspect-video max-h-[calc(100dvh-5.5rem)] w-full rounded-lg'} ${uiVisible ? '' : 'cursor-none'}`}>
         {src && (
@@ -754,6 +825,34 @@ export default function Watch() {
             {nextHover === 'skip' && skip.toNext && nextPreview}
           </button>
         )}
+        {subBanner && autoSubs && !menu && (
+          <div className="absolute right-3 top-3 z-10 w-72 max-w-[calc(100%-1.5rem)] rounded-xl border border-white/15 bg-zinc-900/90 p-3 text-sm shadow-2xl backdrop-blur">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">Sem legenda em português neste vídeo</p>
+                <p className="mt-0.5 text-xs text-zinc-300">Encontramos {autoSubs.candidates.length} {autoSubs.candidates.length === 1 ? 'legenda' : 'legendas'} em português nos addons de legenda.</p>
+              </div>
+              <button onClick={dismissSubBanner} aria-label="Não mostrar de novo para este vídeo" title="Não mostrar de novo para este vídeo" className="rounded p-0.5 text-zinc-400 hover:bg-white/10 hover:text-white"><X size={16} /></button>
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              <button onClick={applyBestSub} disabled={bannerBusy} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-600 px-2 py-1.5 text-xs font-semibold hover:bg-accent-500 disabled:opacity-60">
+                {bannerBusy && <Loader2 size={14} className="animate-spin" />}{bannerBusy ? 'Sincronizando…' : 'Usar a melhor'}
+              </button>
+              <button onClick={() => { setSubBanner(false); setTab('sub'); setMenu(true) }} className="flex-1 rounded-lg bg-white/10 px-2 py-1.5 text-xs font-semibold hover:bg-white/20">Ver opções</button>
+            </div>
+          </div>
+        )}
+        {subNote && !menu && (
+          <div className={`pointer-events-none absolute right-3 top-3 z-10 w-72 max-w-[calc(100%-1.5rem)] rounded-xl border px-3 py-2 text-xs shadow-2xl backdrop-blur ${subNote.err ? 'border-red-400/30 bg-red-950/85 text-red-200' : 'border-emerald-400/30 bg-emerald-950/85 text-emerald-100'}`}>
+            {subNote.text}
+          </div>
+        )}
+        {remote && info?.title && (
+          <div className={`pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 to-transparent px-4 pb-10 pt-3 transition-opacity sm:block sm:px-6 ${expanded ? '' : 'hidden'} ${uiVisible ? 'opacity-100' : 'opacity-0'}`} style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+            <div className="truncate text-xs font-medium text-zinc-300 sm:text-sm">{info.title}{quality && ` · ${quality}`}</div>
+            {info.subtitle && <div className="truncate text-base font-semibold text-white [text-shadow:0_1px_3px_#000] sm:text-xl">{info.subtitle}</div>}
+          </div>
+        )}
         {file && (
           <div className={`pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/80 to-transparent px-4 pb-10 pt-3 transition-opacity sm:block sm:px-6 ${expanded ? '' : 'hidden'} ${uiVisible ? 'opacity-100' : 'opacity-0'}`} style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
             <div className="truncate text-xs font-medium text-zinc-300 sm:text-sm">{file.group}{quality && ` · ${quality}`}</div>
@@ -786,6 +885,9 @@ export default function Watch() {
                   <button className="text-xs text-accent-400 hover:underline" onClick={() => changeSubtitleDelay(0)}>Restaurar sincronização</button>
                   <p className="text-xs text-zinc-400">Se a fala antiga continua na tela, use Adiantar. Ajuste salvo para este episódio.</p>
                 </div>}
+                {!remote && <SubtitleFinder key={id + (autoSubs ? ':auto' : '')} fileId={id} initial={autoSubs}
+                  hasDownloaded={info.subtitles.some((x) => /Baixada ·/.test(x.title ?? ''))}
+                  onApplied={onSubApplied} onRemoved={() => { reloadInfo() }} />}
               </>}
               {activeTab === 'quality' && <>
                 <MenuGroup items={versions.map((v) => ({ key: v.id, label: versionLabel(v, versions, true), on: v.id === id }))} onPick={(k) => { const v = versions.find((x) => x.id === k); setMenu(false); if (v) changeQuality(v) }} />
@@ -853,7 +955,7 @@ export default function Watch() {
       </div>
       {err && <div className="mt-3"><Notice text={err} /></div>}
       <p className="mt-3 text-xs text-zinc-500">
-        {mode === 'transcode' ? 'Convertendo no servidor para o navegador (vídeo/áudio incompatível ou faixa de áudio trocada). ' : 'Reprodução direta. '}
+        {remote ? 'Fonte de addon, passando pelo servidor. ' : ''}{mode === 'transcode' ? 'Convertendo no servidor para o navegador (vídeo/áudio incompatível ou faixa de áudio trocada). ' : 'Reprodução direta. '}
         {touch ? 'Toque duas vezes nas laterais para pular 10 s e no centro para pausar.' : 'Atalhos: espaço = pausar · ←/→ = ±10s · f = tela cheia · m = mudo · s = pular abertura.'}
       </p>
       {series.length > 1 && (

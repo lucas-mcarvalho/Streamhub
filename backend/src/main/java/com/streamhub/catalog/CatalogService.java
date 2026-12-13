@@ -189,22 +189,25 @@ public class CatalogService {
         return cached("guide:" + folderName.toLowerCase() + "|" + kind, 6 * 3600, () -> doGuide(folderName, kind));
     }
 
+    /** Série do TMDB de uma pasta da biblioteca (a mesma usada pelo guia de episódios); vazio se não achar. */
+    public Optional<String> folderTvId(String folderName, String kind) {
+        Optional<CatalogItem> m = match(folderName, kind);
+        if (m.isPresent() && "tmdb".equals(m.get().source()) && "tv".equals(m.get().type())) return Optional.of(m.get().id());
+        // animes vêm do AniList: procura a mesma série no TMDB pelo título
+        List<String> names = new ArrayList<>();
+        m.ifPresent(i -> { if (i.title() != null) names.add(i.title()); if (i.originalTitle() != null) names.add(i.originalTitle()); });
+        names.add(NOISE.matcher(folderName).replaceAll(" ").replaceAll("\\s+", " ").trim());
+        Integer year = m.map(CatalogItem::year).orElse(null);
+        for (String n : names) {
+            Optional<String> tvId = tmdb.findTvId(n, year);
+            if (tvId.isPresent()) return tvId;
+        }
+        return Optional.empty();
+    }
+
     private List<GuideEpisode> doGuide(String folderName, String kind) {
         try {
-            Optional<CatalogItem> m = match(folderName, kind);
-            String tvId = null;
-            if (m.isPresent() && "tmdb".equals(m.get().source()) && "tv".equals(m.get().type())) tvId = m.get().id();
-            if (tvId == null) {
-                // animes vêm do AniList: procura a mesma série no TMDB pelo título
-                List<String> names = new ArrayList<>();
-                m.ifPresent(i -> { if (i.title() != null) names.add(i.title()); if (i.originalTitle() != null) names.add(i.originalTitle()); });
-                names.add(NOISE.matcher(folderName).replaceAll(" ").replaceAll("\\s+", " ").trim());
-                Integer year = m.map(CatalogItem::year).orElse(null);
-                for (String n : names) {
-                    tvId = tmdb.findTvId(n, year).orElse(null);
-                    if (tvId != null) break;
-                }
-            }
+            String tvId = folderTvId(folderName, kind).orElse(null);
             if (tvId == null) return List.of();
             List<GuideEpisode> out = new ArrayList<>();
             int absolute = 0;

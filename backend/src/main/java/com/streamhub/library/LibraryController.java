@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import com.streamhub.download.TorrentPieces;
 import com.streamhub.integrations.JellyfinClient;
+import com.streamhub.subtitle.SubtitleService;
 
 @RestController
 @RequestMapping("/api/library")
@@ -29,9 +30,11 @@ public class LibraryController {
     private final VideoAccel accel;
     private final AniSkipService aniskip;
     private final TorrentPieces pieces;
+    private final SubtitleService subtitles;
 
     public LibraryController(LibraryService service, JellyfinClient jellyfin, VideoAccel accel, AniSkipService aniskip,
-                             TorrentPieces pieces) {
+                             TorrentPieces pieces, SubtitleService subtitles) {
+        this.subtitles = subtitles;
         this.service = service;
         this.jellyfin = jellyfin;
         this.accel = accel;
@@ -102,7 +105,7 @@ public class LibraryController {
     }
 
     @GetMapping("/{id}/info")
-    public LibraryService.MediaInfo info(@PathVariable String id) { return service.info(id); }
+    public LibraryService.MediaInfo info(@PathVariable String id) { return subtitles.withDownloaded(id, service.info(id)); }
 
     /** Abertura/encerramento do AniSkip, para animes sem capítulos no arquivo (pedido à parte para não atrasar o player). */
     @GetMapping("/{id}/aniskip")
@@ -140,6 +143,8 @@ public class LibraryController {
     @GetMapping(value = "/stream/{id}/subtitle/{index}", produces = "text/vtt;charset=UTF-8")
     public String subtitle(@PathVariable String id, @PathVariable int index, @RequestParam String token) {
         service.verifyToken(id, token);
+        int embedded = service.info(id).subtitles().size();
+        if (index >= embedded) return subtitles.vtt(id, index - embedded);   // legenda baixada pelos addons
         return service.subtitleVtt(id, index);
     }
 

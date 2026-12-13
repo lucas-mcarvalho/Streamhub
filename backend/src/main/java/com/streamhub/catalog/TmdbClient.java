@@ -183,6 +183,12 @@ public class TmdbClient {
 
     public CatalogItem details(String type, String id) { return map(get("/" + type + "/" + id), type); }
 
+    /** Id do IMDb (tt…) do título, usado pelos addons; nulo se o TMDB não souber. */
+    public String imdbId(String type, String id) {
+        String imdb = J.str(get("/" + type + "/" + id + "/external_ids").get("imdb_id"));
+        return imdb == null || imdb.isBlank() ? null : imdb;
+    }
+
     private static Person person(Map<String, Object> m, String role) {
         return new Person(J.str(m.get("name")), role, img(m.get("profile_path"), "w185"));
     }
