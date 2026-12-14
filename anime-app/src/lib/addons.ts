@@ -154,6 +154,8 @@ export type Source = {
   key: string; addon: string; addonUrl: string; kind: 'HTTP' | 'TORRENT' | 'EXTERNAL'
   name: string; description: string; url?: string; headers: Record<string, string>; filename?: string
   resolution: number; sizeBytes?: number; seeders?: number; ptbr: boolean; dub: boolean; hdr?: string; codec?: string
+  /** o addon lista os idiomas do lançamento e nenhum é português: não há legenda PT-BR embutida */
+  noPtbr?: boolean
   subtitles: { url: string; lang: string }[]
   /** torrent: hash, arquivo indicado pelo addon e trackers extras */
   infoHash?: string; fileIdx?: number; trackers?: string[]; magnet?: string
@@ -167,7 +169,11 @@ type RawStream = {
 
 const SIZE = /(?:💾|📦)?\s*(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|TiB|GiB|MiB)\b(?!\s*\/\s*s)/gi
 const SEEDERS = /(?:👤|🌱|⬆️?|👥)\s*(\d+)|\bseed(?:er)?s?\s*[:=]?\s*(\d+)/i
-const PT_BR = /pt[-_. ]?br|por[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|\blegendado\b|\bdublado\b|\bpob\b|\bleg\b|\bdub\b/i
+// 🇵🇹: bandeira que o Torrentio usa para português (nos animes da Crunchyroll, a legenda PT-BR embutida)
+const PT_BR = /pt[-_. ]?br|por[-_. ]?br|portugu[eê]s|portuguese|brazil|brasil|🇧🇷|🇵🇹|\blegendado\b|\bdublado\b|\bpob\b|\bleg\b|\bdub\b/i
+
+/** Bandeiras de idioma (o Torrentio lista as do lançamento: áudio e legendas embutidas). */
+const FLAGS = /\p{RI}\p{RI}/u
 
 export function resolutionOf(text: string) {
   if (/2160p|\b4k\b|\buhd\b/i.test(text)) return 2160
@@ -212,7 +218,7 @@ export function parseStream(s: RawStream, a: Addon): Source | null {
     url: kind === 'HTTP' ? s.url : kind === 'EXTERNAL' ? s.externalUrl : undefined,
     headers: s.behaviorHints?.proxyHeaders?.request ?? {}, filename: s.behaviorHints?.filename,
     resolution: resolutionOf(text), sizeBytes: s.behaviorHints?.videoSize || sizeOf(text),
-    seeders: seed ? Number(seed[1] ?? seed[2]) : undefined, ptbr: PT_BR.test(text), dub: /\bdub(lado)?\b|dual[- ]?audio|áudio pt/i.test(text),
+    seeders: seed ? Number(seed[1] ?? seed[2]) : undefined, ptbr: PT_BR.test(text), noPtbr: !PT_BR.test(text) && FLAGS.test(text), dub: /\bdub(lado)?\b|dual[- ]?audio|áudio pt/i.test(text),
     hdr, codec,
     subtitles: (s.subtitles ?? []).filter((x): x is { url: string; lang: string } => !!x.url).map((x) => ({ url: x.url, lang: x.lang ?? '' })),
     ...(kind === 'TORRENT' ? {
@@ -341,6 +347,7 @@ export function score(s: Source, verdict?: string, instant = false) {
   if (s.kind === 'HTTP') v += 300
   if (torrent && instant) v += 310
   else if (torrent) v += s.seeders == null ? 150 : s.seeders >= 50 ? 280 : s.seeders >= 15 ? 250 : s.seeders >= 5 ? 180 : 20
+  if (s.noPtbr) v -= 30   // sem legenda em português embutida: fica atrás das que têm
   if (verdict === 'ESTAVEL') v += 25
   if (verdict === 'INSTAVEL') v -= 120
   if (verdict === 'OFFLINE') v -= 1000

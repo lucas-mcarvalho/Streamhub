@@ -50,6 +50,7 @@ function SourceRow({ s, check, instant, onPick }: { s: Source; check?: Check; in
             <Pill tone="accent">{s.addon}</Pill>
             {s.ptbr && <Pill tone="good">PT-BR</Pill>}
             {s.dub && <Pill>Dublado</Pill>}
+            {s.noPtbr && <Pill tone="warn">Sem PT-BR</Pill>}
             {instant ? <Pill tone="good"><Zap size={10} className="fill-current" />TorBox</Pill>
               : s.kind === 'TORRENT' && <Pill tone={s.seeders != null && s.seeders < 5 ? 'warn' : 'plain'}><Magnet size={10} />Torrent{s.seeders != null ? ` · ${s.seeders}` : ''}</Pill>}
             {s.sizeBytes ? <Pill>{fmtSize(s.sizeBytes)}</Pill> : null}
@@ -393,6 +394,13 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
     return (
       <Sheet title={ctx.title} subtitle={ctx.label} onClose={close}>
         <p className="mb-3 line-clamp-3 break-words text-xs text-muted"><b className="text-fg">{picked.addon}</b> · {picked.description || picked.name}</p>
+        {picked.noPtbr && (
+          <div className="mb-3 flex gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-[13px]">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-500" />
+            <p>Esta versão não tem legenda em português embutida. O app procura uma no OpenSubtitles, mas em episódios novos quase nunca há.
+              {playable.some((x) => x.ptbr && x.key !== picked.key) ? ' Para assistir com legenda, prefira uma fonte com PT-BR (filtro PT-BR).' : ''}</p>
+          </div>
+        )}
         {isTb && !tphase ? <TorboxInfo s={picked} phase={tbPhase} />
           : isT || tphase ? (tphase ? <TorrentProgress phase={tphase} onOpenNow={tphase.step === 'buffering' ? () => openNow.current?.() : undefined} /> : <TorrentInfo s={picked} />)
           : checking ? (

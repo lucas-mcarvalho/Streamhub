@@ -2,6 +2,7 @@ import './setup'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { baseTitle, episodeIn, normalize, parseStream, pick, resourceUrl, resolutionOf, score, type Addon } from '../src/lib/addons'
+import { hardsub } from '../src/lib/player'
 import { videoIds, type Anime, type Mapping } from '../src/lib/anilist'
 
 const addon = (over: Partial<Addon['manifest']> = {}): Addon => ({
@@ -86,4 +87,24 @@ test('torrent com muita gente compartilhando fica logo atrás do link direto; co
   // 4K em torrent conta como 1080p; PT-BR pesa mais que a resolução entre os torrents
   assert.equal(score({ ...base, kind: 'TORRENT', seeders: 120, resolution: 2160 }), many)
   assert.ok(score({ ...base, kind: 'TORRENT', seeders: 20, ptbr: true }) > score({ ...base, kind: 'TORRENT', seeders: 120, resolution: 2160 }))
+})
+
+test('bandeiras do Torrentio: 🇵🇹 conta como PT-BR; idiomas listados sem português marcam "sem PT-BR"', () => {
+  const cr = parseStream({ infoHash: 'a'.repeat(40), name: 'Torrentio\n1080p', title: '[Erai-raws] Black Clover 2nd Season - 10 [1080p CR WEBRip HEVC AAC][MultiSub]\n👤 227 💾 730.97 MB ⚙️ NyaaSi\nMulti Subs / 🇬🇧 / 🇷🇺 / 🇮🇹 / 🇵🇹 / 🇪🇸' }, addon())!
+  assert.equal(cr.ptbr, true)
+  assert.equal(cr.noPtbr, false)
+  const iq = parseStream({ infoHash: 'b'.repeat(40), name: 'Torrentio\n4k', title: '[Doomdos] - Black Clover - S02E10 [2160p IQ WEB-DL]\n👤 49 💾 704.54 MB ⚙️ NyaaSi\n🇬🇧 / 🇨🇳 / 🇻🇳 / 🇮🇩 / 🇲🇾 / 🇹🇭' }, addon())!
+  assert.equal(iq.ptbr, false)
+  assert.equal(iq.noPtbr, true)
+  assert.ok(score(cr) > score(iq), 'a versão com legenda PT-BR vai à frente do 4K sem')
+  // sem bandeiras não dá para saber: não marca
+  assert.equal(parseStream({ infoHash: 'c'.repeat(40), title: '[SubsPlease] Black Clover - 180 (1080p).mkv' }, addon())!.noPtbr, false)
+})
+
+test('PT-BR em torrent é faixa de legenda (o player liga); em link "Legendado" já vem na imagem', () => {
+  const t = parseStream({ infoHash: 'a'.repeat(40), title: '[Erai-raws] Show - 10 [1080p][MultiSub]\n🇬🇧 / 🇵🇹' }, addon())!
+  assert.equal(hardsub(t), false)
+  assert.equal(hardsub({ ...t, kind: 'HTTP', url: 'https://cdn/x.mkv' }), false, 'pelo TorBox continua sendo faixa')
+  const link = parseStream({ url: 'https://x/ep10.mp4', title: 'Black Clover T02 EP10 Legendado' }, addon())!
+  assert.equal(hardsub(link), true)
 })

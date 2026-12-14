@@ -35,6 +35,12 @@ window.__playerClosed = (json: string) => {
   onClosed?.(c, r)
 }
 
+/**
+ * Legenda PT-BR já na imagem: só as fontes de link dos addons brasileiros ("Legendado"). Em torrent (e pelo TorBox,
+ * que guarda o infoHash) o PT-BR é uma faixa de legenda dentro do arquivo, que o player precisa ligar.
+ */
+export const hardsub = (s: PlayRequest['source']) => s.ptbr && s.kind === 'HTTP' && !s.infoHash
+
 export function play(r: PlayRequest) {
   current = r
   const s = getSettings()
@@ -42,7 +48,7 @@ export function play(r: PlayRequest) {
   const url = r.torrent?.url ?? r.source.url
   const payload = {
     url, headers: r.torrent ? {} : r.source.headers, torrent: !!r.torrent, torrentHash: r.torrent?.hash, title: r.title, subtitle: r.label,
-    advertised: r.source.resolution || 0, ptbr: r.source.ptbr, hls: !r.torrent && /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(url ?? ''), subtitles: r.subtitles, skips: r.skips, startMs: Math.max(0, Math.round(start * 1000)),
+    advertised: r.source.resolution || 0, ptbr: hardsub(r.source), hls: !r.torrent && /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(url ?? ''), subtitles: r.subtitles, skips: r.skips, startMs: Math.max(0, Math.round(start * 1000)),
     hasNext: r.hasNext, autoSkip: s.autoSkip, subtitleSize: s.subtitleSize, addon: r.source.addon,
   }
   if (window.Native) { window.Native.play(JSON.stringify(payload)); return }
