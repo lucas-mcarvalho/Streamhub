@@ -103,7 +103,7 @@ object RowCache {
 
 /** Imagem no tamanho exato em que aparece (decodifica menos e rola mais leve). */
 @Composable
-fun Img(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, fade: Boolean = false, crop: Boolean = true) {
+fun Img(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, fade: Boolean = false, crop: Boolean = true, alignStart: Boolean = false) {
     if (url == null) return
     val ctx = LocalContext.current
     val d = LocalDensity.current
@@ -113,7 +113,8 @@ fun Img(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, fade: Boolean
             .crossfade(if (fade) 250 else 0)
             .build()
     }
-    AsyncImage(req, null, modifier, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+    AsyncImage(req, null, modifier, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+        alignment = if (alignStart) Alignment.CenterStart else Alignment.Center)
 }
 
 val POSTER_W = 124.dp
@@ -123,7 +124,7 @@ val WIDE_H = 130.dp
 
 @Composable
 private fun cardBorder() = CardDefaults.border(
-    focusedBorder = Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(10.dp)),
+    focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(12.dp)),
 )
 
 /** Cartaz (2:3). O nome aparece por cima só quando não há imagem. */
@@ -132,7 +133,7 @@ fun PosterCard(item: Item, focusKey: String, first: Boolean = false, onFocus: ()
     Card(
         onClick = onClick,
         modifier = Modifier.size(POSTER_W, POSTER_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
-        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
         scale = CardDefaults.scale(focusedScale = 1.08f),
         border = cardBorder(),
         colors = CardDefaults.colors(containerColor = C.surface2),
@@ -156,7 +157,7 @@ fun WideCard(
         Card(
             onClick = onClick, onLongClick = onLongClick,
             modifier = Modifier.size(WIDE_W, WIDE_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
-            shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+            shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
             scale = CardDefaults.scale(focusedScale = 1.06f),
             border = cardBorder(),
             colors = CardDefaults.colors(containerColor = C.surface2),
@@ -228,21 +229,56 @@ fun CatalogRow(def: RowDef, first: Boolean, onFocus: (Item) -> Unit, onOpen: (It
 
 @Composable
 fun Backdrop(url: String?, modifier: Modifier = Modifier) {
+    // a arte na tela inteira, escurecida da esquerda (onde ficam os textos) e de baixo (onde ficam as fileiras)
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).fillMaxHeight(0.78f)) {
-            Img(url, 960.dp, 540.dp, Modifier.fillMaxSize(), fade = true)
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.base, 0.45f to C.base.copy(alpha = 0.55f), 1f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to C.base)))
-        }
+        Img(url, 960.dp, 540.dp, Modifier.fillMaxSize(), fade = true)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            0f to C.base.copy(alpha = 0.96f), 0.25f to C.base.copy(alpha = 0.86f), 0.5f to C.base.copy(alpha = 0.5f), 0.78f to C.base.copy(alpha = 0.12f), 1f to Color.Transparent,
+        )))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to C.base.copy(alpha = 0.35f), 0.3f to Color.Transparent, 0.55f to C.base.copy(alpha = 0.45f), 0.8f to C.base.copy(alpha = 0.92f), 1f to C.base,
+        )))
+    }
+}
+
+/**
+ * Logotipo do título (a arte com o nome, no lugar do texto), dos detalhes do TMDB. Buscado só quando o foco para no
+ * cartaz, e guardado: voltar a um título já visto mostra na hora.
+ */
+object Logos {
+    private val known = HashMap<String, String?>()
+    fun cached(item: Item): String? = known[item.ref]
+    fun isKnown(item: Item) = item.kind == Kind.ANIME || known.containsKey(item.ref)
+    suspend fun load(item: Item): String? {
+        if (isKnown(item)) return known[item.ref]
+        val logo = runCatching { Images.logo(Addons.meta(item.type, item.id).str("logo")) }.getOrNull()
+        known[item.ref] = logo
+        return logo
     }
 }
 
 @Composable
+fun rememberLogo(item: Item?): String? {
+    var logo by remember(item?.ref) { mutableStateOf(item?.let { Logos.cached(it) }) }
+    LaunchedEffect(item?.ref) {
+        if (item == null || Logos.isKnown(item)) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        logo = Logos.load(item)
+    }
+    return logo
+}
+
+@Composable
 fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
-    Column(modifier.padding(start = 48.dp, end = 48.dp).fillMaxWidth(0.55f)) {
+    Column(modifier.padding(start = 48.dp, end = 48.dp).fillMaxWidth(0.52f), verticalArrangement = Arrangement.Bottom) {
         if (item == null) return@Column
-        Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
+        val logo = rememberLogo(item)
+        if (logo != null) {
+            Img(logo, 300.dp, 104.dp, Modifier.size(300.dp, 104.dp), crop = false, alignStart = true)
+        } else {
+            Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(10.dp))
         MetaLine(item)
         item.description?.let {
             Spacer(Modifier.height(8.dp))

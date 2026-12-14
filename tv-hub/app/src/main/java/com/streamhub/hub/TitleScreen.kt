@@ -59,7 +59,7 @@ fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
 fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: String?, buttons: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
         if (logo != null) {
-            Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false)
+            Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false, alignStart = true)
         } else {
             Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -181,6 +181,10 @@ fun TitleScreen(base: Item, resume: Boolean) {
             if (!series) Nav.push(Screen.Sources(ctxFor(null))) else nextUp?.let { Nav.push(Screen.Sources(ctxFor(it))) }
         }
     }
+    // fontes buscadas de antemão: o próximo episódio ao abrir; o episódio em foco, quando o foco para nele
+    var focusedEp by remember { mutableStateOf<Ep?>(null) }
+    LaunchedEffect(m, nextUp?.key) { if (m != null) Prefetch.sources(if (!series) ctxFor(null) else nextUp?.let { ctxFor(it) }) }
+    LaunchedEffect(focusedEp) { val f = focusedEp ?: return@LaunchedEffect; kotlinx.coroutines.delay(900); if (f.aired) Prefetch.sources(ctxFor(f)) }
     val seasons = episodes.map { it.season }.distinct()
     var season by remember(seasons) { mutableStateOf(nextUp?.season ?: seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull() ?: 1) }
 
@@ -235,6 +239,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
                                 ep.thumb, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
                                 if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else listOfNotNull(dateBr(ep.released), ep.overview).joinToString(" · ").ifBlank { null },
                                 "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
+                                onFocus = { focusedEp = ep },
                             ) { if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep))) }
                         }
                     }

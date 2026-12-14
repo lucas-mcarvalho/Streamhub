@@ -46,7 +46,7 @@ data class Item(
                 Images.poster(m.str("poster")), Images.backdrop(m.str("background")),
                 m.str("releaseInfo")?.take(4)?.takeIf { it.isNotBlank() } ?: m.str("year")?.take(4),
                 m.str("imdbRating")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { Fmt.decimal(it) },
-                m.str("description"), m.arr("genres").strings(),
+                m.str("description"), m.arr("genres").strings().ifEmpty { m.arr("genre").strings() },
             )
         }
     }
@@ -80,6 +80,15 @@ object Fmt {
         min == null || min <= 0 -> null
         min < 60 -> "$min min"
         else -> "${min / 60} h ${(min % 60).toString().padStart(2, '0')}"
+    }
+
+    /** 42:10 ou 1:02:03 */
+    fun clock(sec: Double): String {
+        val s = sec.toLong()
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val x = s % 60
+        return if (h > 0) "$h:${m.toString().padStart(2, '0')}:${x.toString().padStart(2, '0')}" else "$m:${x.toString().padStart(2, '0')}"
     }
 
     fun time(sec: Double): String {

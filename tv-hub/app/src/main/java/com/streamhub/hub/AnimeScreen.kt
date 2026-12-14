@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.FilterChip
 import androidx.tv.material3.Text
 
-private const val PAGE = 50
 
 @Composable
 fun AnimeScreen(base: Item, resume: Boolean) {
@@ -63,7 +62,10 @@ fun AnimeScreen(base: Item, resume: Boolean) {
             Lookup(Kind.ANIME, if (anime.movie) listOf("movie", "anime") else listOf("series", "anime"), AniList.videoIds(anime, mp, ep), titles, anime.year,
                 ep, info?.season, info?.episode, info?.absolute),
             if (ep == null) "Filme" else "Episódio $ep" + (info?.title?.let { " · $it" } ?: ""),
-            ep ?: 0, info?.season, ep, listOfNotNull(info?.episode, info?.absolute, ep), 0, info?.image ?: item.backdrop,
+            ep ?: 0, info?.season, ep,
+            // número do arquivo nos pacotes: o desta entrada e o absoluto. O da temporada ("15" no S22E15) só nas séries
+            // curtas: no One Piece, ele escolheria o "One Piece - 015" de um pacote com todos os episódios
+            listOfNotNull(ep, info?.absolute, info?.episode?.takeIf { (info.absolute ?: 0) <= 200 }).distinct(), 0, info?.image ?: item.backdrop,
             mal = anime.idMal ?: mp.mal, hasNext = ep != null && ep < total, next = { ep?.let { ctxFor(it + 1) } },
         )
     }
@@ -72,7 +74,13 @@ fun AnimeScreen(base: Item, resume: Boolean) {
     LaunchedEffect(an, m, resume) {
         if (resume && an != null && m != null && e.focus == null) ctxFor(if (an.movie) null else nextUp)?.let { Nav.push(Screen.Sources(it)) }
     }
-    var range by remember { mutableStateOf((nextUp - 1) / PAGE) }
+    // blocos de 50 episódios; nas séries enormes (One Piece), de 100
+    val PAGE = if (total > 300) 100 else 50
+    var range by remember(PAGE) { mutableStateOf((nextUp - 1) / PAGE) }
+    // fontes buscadas de antemão: o próximo episódio ao abrir; o episódio em foco, quando o foco para nele
+    var focusedEp by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(an, m, nextUp) { if (an != null && m != null) Prefetch.sources(ctxFor(if (an.movie) null else nextUp)) }
+    LaunchedEffect(focusedEp) { val f = focusedEp ?: return@LaunchedEffect; kotlinx.coroutines.delay(900); Prefetch.sources(ctxFor(f)) }
 
     DetailScaffold(item.backdrop) {
         item("header") {
@@ -119,9 +127,10 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                             val pos = Store.position(base.ref, n)
                             val frac = if (progress?.epKey == n && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
                             WideCard(
-                                info?.image, "$n. ${info?.title ?: "Episódio $n"}",
+                                info?.image ?: an.banner ?: item.backdrop, "$n. ${info?.title ?: "Episódio $n"}",
                                 listOfNotNull(dateBr(info?.airDate), info?.runtime?.let { "$it min" }).joinToString(" · ").ifBlank { null },
                                 "ep:$n", progress = frac, dim = n in watched, badge = if (n in watched) "✓ Visto" else null,
+                                onFocus = { focusedEp = n },
                             ) { ctxFor(n)?.let { Nav.push(Screen.Sources(it)) } }
                         }
                     }

@@ -9,6 +9,7 @@ import com.streamhub.anime.Torrents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -182,6 +183,29 @@ class Starter(private val ctx: WatchCtx) {
         Store.putString("lastAddon:${ctx.item.ref}", s.addonUrl)
         phase = null
         Playback.launch(ctx, args)
+    }
+}
+
+/**
+ * Busca de antemão: as fontes (e o que está pronto no TorBox) de um episódio começam a ser buscadas antes de a pessoa
+ * apertar Assistir. As respostas ficam no cache, e a tela de fontes abre com a lista já pronta.
+ */
+object Prefetch {
+    private var last: String? = null
+    private var job: Job? = null
+
+    fun sources(ctx: WatchCtx?) {
+        if (ctx == null) return
+        val key = ctx.item.ref + ":" + ctx.epKey
+        if (key == last) return
+        last = key
+        job?.cancel()
+        job = RowCache.scope.launch(Dispatchers.IO) {
+            val results = coroutineScope {
+                Addons.active(ctx.kind).filter { it.has("stream") }.map { a -> async { runCatching { Addons.streamsFor(a, ctx.lookup) }.getOrNull() } }.awaitAll()
+            }
+            if (TorBox.on) runCatching { TorBox.cached(results.filterNotNull().flatMap { r -> r.sources.mapNotNull { if (it.torrent) it.hash else null } }) }
+        }
     }
 }
 

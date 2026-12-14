@@ -84,12 +84,18 @@ object Store {
         private set
     var torboxKey by mutableStateOf("")
         private set
+    /** Histórico: cada episódio (ou filme) assistido, o mais recente primeiro. */
+    var log by mutableStateOf<List<Progress>>(emptyList())
+        private set
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
         settings = Settings.from(obj("settings"))
         myList = arr("mylist").objects().mapNotNull { runCatching { Saved(Item.from(it.getJSONObject("item")), it.optLong("added")) }.getOrNull() }
         history = arr("history").objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
+        log = arr("log").objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
+        // quem atualizou da 1.0.0: o histórico começa com o que já estava em "Continuar assistindo"
+        if (string("log") == null && history.isNotEmpty()) { log = history; saveLog() }
         watched = obj("watched")?.let { o -> o.keys().asSequence().associateWith { k -> o.optJSONArray(k).let { a -> (0 until (a?.length() ?: 0)).map { a!!.optInt(it) }.toSet() } } } ?: emptyMap()
         torboxKey = prefs.getString("torbox", "") ?: ""
     }
@@ -136,12 +142,26 @@ object Store {
         prefs.edit().putFloat("pos:${p.item.ref}:${p.epKey}", if (p.finished) 0f else p.position.toFloat()).apply()
         history = (listOf(p) + history.filter { it.item.ref != p.item.ref }).take(80)
         putString("history", JSONArray(history.map { it.toJson() }).toString())
+        log = (listOf(p) + log.filter { !(it.item.ref == p.item.ref && it.epKey == p.epKey) }).take(300)
+        saveLog()
         if (p.finished && p.epKey > 0) {
             val w = watched.toMutableMap()
             w[p.item.ref] = (w[p.item.ref] ?: emptySet()) + p.epKey
             watched = w
             putString("watched", JSONObject(w.mapValues { JSONArray(it.value.toList()) }).toString())
         }
+    }
+
+    private fun saveLog() = putString("log", JSONArray(log.map { it.toJson() }).toString())
+
+    fun removeFromLog(p: Progress) {
+        log = log.filter { !(it.item.ref == p.item.ref && it.epKey == p.epKey) }
+        saveLog()
+    }
+
+    fun clearLog() {
+        log = emptyList()
+        saveLog()
     }
 
     fun removeProgress(ref: String) {

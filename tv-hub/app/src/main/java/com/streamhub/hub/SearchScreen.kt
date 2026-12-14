@@ -99,7 +99,7 @@ fun SearchTab() {
     LaunchedEffect(SearchState.query) {
         val q = SearchState.query.trim()
         if (q.length < 2 || q == SearchState.searched) return@LaunchedEffect
-        delay(700)
+        delay(450)
         SearchState.busy = true
         val got = coroutineScope {
             Kind.entries.map { k -> async { k to runCatching { Rows.search(q, k) }.getOrDefault(emptyList()) } }.awaitAll().toMap()

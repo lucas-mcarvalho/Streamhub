@@ -147,6 +147,29 @@ object Streams {
         return v
     }
 
+    private val EP_MARKS = listOf(
+        Regex("S\\d{1,2}[ ._-]?E(\\d{1,4})(?:\\.(\\d))?(?![0-9])", I),
+        Regex("(?:^|[^a-z0-9])E(?:p(?:is[oó]dio|isode)?)?[ ._]?(\\d{1,4})(?:\\.(\\d))?(?![0-9p])", I),
+        Regex(" - (\\d{1,4})(?:\\.(\\d))?(?:v\\d)?(?=[ ._\\[(]|$)"),
+        Regex("(?:^|\\s)(\\d{2,4})(?:\\.(\\d))?(?:v\\d)?(?=\\s*[\\[(]|\\s*$)"),
+    )
+    private val RANGE = Regex("\\d\\s*[-~]\\s*\\d")
+
+    /**
+     * Anime: o nome do arquivo da fonte diz claramente outro episódio ("One Piece - 1099" quando se quer o 1100) ou um
+     * especial ("1100.5")? Essas saem da lista. Pacotes (intervalos de episódios) e nomes sem número ficam.
+     */
+    fun otherEpisode(s: Source, wanted: Set<Int>): Boolean {
+        if (wanted.isEmpty()) return false
+        val name = s.filename?.substringAfterLast('/')?.replace(Regex("\\.(mkv|mp4|avi|webm|m4v)$", I), "") ?: return false
+        val clean = name.replace(Regex("\\[[^\\]]*]|\\([^)]*\\)"), " ").replace('_', ' ').trim()
+        if (RANGE.containsMatchIn(clean.replace(Regex(" - \\d"), " "))) return false
+        val found = EP_MARKS.flatMap { r -> r.findAll(clean).map { it.groupValues[1].toInt() to it.groupValues[2].isNotEmpty() }.toList() }
+            .filter { (n, _) -> n !in 1900..2099 || n in wanted }
+        if (found.isEmpty()) return false
+        return found.none { (n, special) -> n in wanted && !special }
+    }
+
     /** Legenda PT-BR na imagem: só os links "Legendado" dos addons brasileiros (em torrent, é uma faixa a ligar). */
     fun hardsub(s: Source) = s.ptbr && !s.dub && s.kind == "HTTP" && s.infoHash == null
 }

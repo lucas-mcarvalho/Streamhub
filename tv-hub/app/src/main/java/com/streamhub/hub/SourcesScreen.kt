@@ -61,6 +61,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
 
     LaunchedEffect(round) {
         results.clear()
+        // o que já foi buscado de antemão (ao abrir o título) chega na hora: as respostas ficam no cache por 10 min
         addons.map { a -> async { results[a.url] = Addons.streamsFor(a, ctx.lookup) } }.awaitAll()
     }
     val all = results.values.flatMap { it.sources }
@@ -72,7 +73,9 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
         runCatching { TorBox.cached(hashes.split(",")) }.onSuccess { tb = it }
     }
     fun instant(s: Source) = s.torrent && s.hash in tb
-    val playable = all.filter { it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent) }
+    // anime: sem as fontes que são claramente de outro episódio (ou de um especial "1100.5")
+    val wanted = remember { if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet() }
+    val playable = all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.otherEpisode(it, wanted) }
     val shown = playable.filter {
         when (filter) { Filter.ALL -> true; Filter.DUB -> it.dub; Filter.PT -> it.ptbr; Filter.TB -> instant(it); Filter.HD -> it.resolution >= 1080 }
     }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0 })

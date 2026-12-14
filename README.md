@@ -213,12 +213,19 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
   - o foco numa posição fixa da tela;
   - os perfis de compilação do Compose instalados mesmo fora da Play Store (`profileinstaller`).
 - **Código nativo compartilhado:** o player, o torrent e a atualização são os de `android-anime/`. O player aceita o controle remoto: com os controles escondidos, ←/→ = ±10 s (segurar soma), OK = pausar (ou "Pular abertura"/"Próximo episódio" quando aparecem), ↑/↓ = mostrar os controles, e o primeiro Voltar esconde os controles.
-- **Abas:**
+- **Interface no estilo do Nuvio:** menu lateral de ícones (abre com os nomes quando recebe o foco), a arte do título em foco na tela inteira com o logotipo dele e as fileiras de cartazes embaixo.
+- **Abas do menu:**
+  - **Buscar.**
   - **Início:** Continuar assistindo e Minha lista.
   - **Filmes e Séries:** catálogo do TMDB em português.
   - **Animes:** AniList, com os episódios e ids do ani.zip, o AniSkip e a sinopse traduzida.
-  - **Buscar** e **Minha lista**.
+  - **Minha lista.**
+  - **Histórico:** cada episódio assistido, por dia e hora. Segurar OK tira do histórico.
   - **Ajustes.**
+- **Episódio certo nos animes longos (One Piece):**
+  - Nos addons que acham o anime pelo nome, o episódio é pela posição na lista do site, porque cada site divide as temporadas do seu jeito.
+  - Fontes cujo arquivo é claramente de outro episódio (ou um especial "1100.5") saem da lista.
+- **Fontes mais rápidas:** as do próximo episódio (e do episódio em foco) são buscadas de antemão; cada addon tem até 15 s para responder.
 - **Addons:**
   - Vêm instalados os dos dois apps de celular. Cada um é consultado só na sua seção: os de anime nos animes; TMDB e Torrentio nos filmes e séries; OpenSubtitles em tudo.
   - **Ajustes → Importar do StreamHub do PC** copia os addons do site pela rede de casa, com o login do site (`GET /api/addons/export`), inclusive os de link pessoal (FrostStream, Torrentio com TorBox…).

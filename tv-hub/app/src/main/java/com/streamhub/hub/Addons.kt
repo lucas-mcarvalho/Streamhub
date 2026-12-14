@@ -197,7 +197,7 @@ object Addons {
     suspend fun catalog(a: Addon, c: Catalog, search: String? = null, genre: String? = null, skip: Int = 0): List<JSONObject> {
         val parts = listOfNotNull(search?.let { "search=" + enc(it) }, genre?.let { "genre=" + enc(it) }, if (skip > 0) "skip=$skip" else null)
         val extra = parts.takeIf { it.isNotEmpty() }?.joinToString("&")
-        val d = Http.json(resourceUrl(a, "catalog", c.type, c.id, extra), timeoutMs = 20_000, ttlMs = 30 * 60_000L, persist = search == null)
+        val d = Http.json(resourceUrl(a, "catalog", c.type, c.id, extra), timeoutMs = if (search != null) 10_000 else 20_000, ttlMs = 30 * 60_000L, persist = search == null)
         return d.arr("metas").objects().filter { it.str("id") != null && it.str("name") != null }
     }
 
@@ -221,7 +221,8 @@ object Addons {
     suspend fun streamsFrom(a: Addon, types: List<String>, ids: List<String>, kind: Kind): Result {
         val chosen = pick(a, "stream", types, ids) ?: return Result(a, emptyList(), skipped = true)
         return try {
-            val d = Http.json(resourceUrl(a, "stream", chosen.first, chosen.second), timeoutMs = 30_000, ttlMs = 10 * 60_000L)
+            // 15 s: um addon lento não segura a lista (os outros já aparecem antes)
+            val d = Http.json(resourceUrl(a, "stream", chosen.first, chosen.second), timeoutMs = 15_000, ttlMs = 10 * 60_000L)
             Result(a, d.arr("streams").objects().mapNotNull { Streams.parse(it, a, kind) })
         } catch (e: Exception) {
             Result(a, emptyList(), error = Http.friendly(e))
@@ -261,8 +262,10 @@ object Addons {
         if (cats.isEmpty() || exact.isEmpty()) return@coroutineScope emptyList()
         val found = LinkedHashMap<String, Pair<JSONObject, Boolean>>()
         val queries = (titles.take(2) + bases.take(1)).distinct()
-        for (title in queries) {
-            val lists = cats.map { c -> async { runCatching { catalog(a, c, title) }.getOrDefault(emptyList()) } }.awaitAll()
+        // todos os nomes ao mesmo tempo (um depois do outro, a busca levava o triplo)
+        val byTitle = queries.map { title -> cats.map { c -> async { runCatching { catalog(a, c, title) }.getOrDefault(emptyList()) } } }
+            .map { it.awaitAll() }
+        for (lists in byTitle) {
             for (m in lists.flatten()) {
                 val n = norm(m.optString("name"))
                 val year = m.optString("releaseInfo").take(4).toIntOrNull()
@@ -278,7 +281,7 @@ object Addons {
         matches.map { (m, isExact) ->
             async {
                 runCatching {
-                    val d = Http.json(resourceUrl(a, "meta", m.optString("type"), m.optString("id")), timeoutMs = 20_000, ttlMs = 6 * 3600_000L, persist = true)
+                    val d = Http.json(resourceUrl(a, "meta", m.optString("type"), m.optString("id")), timeoutMs = 10_000, ttlMs = 6 * 3600_000L, persist = true)
                     episodeIn(d.obj("meta")?.arr("videos").objects(), q, isExact)?.let { m.optString("type") to it }
                 }.getOrNull()
             }
@@ -289,10 +292,14 @@ object Addons {
     fun episodeIn(videos: List<JSONObject>, q: Lookup, exact: Boolean): String? {
         val vids = videos.filter { (it.int("season") ?: 1) > 0 }.sortedWith(compareBy({ it.int("season") ?: 1 }, { it.int("episode") ?: 0 }))
         val seasons = vids.map { it.int("season") ?: 1 }.toSet()
+        // mesmo título: o episódio pela posição na lista inteira. Cada site divide as temporadas do seu jeito (no One
+        // Piece, a "temporada 22, episódio 15" do TVDB é outro episódio no AnimesFHD), mas a sequência é a mesma.
+        if (exact) return (if (seasons.size <= 1) vids.firstOrNull { it.int("episode") == q.episode } ?: vids.getOrNull(q.episode!! - 1)
+            else vids.getOrNull(q.episode!! - 1))?.str("id")
+        // título-base (o site junta as temporadas num título só): pela temporada e episódio da série
         if (q.season != null && q.seasonEpisode != null && seasons.size > 1) {
             vids.firstOrNull { (it.int("season") ?: 1) == q.season && it.int("episode") == q.seasonEpisode }?.let { return it.str("id") }
         }
-        if (exact) return (if (seasons.size <= 1) vids.firstOrNull { it.int("episode") == q.episode } else vids.getOrNull(q.episode!! - 1))?.str("id")
         if (q.absolute != null && seasons.size <= 1) return vids.firstOrNull { it.int("episode") == q.absolute }?.str("id")
         return null
     }
