@@ -79,6 +79,7 @@ fun HubTheme(content: @Composable () -> Unit) {
 // estava (o foco cai no mesmo cartaz ao apertar Voltar).
 
 sealed interface Screen {
+    data object Profiles : Screen
     data object Home : Screen
     data class Title(val item: Item, val resume: Boolean = false) : Screen
     data class Anime(val item: Item, val resume: Boolean = false) : Screen
@@ -88,6 +89,8 @@ sealed interface Screen {
 class Entry(val screen: Screen) {
     private val lists = HashMap<String, LazyListState>()
     fun list(key: String) = lists.getOrPut(key) { LazyListState() }
+    private val grids = HashMap<String, androidx.compose.foundation.lazy.grid.LazyGridState>()
+    fun grid(key: String) = grids.getOrPut(key) { androidx.compose.foundation.lazy.grid.LazyGridState() }
     /** item em foco (chave), para devolver o foco ao voltar */
     var focus: String? = null
     var restore = false

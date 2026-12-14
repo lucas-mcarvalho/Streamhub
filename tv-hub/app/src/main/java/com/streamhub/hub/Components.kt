@@ -280,7 +280,16 @@ fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(10.dp))
         MetaLine(item)
-        item.description?.let {
+        // animes: a sinopse da AniList vem em inglês; a traduzida aparece quando o foco para no cartaz
+        val ptKey = item.description?.takeIf { item.kind == Kind.ANIME && Store.settings.translate }?.let { AniList.ptKey(item.id, it) }
+        var desc by remember(item.ref, item.description) { mutableStateOf(ptKey?.let { AniList.cachedPt(it) } ?: item.description) }
+        LaunchedEffect(item.ref, item.description) {
+            val d = item.description
+            if (ptKey == null || d == null || AniList.cachedPt(ptKey) != null) return@LaunchedEffect
+            kotlinx.coroutines.delay(400)
+            AniList.translate(ptKey, d)?.let { desc = it }
+        }
+        desc?.let {
             Spacer(Modifier.height(8.dp))
             Text(it, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
         }

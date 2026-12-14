@@ -69,8 +69,32 @@ data class Progress(
     }
 }
 
+/** Perfil: cada um tem a sua lista, histórico, progresso e preferências. {@code avatar}: índice em [AVATARS]. */
+@Immutable
+data class Profile(val id: String, val name: String, val avatar: Int) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("avatar", avatar)
+
+    companion object {
+        fun from(o: JSONObject) = Profile(o.getString("id"), o.optString("name"), o.optInt("avatar"))
+    }
+}
+
 object Store {
     private lateinit var prefs: SharedPreferences
+
+    /**
+     * Prefixo das chaves do perfil atual. O primeiro perfil ("main") usa as chaves sem prefixo: são os dados de antes
+     * de existirem perfis, e quem atualiza não perde nada.
+     */
+    private var pre = ""
+    private fun prefixOf(id: String) = if (id == "main") "" else "p:$id:"
+    private fun k(key: String) = pre + key
+    private val PROFILE_KEYS = listOf("settings", "mylist", "history", "log", "watched")
+
+    var profiles by mutableStateOf<List<Profile>>(emptyList())
+        private set
+    var profile by mutableStateOf(Profile("main", "Você", 0))
+        private set
 
     var settings by mutableStateOf(Settings())
         private set
@@ -90,14 +114,61 @@ object Store {
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
-        settings = Settings.from(obj("settings"))
-        myList = arr("mylist").objects().mapNotNull { runCatching { Saved(Item.from(it.getJSONObject("item")), it.optLong("added")) }.getOrNull() }
-        history = arr("history").objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
-        log = arr("log").objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
-        // quem atualizou da 1.0.0: o histórico começa com o que já estava em "Continuar assistindo"
-        if (string("log") == null && history.isNotEmpty()) { log = history; saveLog() }
-        watched = obj("watched")?.let { o -> o.keys().asSequence().associateWith { k -> o.optJSONArray(k).let { a -> (0 until (a?.length() ?: 0)).map { a!!.optInt(it) }.toSet() } } } ?: emptyMap()
+        profiles = arr("profiles").objects().mapNotNull { runCatching { Profile.from(it) }.getOrNull() }
+        if (profiles.isEmpty()) {
+            profiles = listOf(Profile("main", "Você", 0))
+            saveProfiles()
+        }
+        profile = profiles.firstOrNull { it.id == string("profile.last") } ?: profiles.first()
         torboxKey = prefs.getString("torbox", "") ?: ""
+        loadProfile()
+    }
+
+    /** Lê os dados do perfil atual (lista, histórico, progresso, preferências). */
+    private fun loadProfile() {
+        pre = prefixOf(profile.id)
+        settings = Settings.from(obj(k("settings")))
+        myList = arr(k("mylist")).objects().mapNotNull { runCatching { Saved(Item.from(it.getJSONObject("item")), it.optLong("added")) }.getOrNull() }
+        history = arr(k("history")).objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
+        log = arr(k("log")).objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
+        // quem atualizou da 1.0.0: o histórico começa com o que já estava em "Continuar assistindo"
+        if (string(k("log")) == null && history.isNotEmpty()) { log = history; saveLog() }
+        watched = obj(k("watched"))?.let { o -> o.keys().asSequence().associateWith { key -> o.optJSONArray(key).let { a -> (0 until (a?.length() ?: 0)).map { a!!.optInt(it) }.toSet() } } } ?: emptyMap()
+    }
+
+    // ------------------------------------------------------------------ perfis
+
+    private fun saveProfiles() = putString("profiles", JSONArray(profiles.map { it.toJson() }).toString())
+
+    /** Entra no perfil: a partir daqui, lista, histórico e preferências são os dele. */
+    fun select(p: Profile) {
+        profile = p
+        putString("profile.last", p.id)
+        loadProfile()
+    }
+
+    /** Cria (id novo) ou altera um perfil. */
+    fun saveProfile(p: Profile) {
+        profiles = if (profiles.any { it.id == p.id }) profiles.map { if (it.id == p.id) p else it } else profiles + p
+        saveProfiles()
+        if (profile.id == p.id) profile = p
+    }
+
+    fun newProfileId() = "u" + System.currentTimeMillis().toString(36)
+
+    /** Apaga o perfil e os dados dele (sempre fica pelo menos um). */
+    fun deleteProfile(p: Profile) {
+        if (profiles.size <= 1) return
+        val prefix = prefixOf(p.id)
+        val e = prefs.edit()
+        for (key in prefs.all.keys) {
+            val mine = if (prefix.isEmpty()) key in PROFILE_KEYS || key.startsWith("pos:") else key.startsWith(prefix)
+            if (mine) e.remove(key)
+        }
+        e.apply()
+        profiles = profiles.filter { it.id != p.id }
+        saveProfiles()
+        if (profile.id == p.id) select(profiles.first())
     }
 
     // ------------------------------------------------------------------ leitura e escrita crua
@@ -113,7 +184,7 @@ object Store {
 
     fun update(f: (Settings) -> Settings) {
         settings = f(settings)
-        putString("settings", settings.toJson().toString())
+        putString(k("settings"), settings.toJson().toString())
     }
 
     fun setTorbox(key: String) {
@@ -128,7 +199,7 @@ object Store {
     fun toggleList(item: Item): Boolean {
         val has = inList(item.ref)
         myList = if (has) myList.filter { it.item.ref != item.ref } else listOf(Saved(item, System.currentTimeMillis())) + myList
-        putString("mylist", JSONArray(myList.map { JSONObject().put("item", it.item.toJson()).put("added", it.added) }).toString())
+        putString(k("mylist"), JSONArray(myList.map { JSONObject().put("item", it.item.toJson()).put("added", it.added) }).toString())
         return !has
     }
 
@@ -136,27 +207,36 @@ object Store {
 
     fun progressOf(ref: String) = history.firstOrNull { it.item.ref == ref }
 
-    fun position(ref: String, epKey: Int): Double = prefs.getFloat("pos:$ref:$epKey", 0f).toDouble()
+    fun position(ref: String, epKey: Int): Double = prefs.getFloat(k("pos:$ref:$epKey"), 0f).toDouble()
 
     fun saveProgress(p: Progress) {
-        prefs.edit().putFloat("pos:${p.item.ref}:${p.epKey}", if (p.finished) 0f else p.position.toFloat()).apply()
+        prefs.edit().putFloat(k("pos:${p.item.ref}:${p.epKey}"), if (p.finished) 0f else p.position.toFloat()).apply()
         history = (listOf(p) + history.filter { it.item.ref != p.item.ref }).take(80)
-        putString("history", JSONArray(history.map { it.toJson() }).toString())
+        putString(k("history"), JSONArray(history.map { it.toJson() }).toString())
         log = (listOf(p) + log.filter { !(it.item.ref == p.item.ref && it.epKey == p.epKey) }).take(300)
         saveLog()
         if (p.finished && p.epKey > 0) {
             val w = watched.toMutableMap()
             w[p.item.ref] = (w[p.item.ref] ?: emptySet()) + p.epKey
             watched = w
-            putString("watched", JSONObject(w.mapValues { JSONArray(it.value.toList()) }).toString())
+            putString(k("watched"), JSONObject(w.mapValues { JSONArray(it.value.toList()) }).toString())
         }
     }
 
-    private fun saveLog() = putString("log", JSONArray(log.map { it.toJson() }).toString())
+    private fun saveLog() = putString(k("log"), JSONArray(log.map { it.toJson() }).toString())
 
     fun removeFromLog(p: Progress) {
         log = log.filter { !(it.item.ref == p.item.ref && it.epKey == p.epKey) }
         saveLog()
+    }
+
+    /** Tira os títulos do histórico (todos os episódios) e do Continuar assistindo. */
+    fun removeTitles(refs: Set<String>) {
+        if (refs.isEmpty()) return
+        log = log.filter { it.item.ref !in refs }
+        saveLog()
+        history = history.filter { it.item.ref !in refs }
+        putString(k("history"), JSONArray(history.map { it.toJson() }).toString())
     }
 
     fun clearLog() {
@@ -166,6 +246,6 @@ object Store {
 
     fun removeProgress(ref: String) {
         history = history.filter { it.item.ref != ref }
-        putString("history", JSONArray(history.map { it.toJson() }).toString())
+        putString(k("history"), JSONArray(history.map { it.toJson() }).toString())
     }
 }
