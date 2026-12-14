@@ -166,14 +166,19 @@ class PlayerActivity : ComponentActivity() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val ptbrSource = args.optBoolean("ptbr")
+        // áudio preferido: anime em japonês; o app de filmes manda o dele (português, para quem prefere dublado)
+        val audioLangs = args.optJSONArray("audioLangs")?.let { a -> Array(a.length()) { a.getString(it) } } ?: arrayOf("ja", "pt-BR", "pt")
+        val dubFirst = args.optBoolean("dubFirst")
         val selector = DefaultTrackSelector(this).apply {
             parameters = buildUponParameters()
-                .setPreferredAudioLanguages("ja", "pt-BR", "pt")
+                .setPreferredAudioLanguages(*audioLangs)
                 // fonte já legendada em PT-BR (legenda na imagem): nenhuma legenda extra por cima; senão, PT-BR
                 .apply { if (!ptbrSource) setPreferredTextLanguages("pt-BR", "pt") }
                 .build()
         }
-        exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+        // extensões (o FFmpeg do app de filmes, para AC3/EAC3/DTS/TrueHD) entram quando o celular não tem o decodificador;
+        // no app de anime não há extensão e nada muda
+        exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
             .setMediaSourceFactory(sources)
             .setLoadControl(load)
             .setTrackSelector(selector)
@@ -226,6 +231,12 @@ class PlayerActivity : ComponentActivity() {
                 if (subsChecked || ptbrSource || tracks.groups.isEmpty()) return
                 if (tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) return
                 subsChecked = true
+                // tocando dublado (áudio em português escolhido): sem legenda automática, só as forçadas (placas, letreiros)
+                val ptAudio = tracks.groups.any { g -> g.type == C.TRACK_TYPE_AUDIO && (0 until g.length).any { g.isTrackSelected(it) && g.getTrackFormat(it).language?.lowercase()?.startsWith("pt") == true } }
+                if (dubFirst && ptAudio) {
+                    selector.parameters = selector.buildUponParameters().setPreferredTextLanguages().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+                    return
+                }
                 val pt = tracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { g.getTrackFormat(it).language?.lowercase()?.startsWith("pt") == true } }
                 if (!pt) showNotice("Sem legenda em português para este vídeo: nem no arquivo nem nos addons de legenda.\nAs legendas em inglês ficam no botão de legendas.", "subs", 8000)
             }

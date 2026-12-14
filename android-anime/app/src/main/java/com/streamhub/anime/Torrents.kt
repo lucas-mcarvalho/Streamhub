@@ -27,6 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object Torrents {
     /** Trackers públicos (o do Nyaa primeiro): sem eles, achar quem compartilha depende só da DHT e demora mais. */
+    /** Nome com temporada e episódio ("S02E05", "2x05"). */
+    private val SEASON_EP = Regex("(?:S\\d{1,2}[ ._-]?E\\d{1,3}|\\b\\d{1,2}x\\d{2})(?![0-9])", RegexOption.IGNORE_CASE)
+
     val DEFAULT_TRACKERS = listOf(
         "http://nyaa.tracker.wf:7777/announce",
         "udp://tracker.opentrackr.org:1337/announce",
@@ -105,7 +108,10 @@ object Torrents {
     }
 
     /** O nome do arquivo é deste episódio? "S01E05", "E05", "Episódio 5", " - 05 ", "[05]", "05v2" (5 não vira 15 nem 1080p). */
-    fun isEpisode(name: String, n: Int): Boolean {
+    fun isEpisode(name: String, n: Int, season: Int = 0): Boolean {
+        // série com temporada conhecida (pacotes "S01-S05"): se o nome diz a temporada, ela tem de bater
+        if (season > 0 && SEASON_EP.containsMatchIn(name))
+            return Regex("(?:S0*$season[ ._-]?E0*$n(?![0-9])|\\b0*${season}x0*$n(?![0-9]))", RegexOption.IGNORE_CASE).containsMatchIn(name)
         val e = "0*$n(?:v\\d)?"
         return Regex("(?:\\bS\\d{1,2}[ ._-]?E$e(?![0-9])|\\bE(?:p(?:is[oó]dio|isode)?)?[ ._-]*$e(?![0-9])|(?:^|[ ._])-[ ._]*$e(?![0-9])|\\[$e\\]|#$e(?![0-9]))", RegexOption.IGNORE_CASE).containsMatchIn(name)
     }
@@ -163,7 +169,8 @@ object Torrents {
         val videos = (0 until fs.numFiles()).filter { VIDEO.containsMatchIn(fs.fileName(it)) }
         // números do episódio: nos pacotes de temporada, o "arquivo 0" que o addon manda pode ser outro episódio
         val eps = args.optJSONArray("episodes")?.let { a -> (0 until a.length()).map { a.optInt(it) } }?.filter { it > 0 }.orEmpty()
-        fun isEp(i: Int) = eps.any { isEpisode(fs.fileName(i), it) }
+        val season = args.optInt("season", 0)
+        fun isEp(i: Int) = eps.any { isEpisode(fs.fileName(i), it, season) }
         val checkEp = eps.isNotEmpty() && videos.size > 1
         val byName = if (wantName.isBlank()) null else videos.firstOrNull { fs.fileName(it).lowercase() == wantName }
         val file = when {

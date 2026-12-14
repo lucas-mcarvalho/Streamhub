@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+dist/
+# chave de assinatura e senhas: ficam só nesta máquina (guarde uma cópia: sem ela o celular não aceita atualizar o app)
+keystore/
+keystore.properties
+# gerado a partir de filmes-app/ (npm run build)
+app/src/main/assets/www/

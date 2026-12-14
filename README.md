@@ -14,6 +14,7 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - [Arquitetura](#arquitetura)
 - [Início rápido](#início-rápido)
 - [App de anime para celular](#app-de-anime-para-celular)
+- [App de filmes e séries para celular](#app-de-filmes-e-séries-para-celular)
 - [Configuração](#configuração)
 - [Armazenamento e Docker](#armazenamento-e-docker)
 - [Aceleração de vídeo (GPU)](#aceleração-de-vídeo-gpu)
@@ -185,6 +186,20 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
   - Testes: `npm test`.
   - Teste ao vivo contra os addons: `npx tsx tests/live.ts <id AniList> <episódio>`.
   - Versão de teste inspecionável pelo Chrome (`chrome://inspect`): `./gradlew assembleDebug`, ou a release com `-PdebuggableRelease=true`. `-PappVersionName=0.5.0` simula uma versão antiga para testar a atualização.
+
+## App de filmes e séries para celular
+
+`filmes-app/` (React) + `android-filmes/` geram o **StreamHub Filmes**, o irmão do app de anime para filmes e séries. Também é **independente** do servidor, e os dois ficam instalados lado a lado (id `com.streamhub.filmes`).
+
+- **Gerar o APK:** `./scripts/build-filmes-apk.sh`. Sai em `android-filmes/dist/StreamHub-Filmes.apk`. Usa a chave de assinatura do app de anime (`android-anime/keystore/`), então rode o script do anime uma vez antes, se ela ainda não existir.
+- **Código nativo compartilhado:** `android-filmes/app/build.gradle.kts` usa o Kotlin e os recursos de `android-anime/` (player, torrent, TorBox, atualização). Só o nome, o ícone, o id e o app web são próprios. Uma correção no player vale para os dois apps.
+- **Catálogo:** addon The Movie Database em português (`tmdb.elfhosted.com`, config `{"language":"pt-BR"}`): em alta, lançamentos, populares, gêneros, temporadas e episódios. Os episódios vêm com ids do IMDb (`tt…:temporada:episódio`), que o Torrentio entende.
+- **Fontes:** Torrentio com os sites internacionais e os brasileiros (Comando, BluDV, Mico-Leão), sem cópias de cinema, e OpenSubtitles. Addons de link direto com conta própria (como o FrostStream) entram colando o link em **Addons**.
+- **Dublado ou legendado** (**Mais → Reprodução → Áudio**): em "Dublado", as fontes com áudio em português vêm primeiro (mesma detecção do `ReleaseParser` do servidor: "dublado", "nacional", o "DUAL" dos sites brasileiros) e o player escolhe o áudio em português sem ligar legenda (só as forçadas). Em "Legendado", áudio original e legenda PT-BR.
+- **Áudio AC3/EAC3/DTS/TrueHD:** os lançamentos dublados costumam vir em "DUAL 5.1" (EAC3), que muitos celulares não decodificam. O app inclui o decodificador de áudio do FFmpeg (`org.jellyfin.media3:media3-ffmpeg-decoder`, **GPL-3.0**), usado só quando o aparelho não tem o próprio.
+- **Pacotes de temporada:** o arquivo do episódio é escolhido pelo nome informado pelo addon e, sem ele, por "S02E05"/"2x05" com a temporada certa (TorBox e torrent no celular).
+- **Atualização:** releases com a tag `filmes-vX.Y.Z` e o APK `StreamHub-Filmes-*.apk`. O app de anime ignora essas releases (procura só o APK dele), e vice-versa.
+- **Desenvolvimento:** `cd filmes-app && npm install && npm run dev`; testes com `npm test`.
 
 ## Configuração
 
