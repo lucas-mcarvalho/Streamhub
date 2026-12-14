@@ -90,7 +90,9 @@ public class PlaybackService {
     private final LibraryService library;
     private final int port;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
-    private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
+    // ALWAYS: há addons que redirecionam de https para um servidor http (NORMAL não segue essa troca e o player recebia
+    // o 302 sem destino: sem vídeo e sem faixas de áudio). A fonte vem do addon, que já pode apontar para http direto.
+    private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS)
         .connectTimeout(Duration.ofSeconds(10)).build();
     private final JsonMapper json = JsonMapper.builder().build();
 
@@ -211,6 +213,10 @@ public class PlaybackService {
             if (f != null && !(f.isDone() && f.isCompletedExceptionally())) return f;
             f = CompletableFuture.supplyAsync(() -> {
                 MediaInfo m = library.probe(localUrl(s.id), ext(s.filename, s.url));
+                // leitura vazia (a fonte não respondeu a tempo ou não entregou vídeo): não guarda, senão o player ficaria
+                // sem as faixas de áudio até a sessão expirar, mesmo escolhendo a fonte de novo
+                if (m.videoCodec() == null && m.audio().isEmpty())
+                    throw new ApiException(HttpStatus.BAD_GATEWAY, "NO_MEDIA", "A fonte não entregou o vídeo. Tente de novo ou escolha outra.");
                 s.info = m;
                 return m;
             });
@@ -519,11 +525,16 @@ public class PlaybackService {
             requiredPeak == null ? null : Math.round(requiredPeak * 10) / 10.0, a == null ? null : a.ranged(),
             size == null ? null : size.longValue(), stalls, resolution, claimed,
             p == null ? null : p.width(), p == null ? null : p.height(), p == null ? null : codecLabel(p.codec()), p == null ? null : p.hdr(),
-            p == null ? null : p.fps(), p == null || p.bitrateMbps() == null ? (required == null ? null : Math.round(required * 10) / 10.0)
-                : Math.round(p.bitrateMbps() * 10) / 10.0,
+            p == null ? null : p.fps(), round1(p != null && p.bitrateMbps() != null ? p.bitrateMbps() : required),
             p == null ? null : p.duration(), tier[0], tier[1], p == null ? List.of() : p.audio(), p == null ? List.of() : p.subs(), playable, null);
         s.check = c;
         return c;
+    }
+
+    /** Uma casa decimal; null continua null (sem ternário com double, que converteria o null em número). */
+    private static Double round1(Double v) {
+        if (v == null) return null;
+        return Math.round(v * 10) / 10.0;
     }
 
     /**
