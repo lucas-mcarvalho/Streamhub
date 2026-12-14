@@ -328,13 +328,19 @@ export async function streamsFor(a: Addon, q: Lookup): Promise<AddonResult> {
  * Ordem recomendada: qualidade, PT-BR, fontes que começam rápido; reprovadas no teste vão para o fim. Torrent toca
  * no app, mas depende de quem compartilha: com muitos participantes fica logo atrás dos links diretos.
  */
-export function score(s: Source, verdict?: string) {
+/**
+ * Nota da fonte para a ordem recomendada. {@code instant}: torrent que já está pronto no TorBox (toca por link direto,
+ * como uma fonte HTTP, e um pouco à frente delas: o link do TorBox é rápido e estável).
+ */
+export function score(s: Source, verdict?: string, instant = false) {
+  const torrent = s.kind === 'TORRENT'
   // torrent em 4K quase sempre é HEVC pesado: no celular, conta como 1080p (fica entre os de 1080p, pelos participantes)
-  let v = (s.kind === 'TORRENT' ? Math.min(s.resolution, 1080) : s.resolution) / 10
-  if (s.ptbr) v += s.kind === 'TORRENT' ? 70 : 40
+  let v = (torrent ? Math.min(s.resolution, 1080) : s.resolution) / 10
+  if (s.ptbr) v += torrent && !instant ? 70 : 40
   if (s.ptbr && !s.dub) v += 5   // legendado antes do dublado
   if (s.kind === 'HTTP') v += 300
-  if (s.kind === 'TORRENT') v += s.seeders == null ? 150 : s.seeders >= 50 ? 280 : s.seeders >= 15 ? 250 : s.seeders >= 5 ? 180 : 20
+  if (torrent && instant) v += 310
+  else if (torrent) v += s.seeders == null ? 150 : s.seeders >= 50 ? 280 : s.seeders >= 15 ? 250 : s.seeders >= 5 ? 180 : 20
   if (verdict === 'ESTAVEL') v += 25
   if (verdict === 'INSTAVEL') v -= 120
   if (verdict === 'OFFLINE') v -= 1000

@@ -15,9 +15,11 @@ export type TorrentStatus = {
 
 export const torrentSupported = () => isNative
 
-export function startTorrent(s: Source): Promise<TorrentStarted> {
+/** {@code episodes}: números do episódio (na temporada e contínuo), para achar o arquivo certo nos pacotes. */
+export function startTorrent(s: Source, episodes: (number | undefined)[] = []): Promise<TorrentStarted> {
   return nativeCall<TorrentStarted>('torrent.start', {
     infoHash: s.infoHash ?? null, magnet: s.magnet ?? null, fileIdx: s.fileIdx ?? -1, filename: s.filename ?? '',
+    episodes: [...new Set(episodes.filter((n): n is number => !!n && n > 0))],
     trackers: s.trackers ?? [], name: s.filename ?? s.description.split('\n')[0] ?? '', timeoutMs: 90_000,
   })
 }

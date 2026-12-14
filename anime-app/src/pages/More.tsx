@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, Check, ChevronRight, Download, Moon, Palette, PlayCircle, Sparkles, Trash2 } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Download, Moon, Palette, PlayCircle, Sparkles, Trash2, Zap } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, save, useSettings, type Settings } from '../lib/store'
 import { appVersion, toast } from '../lib/native'
 import { PageHeader } from '../components/cards'
 import { card } from '../components/ui'
 import { UpdateSection } from '../components/Update'
+import { TorboxSection } from '../components/Torbox'
 
 function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -86,6 +87,10 @@ export default function More() {
             </div>
           </div>
           <Toggle label="Fontes de torrent" hint="Nyaa e afins: tocam baixando no próprio celular (no 4G, usa os seus dados). O arquivo é apagado ao fechar o player" on={s.torrents} onChange={(v) => set({ torrents: v })} />
+        </Section>
+
+        <Section icon={Zap} title="TorBox">
+          <TorboxSection />
         </Section>
 
         <Section icon={Download} title="Atualização do app">

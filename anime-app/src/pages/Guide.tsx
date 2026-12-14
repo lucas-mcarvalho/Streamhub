@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv } from 'lucide-react'
+import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv, Zap } from 'lucide-react'
 import { PageHeader } from '../components/cards'
 import { card, Pill } from '../components/ui'
 
@@ -65,6 +65,15 @@ const TOPICS: Topic[] = [
     </>,
   },
   {
+    id: 'torbox', icon: Zap, title: 'TorBox', summary: 'Torrents que tocam na hora, sem baixar pelo celular',
+    body: <>
+      <P>O TorBox é um serviço pago que baixa torrents nos servidores dele. Muitos já estão prontos lá, porque outra pessoa pediu antes. Com a sua chave em <B>Mais → TorBox</B>, o app pergunta ao TorBox quais torrents de cada episódio estão prontos.</P>
+      <P>Esses aparecem com <Pill tone="good"><Zap size={10} className="fill-current" />TorBox</Pill>, primeiro na lista, e tocam <B>na hora, por link direto</B>: começa em segundos, dá para avançar à vontade, o celular não baixa pelo torrent e funciona mesmo com poucas pessoas compartilhando. O filtro <B>⚡ TorBox</B> mostra só eles.</P>
+      <P>Os torrents que não estão prontos no TorBox continuam tocando pelo celular, como antes. Se o TorBox falhar numa fonte, o botão <B>Tocar pelo celular</B> usa o torrent normal.</P>
+      <P>A chave fica <B>só neste aparelho</B>. Para trocar ou tirar, use Mais → TorBox.</P>
+    </>,
+  },
+  {
     id: 'legendas', icon: Captions, title: 'Legendas', summary: 'Como o app acha a legenda em português',
     body: <>
       <P>Toda vez que você toca um episódio, o app procura legendas nos addons de legenda (como o OpenSubtitles) pelo episódio <B>e pelo arquivo</B>: o nome e, nos torrents, a “impressão digital” do vídeo. Com isso aparecem primeiro as legendas feitas para aquela versão, que já vêm no tempo certo.</P>
@@ -125,7 +134,8 @@ const TOPICS: Topic[] = [
       <Li><B>Próximo episódio automático</B>: ao terminar, abre o próximo com o mesmo addon e a melhor fonte dele.</Li>
       <Li><B>Pular abertura sozinho</B>: usa os tempos do AniSkip, que conhece a abertura de muitos animes. Desligado, aparece um botão para pular.</Li>
       <Li><B>Tamanho da legenda</B>: pequena, média ou grande.</Li>
-      <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes.</Li>
+      <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes (os que estão prontos no TorBox aparecem sempre).</Li>
+      <Li><B>TorBox</B>: a chave da sua assinatura, para os torrents prontos lá tocarem na hora.</Li>
       <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
     </ul>,
@@ -137,7 +147,7 @@ const TOPICS: Topic[] = [
       <Li><B>Addon “fora do ar”</B>: são serviços gratuitos de terceiros e às vezes caem; os outros continuam. Tente mais tarde.</Li>
       <Li><B>Vídeo travando</B>: escolha uma fonte <Pill tone="good">Estável</Pill> ou de resolução menor; no 4G, 720p gasta bem menos dados.</Li>
       <Li><B>Sem legenda</B>: no player, toque no botão de legendas; se a fonte já é legendada, a legenda vem embutida na imagem. O player avisa quando não achou nenhuma em português; deixe o OpenSubtitles ligado em Addons.</Li>
-      <Li><B>Torrent não começa</B>: com poucas pessoas compartilhando, achar o arquivo demora ou não acontece. Escolha uma fonte com mais “Compartilhando”. Em algumas redes (Wi-Fi de empresa ou escola) os torrents são bloqueados.</Li>
+      <Li><B>Torrent não começa</B>: com poucas pessoas compartilhando, achar o arquivo demora ou não acontece. Escolha uma fonte com mais “Compartilhando”. Em algumas redes (Wi-Fi de empresa ou escola) os torrents são bloqueados. Com o TorBox, prefira as fontes ⚡.</Li>
       <Li><B>Áudio sem imagem ou tela preta</B>: alguns vídeos HEVC/10-bit não rodam em celulares antigos: prefira fontes H.264.</Li>
     </ul>,
   },

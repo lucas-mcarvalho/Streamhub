@@ -104,6 +104,12 @@ object Torrents {
         return sb.toString()
     }
 
+    /** O nome do arquivo é deste episódio? "S01E05", "E05", "Episódio 5", " - 05 ", "[05]", "05v2" (5 não vira 15 nem 1080p). */
+    fun isEpisode(name: String, n: Int): Boolean {
+        val e = "0*$n(?:v\\d)?"
+        return Regex("(?:\\bS\\d{1,2}[ ._-]?E$e(?![0-9])|\\bE(?:p(?:is[oó]dio|isode)?)?[ ._-]*$e(?![0-9])|(?:^|[ ._])-[ ._]*$e(?![0-9])|\\[$e\\]|#$e(?![0-9]))", RegexOption.IGNORE_CASE).containsMatchIn(name)
+    }
+
     /**
      * Começa o torrent e espera os dados dele (lista de arquivos), escolhe o arquivo do episódio e devolve o endereço
      * local para o player. {@code fileIdx}: o arquivo que o addon indicou; senão, pelo nome ou o maior vídeo.
@@ -155,9 +161,16 @@ object Torrents {
         val wantIdx = args.optInt("fileIdx", -1)
         val wantName = (str("filename") ?: "").lowercase()
         val videos = (0 until fs.numFiles()).filter { VIDEO.containsMatchIn(fs.fileName(it)) }
+        // números do episódio: nos pacotes de temporada, o "arquivo 0" que o addon manda pode ser outro episódio
+        val eps = args.optJSONArray("episodes")?.let { a -> (0 until a.length()).map { a.optInt(it) } }?.filter { it > 0 }.orEmpty()
+        fun isEp(i: Int) = eps.any { isEpisode(fs.fileName(i), it) }
+        val checkEp = eps.isNotEmpty() && videos.size > 1
+        val byName = if (wantName.isBlank()) null else videos.firstOrNull { fs.fileName(it).lowercase() == wantName }
         val file = when {
+            byName != null -> byName
+            checkEp && wantIdx in videos && isEp(wantIdx) -> wantIdx
+            checkEp && videos.any { isEp(it) } -> videos.filter { isEp(it) }.maxBy { fs.fileSize(it) }
             wantIdx in 0 until fs.numFiles() -> wantIdx
-            wantName.isNotBlank() && videos.any { fs.fileName(it).lowercase() == wantName } -> videos.first { fs.fileName(it).lowercase() == wantName }
             videos.isNotEmpty() -> videos.maxBy { fs.fileSize(it) }
             else -> (0 until fs.numFiles()).maxBy { fs.fileSize(it) }
         }
