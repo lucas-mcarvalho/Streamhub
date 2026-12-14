@@ -33,10 +33,16 @@ fun AnimeScreen(base: Item, resume: Boolean) {
         runCatching { AniList.details(id) }.onSuccess { a = it }.onFailure { error = Http.friendly(it) }
     }
     LaunchedEffect(id) { map = AniList.mapping(id) }
-    LaunchedEffect(a) {
-        val d = a?.description ?: return@LaunchedEffect
-        synopsis = d
-        if (Store.settings.translate) runCatching { AniList.translate("anilist:$id", d) }.onSuccess { synopsis = it }
+    // sinopse em português: a já traduzida na hora; senão traduz (Google, MyMemory); sem tradução, a do TMDB
+    LaunchedEffect(a, map) {
+        val an0 = a ?: return@LaunchedEffect
+        val d = an0.description
+        if (!Store.settings.translate) { synopsis = d; return@LaunchedEffect }
+        val key = d?.let { AniList.ptKey(id.toString(), it) }
+        key?.let { k -> AniList.cachedPt(k)?.let { synopsis = it; return@LaunchedEffect } }
+        if (synopsis == null) synopsis = d
+        val pt = (if (d != null && key != null) AniList.translate(key, d) else null) ?: map?.let { AniList.tmdbSynopsis(an0, it) }
+        if (pt != null) synopsis = pt
     }
     val an = a
     val m = map

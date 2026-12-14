@@ -96,7 +96,7 @@ object AniList {
                        val season: Int?, val episode: Int?, val absolute: Int?)
 
     @Immutable
-    data class Mapping(val kitsu: Int?, val imdb: String?, val mal: Int?, val episodes: Map<Int, Episode>)
+    data class Mapping(val kitsu: Int?, val imdb: String?, val mal: Int?, val episodes: Map<Int, Episode>, val tmdb: String? = null)
 
     suspend fun mapping(anilistId: Int): Mapping {
         val d = runCatching { Http.json("https://api.ani.zip/mappings?anilist_id=$anilistId", ttlMs = 6 * 3600_000L, persist = true) }.getOrDefault(JSONObject())
@@ -111,7 +111,8 @@ object AniList {
             }
         }
         val m = d.obj("mappings")
-        return Mapping(m?.int("kitsu_id"), m?.str("imdb_id")?.takeIf { Regex("^tt\\d+$").matches(it) }, m?.int("mal_id"), eps)
+        return Mapping(m?.int("kitsu_id"), m?.str("imdb_id")?.takeIf { Regex("^tt\\d+$").matches(it) }, m?.int("mal_id"), eps,
+            m?.str("themoviedb_id")?.takeIf { Regex("^\\d+$").matches(it) })
     }
 
     /** Ids que os addons entendem: Kitsu e AniList contam desta entrada; o IMDb usa a temporada da série inteira. */
@@ -151,25 +152,57 @@ object AniList {
         return out
     }
 
-    // ------------------------------------------------------------------ tradução da sinopse
+    // ------------------------------------------------------------------ sinopse em português
 
-    /** Sinopse em português pelo MyMemory (gratuito, em pedaços de até 450 letras); guardada no aparelho. */
-    suspend fun translate(key: String, text: String): String {
-        Store.string("pt:$key")?.let { return it }
+    private val memory = HashMap<String, String>()
+
+    /** Chave da tradução: o anime e o próprio texto (outro texto, outra tradução). */
+    fun ptKey(id: String, text: String) = "anilist:$id:${text.hashCode()}"
+
+    /** Sinopse já traduzida (na memória ou guardada na TV), sem esperar. */
+    fun cachedPt(key: String): String? = memory[key] ?: Store.string("pt:$key")?.also { memory[key] = it }
+
+    /**
+     * A AniList só tem sinopse em inglês. Traduz pelo Google (sem cota diária) e, se ele falhar, pelo MyMemory;
+     * guarda na TV. Devolve null quando nenhum dos dois responde.
+     */
+    suspend fun translate(key: String, text: String): String? {
+        cachedPt(key)?.let { return it }
+        val result = runCatching { google(text) }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: runCatching { myMemory(text) }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return null
+        memory[key] = result
+        Store.putString("pt:$key", result)
+        return result
+    }
+
+    /** Em pedaços de até [max] letras, cortados no fim das frases. */
+    private fun chunks(text: String, max: Int): List<String> {
         val parts = ArrayList<String>()
         var cur = ""
         for (sentence in text.split(Regex("(?<=[.!?\\n])\\s+"))) {
-            if ((cur + " " + sentence).length > 450 && cur.isNotEmpty()) { parts += cur; cur = sentence } else cur = if (cur.isEmpty()) sentence else "$cur $sentence"
+            if ((cur + " " + sentence).length > max && cur.isNotEmpty()) { parts += cur; cur = sentence } else cur = if (cur.isEmpty()) sentence else "$cur $sentence"
         }
         if (cur.isNotEmpty()) parts += cur
-        val out = parts.take(6).map { p ->
-            val body = Http.text("https://api.mymemory.translated.net/get?langpair=en%7Cpt-BR&q=" + Addons.enc(p), timeoutMs = 10_000)
-            val t = JSONObject(body).obj("responseData")?.str("translatedText")
-            if (t == null || Regex("MYMEMORY WARNING|QUERY LENGTH LIMIT").containsMatchIn(t)) throw Http.Failure("Tradução indisponível agora")
-            t
-        }
-        val result = out.joinToString(" ")
-        Store.putString("pt:$key", result)
-        return result
+        return parts
+    }
+
+    private suspend fun google(text: String): String = chunks(text, 1800).take(4).map { p ->
+        val body = Http.text("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=" + Addons.enc(p), timeoutMs = 10_000)
+        val sentences = org.json.JSONArray(body).getJSONArray(0)
+        (0 until sentences.length()).joinToString("") { sentences.getJSONArray(it).optString(0) }.trim()
+    }.joinToString(" ")
+
+    private suspend fun myMemory(text: String): String = chunks(text, 450).take(6).map { p ->
+        val body = Http.text("https://api.mymemory.translated.net/get?langpair=en%7Cpt-BR&q=" + Addons.enc(p), timeoutMs = 10_000)
+        val t = JSONObject(body).obj("responseData")?.str("translatedText")
+        if (t == null || Regex("MYMEMORY WARNING|QUERY LENGTH LIMIT").containsMatchIn(t)) throw Http.Failure("Tradução indisponível agora")
+        t
+    }.joinToString(" ")
+
+    /** Sinopse oficial em português do TMDB (o ani.zip liga o anime a ele): a última opção, sem tradução. */
+    suspend fun tmdbSynopsis(a: Anime, m: Mapping): String? {
+        val id = m.tmdb ?: return null
+        return runCatching { Addons.meta(if (a.movie) "movie" else "series", "tmdb:$id").str("description") }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 }

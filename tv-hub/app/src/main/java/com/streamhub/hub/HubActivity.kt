@@ -53,6 +53,8 @@ class HubActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Torrents.init(this)
         if (savedInstanceState == null) Updater.cleanup(this)
+        // abre em "Quem está assistindo?" (como nos streamings)
+        if (savedInstanceState == null) { Nav.stack.clear(); Nav.stack.add(Entry(Screen.Profiles)) }
         Playback.launcher = { json -> player.launch(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.ARGS, json)) }
         lifecycleScope.launch { runCatching { Addons.installDefaults() } }
         lifecycleScope.launch { Updates.check() }
@@ -71,6 +73,7 @@ class HubActivity : ComponentActivity() {
                 key(top) {
                     CompositionLocalProvider(LocalEntry provides top) {
                         when (val s = top.screen) {
+                            Screen.Profiles -> ProfilesScreen()
                             Screen.Home -> HomeScreen()
                             is Screen.Title -> TitleScreen(s.item, s.resume)
                             is Screen.Anime -> AnimeScreen(s.item, s.resume)

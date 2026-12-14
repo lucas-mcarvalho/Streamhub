@@ -213,6 +213,8 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
   - o foco numa posição fixa da tela;
   - os perfis de compilação do Compose instalados mesmo fora da Play Store (`profileinstaller`).
 - **Código nativo compartilhado:** o player, o torrent e a atualização são os de `android-anime/`. O player aceita o controle remoto: com os controles escondidos, ←/→ = ±10 s (segurar soma), OK = pausar (ou "Pular abertura"/"Próximo episódio" quando aparecem), ↑/↓ = mostrar os controles, e o primeiro Voltar esconde os controles.
+- **Perfis:** a TV abre em "Quem está assistindo?". Cada perfil tem avatar pronto (desenhado pelo app), lista, histórico, progresso e preferências próprios; addons e TorBox valem para todos. O primeiro perfil fica com os dados de antes.
+- **Sinopses dos animes em português:** traduzidas pelo Google (sem cota diária), com o MyMemory de reserva e, se os dois falharem, a sinopse do TMDB em português. Ficam guardadas na TV.
 - **Interface no estilo do Nuvio:** menu lateral de ícones (abre com os nomes quando recebe o foco), a arte do título em foco na tela inteira com o logotipo dele e as fileiras de cartazes embaixo.
 - **Abas do menu:**
   - **Buscar.**
@@ -220,7 +222,7 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
   - **Filmes e Séries:** catálogo do TMDB em português.
   - **Animes:** AniList, com os episódios e ids do ani.zip, o AniSkip e a sinopse traduzida.
   - **Minha lista.**
-  - **Histórico:** cada episódio assistido, por dia e hora. Segurar OK tira do histórico.
+  - **Histórico:** um cartaz por título, com o progresso e até onde assistiu ("Assistido até EP 12"); filtros por tipo, Editar (marcar e apagar) e Limpar tudo.
   - **Ajustes.**
 - **Episódio certo nos animes longos (One Piece):**
   - Nos addons que acham o anime pelo nome, o episódio é pela posição na lista do site, porque cada site divide as temporadas do seu jeito.

@@ -33,7 +33,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -58,15 +60,24 @@ fun TvTextField(
     var focused by remember { mutableStateOf(false) }
     val fm = LocalFocusManager.current
     val kb = LocalSoftwareKeyboardController.current
+    // com a posição do cursor: ←/→ saem do campo quando o cursor já está no começo ou no fim do texto
+    var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (tfv.text != value) tfv = TextFieldValue(value, TextRange(value.length))
     BasicTextField(
-        value = value, onValueChange = onChange, singleLine = true,
+        value = tfv, onValueChange = { tfv = it; if (it.text != value) onChange(it.text) }, singleLine = true,
         textStyle = TextStyle(color = C.fg, fontSize = 18.sp), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = action, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onAny = { onAction(); kb?.hide(); if (down != null) runCatching { down.requestFocus() } else fm.moveFocus(FocusDirection.Down) }),
         // ↑/↓ do controle saem do campo (para o botão de baixo ou o item de cima), fechando o teclado
         modifier = modifier.onFocusChanged { focused = it.isFocused }.onPreviewKeyEvent { ev ->
-            val dir = when (ev.key) { Key.DirectionDown -> FocusDirection.Down; Key.DirectionUp -> FocusDirection.Up; else -> null }
+            val dir = when (ev.key) {
+                Key.DirectionDown -> FocusDirection.Down
+                Key.DirectionUp -> FocusDirection.Up
+                Key.DirectionLeft -> if (tfv.selection.start == 0) FocusDirection.Left else null
+                Key.DirectionRight -> if (tfv.selection.end >= tfv.text.length) FocusDirection.Right else null
+                else -> null
+            }
             if (dir != null && ev.type == KeyEventType.KeyDown) {
                 kb?.hide()
                 if (dir == FocusDirection.Down && down != null) runCatching { down.requestFocus() } else fm.moveFocus(dir)

@@ -148,13 +148,23 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
             .padding(horizontal = 14.dp, vertical = 26.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.height(48.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                Text("S", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Black, fontSize = 18.sp)
-            }
-            if (open) {
-                Spacer(Modifier.width(12.dp))
-                Text("StreamHub", color = C.fg, fontWeight = FontWeight.Black, fontSize = 19.sp, maxLines = 1)
+        // o perfil atual: OK volta para "Quem está assistindo?"
+        Surface(
+            onClick = { Nav.push(Screen.Profiles) },
+            modifier = Modifier.fillMaxWidth().height(52.dp).focusMemory("nav:profile"),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(26.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = C.fg, focusedContentColor = C.base),
+        ) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                AvatarView(Store.profile.avatar, 36.dp)
+                if (open) {
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(Store.profile.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Trocar perfil", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -264,83 +274,117 @@ private fun MyListTab() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Histórico: tudo o que foi assistido, por dia. OK abre o título; segurar OK tira do histórico.
+// Histórico (como no UniTV): um cartaz por título, com o progresso e até onde assistiu. Filtros por tipo, Editar
+// (marcar e apagar) e Limpar tudo. OK continua de onde parou; segurar OK já entra em Editar com o título marcado.
 
-private fun dayLabel(t: Long): String {
-    val c = Calendar.getInstance()
-    fun key(x: Calendar) = x.get(Calendar.YEAR) * 1000 + x.get(Calendar.DAY_OF_YEAR)
-    val today = key(c)
-    c.add(Calendar.DAY_OF_YEAR, -1)
-    val yesterday = key(c)
-    val d = Calendar.getInstance().apply { timeInMillis = t }
-    return when (key(d)) {
-        today -> "Hoje"
-        yesterday -> "Ontem"
-        else -> SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("pt-BR")).format(d.time).replaceFirstChar { it.uppercase() }
-    }
+private enum class HistFilter(val label: String) { ALL("Tudo"), MOVIE("Filmes"), SERIES("Séries"), ANIME("Animes") }
+
+/** "Assistido até EP 12", "Assistido até T2 E5", "Assistido 45%". */
+private fun watchedText(p: Progress): String = when {
+    p.epKey == 0 -> if (p.finished) "Assistido" else if (p.duration > 0) "Assistido ${(p.fraction * 100).toInt()}%" else "Começou a assistir"
+    p.item.kind == Kind.ANIME -> "Assistido até EP ${p.episode ?: p.epKey}"
+    else -> "Assistido até T${p.season ?: p.epKey / 1000} E${p.episode ?: p.epKey % 1000}"
 }
 
 @Composable
 private fun HistoryTab() {
-    val log = Store.log
+    var filter by remember { mutableStateOf(HistFilter.ALL) }
+    var editing by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
+    // o mais recente de cada título
+    val all = remember(Store.log) { Store.log.distinctBy { it.item.ref } }
+    val list = all.filter {
+        when (filter) { HistFilter.ALL -> true; HistFilter.MOVIE -> it.item.kind == Kind.MOVIE; HistFilter.SERIES -> it.item.kind == Kind.SERIES; HistFilter.ANIME -> it.item.kind == Kind.ANIME }
+    }
+    fun remove(refs: Collection<String>) { Store.removeTitles(refs.toSet()); selected = emptySet(); editing = false }
+
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Histórico", style = MaterialTheme.typography.headlineSmall, color = C.fg)
-            Spacer(Modifier.width(16.dp))
-            Text(if (log.isEmpty()) "" else "${log.size} ${if (log.size == 1) "item" else "itens"} · segure OK num item para tirar", style = MaterialTheme.typography.bodySmall, color = C.muted)
-            Spacer(Modifier.weight(1f))
-            if (log.isNotEmpty()) OutlinedButton(onClick = { if (confirm) { Store.clearLog(); confirm = false } else confirm = true }, modifier = Modifier.focusMemory("clear")) {
-                Text(if (confirm) "Apertar de novo para apagar tudo" else "Limpar histórico")
+            Spacer(Modifier.width(24.dp))
+            for (f in HistFilter.entries) {
+                androidx.tv.material3.FilterChip(selected = filter == f, onClick = { filter = f }, modifier = Modifier.padding(end = 8.dp).focusMemory("hf:${f.name}")) {
+                    Text(f.label)
+                }
             }
-        }
-        if (log.isEmpty()) { Message("Nada assistido ainda. O que você assistir aparece aqui, com o dia e a hora."); return@Column }
-        val groups = remember(log) { log.groupBy { dayLabel(it.updated) }.toList() }
-        val e = LocalEntry.current
-        ProvidePivot(140.dp) {
-            LazyColumn(state = e.list("history"), contentPadding = PaddingValues(start = 48.dp, end = 120.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((day, entries) in groups) {
-                    item("d:$day") { Text(day, Modifier.padding(top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary) }
-                    items(entries, key = { "${it.item.ref}:${it.epKey}" }) { p ->
-                        HistoryRow(p, first = p === log.first())
+            Spacer(Modifier.weight(1f))
+            if (all.isNotEmpty()) {
+                if (editing) {
+                    androidx.tv.material3.Button(onClick = { if (selected.isNotEmpty()) remove(selected) }, modifier = Modifier.focusMemory("h:del")) {
+                        Text(if (selected.isEmpty()) "Marque os títulos" else "Apagar (${selected.size})")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { selected = if (selected.size == list.size) emptySet() else list.map { it.item.ref }.toSet() }, modifier = Modifier.focusMemory("h:all")) {
+                        Text(if (selected.size == list.size && list.isNotEmpty()) "Desmarcar tudo" else "Marcar tudo")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { editing = false; selected = emptySet() }, modifier = Modifier.focusMemory("h:cancel")) { Text("Cancelar") }
+                } else {
+                    OutlinedButton(onClick = { editing = true; confirm = false }, modifier = Modifier.focusMemory("h:edit")) { Text("Editar") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = { if (confirm) { Store.removeTitles(all.map { it.item.ref }.toSet()); confirm = false } else confirm = true }, modifier = Modifier.focusMemory("h:clear")) {
+                        Text(if (confirm) "Apertar de novo para limpar" else "Limpar tudo")
                     }
                 }
+            }
+        }
+        if (editing) Text("Aperte OK nos títulos para marcar; depois, Apagar.", Modifier.padding(start = 48.dp), style = MaterialTheme.typography.bodySmall, color = C.muted)
+        if (list.isEmpty()) {
+            Message(if (all.isEmpty()) "Nada assistido ainda. O que você assistir aparece aqui." else "Nada assistido neste filtro.")
+            return@Column
+        }
+        LazyVerticalGrid(
+            GridCells.Adaptive(POSTER_W + 18.dp), Modifier.fillMaxSize(), state = LocalEntry.current.grid("history"),
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 18.dp, bottom = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            items(list, key = { it.item.ref }) { p ->
+                val ref = p.item.ref
+                HistoryCard(p, editing, ref in selected, first = p === list.first(),
+                    onClick = { if (editing) selected = if (ref in selected) selected - ref else selected + ref else open(p.item, resume = true) },
+                    onLongClick = { editing = true; selected = selected + ref })
             }
         }
     }
 }
 
 @Composable
-private fun HistoryRow(p: Progress, first: Boolean) {
-    Surface(
-        onClick = { open(p.item) }, onLongClick = { Store.removeFromLog(p) },
-        modifier = Modifier.fillMaxWidth().focusMemory("log:${p.item.ref}:${p.epKey}", first),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = C.surface.copy(alpha = 0.6f), focusedContainerColor = C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
-        border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = RoundedCornerShape(12.dp))),
-    ) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(160.dp, 90.dp).clip(RoundedCornerShape(8.dp)).background(C.surface2)) {
-                Img(p.thumb ?: p.item.backdrop, 160.dp, 90.dp, Modifier.fillMaxSize())
-                if (!p.finished && p.duration > 0) {
-                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(p.fraction.coerceIn(0.03f, 1f)).background(MaterialTheme.colorScheme.primary))
+private fun HistoryCard(p: Progress, editing: Boolean, marked: Boolean, first: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Column(Modifier.width(POSTER_W)) {
+        androidx.tv.material3.Card(
+            onClick = onClick, onLongClick = onLongClick,
+            modifier = Modifier.size(POSTER_W, POSTER_H).focusMemory("hist:${p.item.ref}", first),
+            shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(12.dp)),
+            scale = androidx.tv.material3.CardDefaults.scale(focusedScale = 1.08f),
+            border = androidx.tv.material3.CardDefaults.border(
+                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+            ),
+            colors = androidx.tv.material3.CardDefaults.colors(containerColor = C.surface2),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (p.item.poster == null) Text(p.item.title, Modifier.align(Alignment.Center).padding(10.dp), style = MaterialTheme.typography.titleSmall, color = C.fg, maxLines = 4)
+                Img(p.item.poster, POSTER_W, POSTER_H, Modifier.fillMaxSize())
+                // progresso do que estava assistindo
+                val frac = if (p.finished) 1f else p.fraction
+                if (frac > 0f) {
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.55f))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(frac.coerceIn(0.04f, 1f)).background(MaterialTheme.colorScheme.primary))
                     }
                 }
-            }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(p.label, style = MaterialTheme.typography.bodyMedium, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(SimpleDateFormat("HH:mm", Locale.US).format(p.updated), style = MaterialTheme.typography.titleSmall, color = C.fg)
-                Text(
-                    if (p.finished) "✓ Assistido" else if (p.duration > 0) "Parou em ${Fmt.clock(p.position)} de ${Fmt.clock(p.duration)}" else "",
-                    style = MaterialTheme.typography.bodySmall, color = if (p.finished) C.good else C.muted,
-                )
+                if (editing) {
+                    if (marked) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape)
+                            .background(if (marked) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) { if (marked) Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Black, fontSize = 15.sp) }
+                }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(p.item.title, style = MaterialTheme.typography.titleSmall, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(watchedText(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(SimpleDateFormat("dd/MM HH:mm", Locale.US).format(p.updated), style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 1)
     }
 }

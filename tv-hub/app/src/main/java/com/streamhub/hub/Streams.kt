@@ -170,6 +170,33 @@ object Streams {
         return found.none { (n, special) -> n in wanted && !special }
     }
 
+    private val SPECIAL = Regex("\\bSP ?\\d{1,3}\\b|\\bOne ?Pace\\b", I)
+
+    /**
+     * Anime: a fonte não é o episódio pedido? Além de [otherEpisode]: especiais ("SP 01"), o One Pace (edição de fãs,
+     * por arco) e pacotes cujo arquivo indicado é de outro programa (o "One Piece 0892~1089" que aponta para "Barto no
+     * Himitsu no Heya - 01").
+     */
+    fun notThisEpisode(s: Source, wanted: Set<Int>, titles: List<String>): Boolean {
+        if (wanted.isEmpty()) return false
+        if (otherEpisode(s, wanted)) return true
+        val first = s.description.lineSequence().firstOrNull { it.isNotBlank() } ?: s.name
+        if (SPECIAL.containsMatchIn(first)) return true
+        val file = s.filename ?: return false
+        val names = titles.map { Addons.norm(it) }.filter { it.length >= 3 }
+        if (names.isEmpty()) return false
+        val inTitle = names.any { Addons.norm(first).contains(it) }
+        return inTitle && names.none { Addons.norm(file).contains(it) }
+    }
+
+    /** Torrent com vários episódios: o nome que importa é o do arquivo que vai tocar, não o do pacote. */
+    fun packFile(s: Source): String? {
+        if (!s.torrent) return null
+        val file = s.filename?.substringAfterLast('/') ?: return null
+        val first = s.description.lineSequence().firstOrNull { it.isNotBlank() } ?: return null
+        return file.takeIf { !first.contains(it.substringBeforeLast('.').take(24)) }
+    }
+
     /** Legenda PT-BR na imagem: só os links "Legendado" dos addons brasileiros (em torrent, é uma faixa a ligar). */
     fun hardsub(s: Source) = s.ptbr && !s.dub && s.kind == "HTTP" && s.infoHash == null
 }
