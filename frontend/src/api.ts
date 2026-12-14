@@ -12,7 +12,7 @@ export type Season = { number: number; name: string; episodeCount: number; airDa
 export type Episode = { number: number; name: string; overview?: string; airDate?: string; stillUrl?: string; runtime?: number }
 export type GuideEpisode = { season: number; number: number; absolute: number; name: string; overview?: string; stillUrl?: string; runtime?: number }
 export type Release = {
-  guid: string; title: string; resolution: string; source?: string; codec?: string; sizeBytes: number
+  fileIdx?: number; guid: string; title: string; resolution: string; source?: string; codec?: string; sizeBytes: number
   seeders?: number; leechers?: number; indexer: string; indexerId: number; publishDate?: string
   magnetUrl?: string; downloadUrl?: string; infoUrl?: string; audioHints: string[]; subtitleHints: string[]
   season?: number; seasonEnd?: number; episode?: number
@@ -38,7 +38,8 @@ export type LibraryFile = {
   /** Resolução do vídeo ("1080p", "4K"…), quando conhecida. */
   quality?: string | null
 }
-export type Indexer = { id: number; name: string; enabled: boolean; protocol: string; privacy: string; implementation: string; failing: boolean }
+export type Indexer = { id: number; name: string; enabled: boolean; protocol: string; privacy: string; implementation: string; failing: boolean; flareSolverr?: boolean }
+export type IndexerSuggestion = { definitionName: string; name: string; description: string; cloudflare: boolean; added: boolean }
 export type Integration = {
   service: string; label: string; baseUrl?: string; username?: string; hasSecret: boolean; enabled: boolean; configured: boolean; source: string
 }
@@ -102,7 +103,18 @@ export type SubTrack = { index: number; codec?: string; language?: string; title
 /** Trecho que o player oferece pular: dos capítulos do arquivo ou, em animes sem capítulos, do AniSkip. */
 /** mixed: a abertura/encerramento passa junto com cenas novas do episódio (marcado no AniSkip como "mixed-op"). */
 export type SkipSegment = { kind: 'intro' | 'recap' | 'credits' | 'preview'; start: number; end: number; mixed?: boolean }
-export type MediaInfo = { duration: number; videoCodec?: string; directPlay: boolean; audio: AudioTrack[]; subtitles: SubTrack[]; skips?: SkipSegment[]; fonts?: number; quality?: string | null }
+export type MediaInfo = { duration: number; videoCodec?: string; directPlay: boolean; audio: AudioTrack[]; subtitles: SubTrack[]; skips?: SkipSegment[]; fonts?: number; quality?: string | null
+  /** só nas fontes dos addons: o que mostrar no player e para onde voltar */
+  title?: string; subtitle?: string; poster?: string; back?: string; check?: StreamCheck | null
+  /** fonte de addon: os addons de legenda ainda não responderam (o player pede a lista de novo) */
+  subsPending?: boolean }
+
+/** Legendas em português achadas pelos addons de legenda para um vídeo da biblioteca. */
+export type SubtitleCandidate = { key: string; lang: 'pt-BR' | 'pt-PT'; language: string; source: string; release?: string | null; sameRelease: boolean }
+export type SubtitleSearch = { title: string; episode?: string | null; candidates: SubtitleCandidate[]; addons: string[]; failed: string[]; note?: string | null }
+export type SubtitleApplied = { index: number; label: string; synced: boolean; shiftMs: number; message: string }
+/** O vídeo já tem legenda de texto em português (embutida ou baixada)? */
+export const hasPortugueseSub = (i: MediaInfo) => i.subtitles.some((s) => s.language === 'por' && s.textBased)
 
 const STATUS: Record<string, string> = {
   FINISHED: 'Finalizado', RELEASING: 'Em exibição', NOT_YET_RELEASED: 'Em breve', CANCELLED: 'Cancelado', HIATUS: 'Em hiato',
@@ -144,4 +156,45 @@ export type WatchStatus = {
   phase: 'METADATA' | 'CHOOSE' | 'BUFFERING' | 'READY' | 'ERROR'; message?: string; files: WatchFile[]
   fileIndex?: number | null; fileId?: string | null; fileName?: string | null; fileSize: number; buffered: number; needed: number
   fileProgress: number; dlSpeed: number; seeds?: number | null; peers?: number | null
+}
+
+// ---- addons (protocolo do Stremio/Nuvio) ----
+export type AddonInfo = {
+  id: number; manifestId: string; name: string; version?: string; description?: string; logo?: string; types: string[]
+  resources: string[]; catalogs: number; enabled: boolean; position: number; host?: string; configurable: boolean
+}
+export type StoreAddon = { transportUrl: string; name: string; description?: string; logo?: string; types: string[]; resources: string[]; configurationRequired: boolean; installed: boolean }
+export type StoreSection = { id: string; name: string; addons: StoreAddon[] }
+export type AddonCatalog = { addonId: number; addonName: string; type: string; id: string; name: string; searchable: boolean; browsable: boolean; genres: string[] }
+export type MetaPreview = {
+  id: string; type: string; name: string; poster?: string; posterShape?: string; background?: string; description?: string
+  releaseInfo?: string; rating?: number; genres: string[]
+}
+export type AddonVideo = { id: string; title?: string; season?: number; episode?: number; released?: string; thumbnail?: string; overview?: string }
+export type AddonMeta = MetaPreview & { logo?: string; cast: string[]; director: string[]; runtime?: string; videos: AddonVideo[]; addonName: string }
+/** Fonte de um addon. HTTP toca pelo servidor; TORRENT vai para o qBittorrent (assistir enquanto baixa); EXTERNAL abre fora. */
+export type AddonStream = {
+  key: string; addonId: number; addonName: string; name?: string; description?: string; kind: 'HTTP' | 'TORRENT' | 'EXTERNAL'
+  infoHash?: string; fileIdx?: number; magnet?: string; filename?: string; resolution: string; source?: string; codec?: string; hdr?: string
+  sizeBytes?: number; seeders?: number; audioHints: string[]; subtitleHints: string[]; notWebReady: boolean; bingeGroup?: string; externalUrl?: string
+}
+export type StreamsResult = { type: string; ids: string[]; streams: AddonStream[]; errors: { addon: string; message: string }[]; addons: number }
+/** Verificação antes de tocar: estabilidade da conexão e qualidade real do vídeo. */
+export type StreamCheck = {
+  kind: 'HTTP' | 'TORRENT'; verdict: 'ESTAVEL' | 'ATENCAO' | 'INSTAVEL' | 'OFFLINE'; headline: string; issues: string[]; notes: string[]
+  ttfbMs?: number; mbps?: number; requiredMbps?: number; seekable?: boolean; sizeBytes?: number; stalls?: number
+  resolution?: string; claimedResolution?: string; width?: number; height?: number; videoCodec?: string; hdr?: string; fps?: number
+  bitrateMbps?: number; duration?: number; tier?: 'ALTA' | 'BOA' | 'MEDIA' | 'BAIXA'; tierNote?: string; audio: string[]; subtitles: string[]
+  browserPlayable?: boolean; seeders?: number
+}
+
+/** Item de catálogo de addon no formato dos cartões do StreamHub (abre a página do título pelo addon). */
+export const metaToItem = (m: MetaPreview): CatalogItem => {
+  const year = parseInt(m.releaseInfo ?? '', 10)
+  return {
+    ref: `addon:${m.type}:${m.id}`, source: 'addon', type: m.type, id: encodeURIComponent(m.id),
+    kind: m.type === 'movie' ? 'MOVIE' : m.type === 'anime' ? 'ANIME' : 'SERIES',
+    title: m.name, overview: m.description, posterUrl: m.poster, backdropUrl: m.background,
+    year: Number.isFinite(year) ? year : undefined, rating: m.rating, genres: m.genres ?? [],
+  }
 }

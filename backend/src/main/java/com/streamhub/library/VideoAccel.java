@@ -84,13 +84,16 @@ public class VideoAccel {
     /** Argumentos do ffmpeg antes do -i e depois do mapeamento, para converter o vídeo com a melhor opção disponível. */
     public record Plan(List<String> input, List<String> video) {}
 
-    public Plan plan(Path file, LibraryService.MediaInfo info) {
+    public Plan plan(Path file, LibraryService.MediaInfo info) { return plan(file.toString(), info); }
+
+    /** {@code input}: arquivo ou URL; usado só no teste rápido de decodificação na GPU. */
+    public Plan plan(String input, LibraryService.MediaInfo info) {
         Encoder enc = active();
         if (enc.kind() == Kind.CPU) return cpuPlan();
         String key = enc.kind() + "|" + enc.device() + "|" + info.videoCodec() + "|" + info.pixFmt();
         boolean full = gpuDecode.computeIfAbsent(key, k -> {
             Plan p = gpuPlan(enc, true);
-            boolean ok = run(20, cmd(p.input(), List.of("-i", file.toString(), "-t", "2", "-map", "0:v:0"), p.video()));
+            boolean ok = run(20, cmd(p.input(), List.of("-i", input, "-t", "2", "-map", "0:v:0"), p.video()));
             log.info("{} decodifica {} {} na GPU: {}", enc.label(), info.videoCodec(), info.pixFmt(), ok ? "sim" : "não (decodificação no processador)");
             return ok;
         });

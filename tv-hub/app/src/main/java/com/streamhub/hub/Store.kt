@@ -1,0 +1,171 @@
+package com.streamhub.hub
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** O que é cada título: define o catálogo (TMDB ou AniList), os addons consultados e a preferência de áudio. */
+enum class Kind { MOVIE, SERIES, ANIME }
+
+/** Preferências. Áudio separado: filme e série dublados por padrão; anime legendado (áudio em japonês). */
+@Immutable
+data class Settings(
+    val audioVideo: String = "dub",
+    val audioAnime: String = "sub",
+    val autoNext: Boolean = true,
+    val autoSkip: Boolean = false,
+    val torrents: Boolean = true,
+    val subtitleSize: String = "m",
+    val accent: String = "vermelho",
+    val translate: Boolean = true,
+) {
+    fun dub(kind: Kind) = (if (kind == Kind.ANIME) audioAnime else audioVideo) == "dub"
+
+    fun toJson(): JSONObject = JSONObject().put("audioVideo", audioVideo).put("audioAnime", audioAnime).put("autoNext", autoNext)
+        .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate)
+
+    companion object {
+        fun from(o: JSONObject?): Settings {
+            val d = Settings()
+            if (o == null) return d
+            return Settings(
+                o.optString("audioVideo", d.audioVideo), o.optString("audioAnime", d.audioAnime), o.optBoolean("autoNext", d.autoNext),
+                o.optBoolean("autoSkip", d.autoSkip), o.optBoolean("torrents", d.torrents), o.optString("subtitleSize", d.subtitleSize),
+                o.optString("accent", d.accent), o.optBoolean("translate", d.translate),
+            )
+        }
+    }
+}
+
+/** Título guardado (Minha lista), só com o necessário para o cartaz. */
+@Immutable
+data class Saved(val item: Item, val added: Long)
+
+/**
+ * Onde parou num título: o último episódio (temporada e número; em anime, só o número) e a posição. {@code epKey}
+ * identifica o episódio: temporada × 1000 + episódio nas séries, o número em anime, 0 no filme.
+ */
+@Immutable
+data class Progress(
+    val item: Item, val epKey: Int, val season: Int?, val episode: Int?, val label: String, val thumb: String?,
+    val position: Double, val duration: Double, val updated: Long, val finished: Boolean,
+) {
+    val fraction get() = if (duration > 0) (position / duration).coerceIn(0.0, 1.0).toFloat() else 0f
+
+    fun toJson(): JSONObject = JSONObject().put("item", item.toJson()).put("epKey", epKey).put("season", season ?: JSONObject.NULL)
+        .put("episode", episode ?: JSONObject.NULL).put("label", label).put("thumb", thumb ?: JSONObject.NULL).put("position", position)
+        .put("duration", duration).put("updated", updated).put("finished", finished)
+
+    companion object {
+        fun from(o: JSONObject) = Progress(
+            Item.from(o.getJSONObject("item")), o.optInt("epKey"), o.int("season"), o.int("episode"), o.optString("label"), o.str("thumb"),
+            o.optDouble("position", 0.0), o.optDouble("duration", 0.0), o.optLong("updated"), o.optBoolean("finished"),
+        )
+    }
+}
+
+object Store {
+    private lateinit var prefs: SharedPreferences
+
+    var settings by mutableStateOf(Settings())
+        private set
+    var myList by mutableStateOf<List<Saved>>(emptyList())
+        private set
+    /** "Continuar assistindo": por título, o mais recente primeiro. */
+    var history by mutableStateOf<List<Progress>>(emptyList())
+        private set
+    /** Episódios vistos até o fim, por título. */
+    var watched by mutableStateOf<Map<String, Set<Int>>>(emptyMap())
+        private set
+    var torboxKey by mutableStateOf("")
+        private set
+    /** Histórico: cada episódio (ou filme) assistido, o mais recente primeiro. */
+    var log by mutableStateOf<List<Progress>>(emptyList())
+        private set
+
+    fun init(ctx: Context) {
+        prefs = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
+        settings = Settings.from(obj("settings"))
+        myList = arr("mylist").objects().mapNotNull { runCatching { Saved(Item.from(it.getJSONObject("item")), it.optLong("added")) }.getOrNull() }
+        history = arr("history").objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
+        log = arr("log").objects().mapNotNull { runCatching { Progress.from(it) }.getOrNull() }
+        // quem atualizou da 1.0.0: o histórico começa com o que já estava em "Continuar assistindo"
+        if (string("log") == null && history.isNotEmpty()) { log = history; saveLog() }
+        watched = obj("watched")?.let { o -> o.keys().asSequence().associateWith { k -> o.optJSONArray(k).let { a -> (0 until (a?.length() ?: 0)).map { a!!.optInt(it) }.toSet() } } } ?: emptyMap()
+        torboxKey = prefs.getString("torbox", "") ?: ""
+    }
+
+    // ------------------------------------------------------------------ leitura e escrita crua
+
+    fun string(key: String): String? = prefs.getString(key, null)
+    fun putString(key: String, v: String?) = prefs.edit().apply { if (v == null) remove(key) else putString(key, v) }.apply()
+    fun long(key: String, def: Long = 0) = prefs.getLong(key, def)
+    fun putLong(key: String, v: Long) = prefs.edit().putLong(key, v).apply()
+    fun obj(key: String): JSONObject? = string(key)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    fun arr(key: String): JSONArray? = string(key)?.let { runCatching { JSONArray(it) }.getOrNull() }
+
+    // ------------------------------------------------------------------ preferências
+
+    fun update(f: (Settings) -> Settings) {
+        settings = f(settings)
+        putString("settings", settings.toJson().toString())
+    }
+
+    fun setTorbox(key: String) {
+        torboxKey = key.trim()
+        prefs.edit().putString("torbox", torboxKey).apply()
+    }
+
+    // ------------------------------------------------------------------ Minha lista
+
+    fun inList(ref: String) = myList.any { it.item.ref == ref }
+
+    fun toggleList(item: Item): Boolean {
+        val has = inList(item.ref)
+        myList = if (has) myList.filter { it.item.ref != item.ref } else listOf(Saved(item, System.currentTimeMillis())) + myList
+        putString("mylist", JSONArray(myList.map { JSONObject().put("item", it.item.toJson()).put("added", it.added) }).toString())
+        return !has
+    }
+
+    // ------------------------------------------------------------------ progresso
+
+    fun progressOf(ref: String) = history.firstOrNull { it.item.ref == ref }
+
+    fun position(ref: String, epKey: Int): Double = prefs.getFloat("pos:$ref:$epKey", 0f).toDouble()
+
+    fun saveProgress(p: Progress) {
+        prefs.edit().putFloat("pos:${p.item.ref}:${p.epKey}", if (p.finished) 0f else p.position.toFloat()).apply()
+        history = (listOf(p) + history.filter { it.item.ref != p.item.ref }).take(80)
+        putString("history", JSONArray(history.map { it.toJson() }).toString())
+        log = (listOf(p) + log.filter { !(it.item.ref == p.item.ref && it.epKey == p.epKey) }).take(300)
+        saveLog()
+        if (p.finished && p.epKey > 0) {
+            val w = watched.toMutableMap()
+            w[p.item.ref] = (w[p.item.ref] ?: emptySet()) + p.epKey
+            watched = w
+            putString("watched", JSONObject(w.mapValues { JSONArray(it.value.toList()) }).toString())
+        }
+    }
+
+    private fun saveLog() = putString("log", JSONArray(log.map { it.toJson() }).toString())
+
+    fun removeFromLog(p: Progress) {
+        log = log.filter { !(it.item.ref == p.item.ref && it.epKey == p.epKey) }
+        saveLog()
+    }
+
+    fun clearLog() {
+        log = emptyList()
+        saveLog()
+    }
+
+    fun removeProgress(ref: String) {
+        history = history.filter { it.item.ref != ref }
+        putString("history", JSONArray(history.map { it.toJson() }).toString())
+    }
+}

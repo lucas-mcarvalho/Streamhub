@@ -16,6 +16,7 @@ const TABS: Tab[] = [
 ]
 const LINKS: Tab[] = [
   { to: '/library', label: 'Minha biblioteca', match: (p) => p.startsWith('/library') || p.startsWith('/episodes') },
+  { to: '/addons', label: 'Addons', match: (p) => p.startsWith('/addons') || p.startsWith('/title/addon') },
 ]
 
 function SearchBox() {

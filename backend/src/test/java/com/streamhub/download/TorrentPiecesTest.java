@@ -140,10 +140,25 @@ class TorrentPiecesTest {
     }
 
     @Test
-    void bufferNeededStaysBetween16And64Megabytes() {
+    void bufferNeededStaysBetween4And16Megabytes() {
         assertEquals(1000, DownloadService.bufferNeeded(1000));
-        assertEquals(16L << 20, DownloadService.bufferNeeded(200L << 20));
-        assertEquals(40L << 20, DownloadService.bufferNeeded(1000L << 20));
-        assertEquals(64L << 20, DownloadService.bufferNeeded(10_000L << 20));
+        assertEquals(4L << 20, DownloadService.bufferNeeded(200L << 20));
+        assertEquals(10L << 20, DownloadService.bufferNeeded(1000L << 20));
+        assertEquals(16L << 20, DownloadService.bufferNeeded(10_000L << 20));
+    }
+
+    @Test
+    void watchOnlyKeepsJustTheChosenEpisodeEvenOnReusedBatches() {
+        List<Map<String,Object>> files = List.of(
+            Map.of("index", 0, "priority", 1), Map.of("index", 1, "priority", 6),
+            Map.of("index", 2, "priority", 0), Map.of("index", 3, "priority", 6));
+        assertEquals(List.of(0, 1), DownloadService.otherFiles(files, 3, true));
+        assertEquals(List.of(1), DownloadService.otherFiles(files, 3, false));
+    }
+
+    @Test
+    void matroskaCanStartWithoutTheTailButMp4StillWaits() {
+        assertTrue(TorrentPieces.canStartSequentially(Path.of("episode.MKV")));
+        assertFalse(TorrentPieces.canStartSequentially(Path.of("episode.mp4")));
     }
 }

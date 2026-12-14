@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useRef, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CheckCircle2, Loader2, Play, Search, Users } from 'lucide-react'
 import { api, fmtBytes, type Download, type WatchFile, type WatchStatus } from '../api'
+import type { EpisodeKey } from '../lib/addons'
 import { Bar, btnGhost, input, Notice } from './ui'
 
 const epLabel = (f: WatchFile) =>
@@ -44,14 +45,52 @@ function FilePicker({ files, current, onPick }: { files: WatchFile[]; current?: 
 }
 
 /**
+ * Velocidade do torrent comparada à do vídeo (tamanho ÷ duração): diz se vai tocar sem parar depois que abrir.
+ * Sem a duração, avalia só pelas fontes conectadas.
+ */
+function SpeedHealth({ st, runtimeMin }: { st: WatchStatus; runtimeMin?: number | null }) {
+  const need = runtimeMin && st.fileSize > 0 ? (st.fileSize * 8) / (runtimeMin * 60) / 1e6 : null
+  const have = (st.dlSpeed * 8) / 1e6
+  const fmt = (v: number) => v.toFixed(1).replace('.', ',') + ' Mb/s'
+  let tone: 'ok' | 'warn' | 'bad'
+  let text: string
+  if (need) {
+    const r = have / need
+    tone = r >= 1.5 ? 'ok' : r >= 1 ? 'warn' : 'bad'
+    text = r >= 1.5 ? `Fonte estável: ${fmt(have)} para um vídeo de ~${fmt(need)}.`
+      : r >= 1 ? `Velocidade no limite (${fmt(have)} para ~${fmt(need)}): pode parar se cair.`
+      : `Fonte instável: ${fmt(have)} e o vídeo precisa de ~${fmt(need)}. Deve parar para carregar; considere outra fonte.`
+  } else {
+    const seeds = st.seeds ?? 0
+    tone = seeds >= 10 ? 'ok' : seeds >= 3 ? 'warn' : 'bad'
+    text = seeds >= 10 ? `${seeds} fontes conectadas.` : seeds >= 3 ? `Poucas fontes conectadas (${seeds}).` : 'Quase nenhuma fonte conectada: deve ficar lento.'
+  }
+  const cls = tone === 'ok' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : tone === 'warn' ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-red-500/30 bg-red-500/10 text-red-200'
+  return <p className={`rounded-lg border px-3 py-2 text-xs ${cls}`} role="status">{text}</p>
+}
+
+/**
  * Assistir sem guardar: acompanha o torrent até o começo do vídeo chegar e abre o player.
  * O vídeo é apagado alguns minutos depois que o player fecha; Cancelar apaga na hora.
  */
-export default function TorrentWatch({ download, season, episode, onClose }: {
-  download: Download; season?: number | null; episode?: number | null; onClose: () => void
+export default function TorrentWatch({ download, season, episode, fileIndex, runtimeMin, animeId, advertised, captions: given, onClose }: {
+  download: Download; season?: number | null; episode?: number | null
+  /** vídeo já conhecido (fontes de addons dizem qual arquivo do torrent é o episódio) */
+  fileIndex?: number | null
+  /** duração em minutos, para comparar a velocidade do torrent com a que o vídeo precisa */
+  runtimeMin?: number | null
+  /** anime do AniList: o player busca legendas externas dele */
+  animeId?: string
+  /** qualidade anunciada no release, mostrada no player ao lado da real */
+  advertised?: string
+  /** vídeo para buscar legendas (fontes de addons já sabem o id do IMDb/AniList) */
+  captions?: EpisodeKey
+  onClose: () => void
 }) {
   const nav = useNavigate()
-  const [file, setFile] = useState<number | null>(null)
+  const start = useRef(Date.now())
+  const changedFile = useRef(false)
+  const [file, setFile] = useState<number | null>(fileIndex ?? null)
   const [choosing, setChoosing] = useState(false)
   const [st, setSt] = useState<WatchStatus>()
   const [err, setErr] = useState<string>()
@@ -70,10 +109,16 @@ export default function TorrentWatch({ download, season, episode, onClose }: {
         .then((s) => {
           if (dead) return
           setSt(s); setErr(undefined)
-          if (s.phase === 'READY' && s.fileId) { onClose(); nav(`/watch/${s.fileId}`); return }
+          if (s.phase === 'READY' && s.fileId) {
+            const captions = changedFile.current ? undefined
+              : given ?? (animeId ? { anime: animeId, ep: episode ?? 1, movie: episode == null } : undefined)
+            onClose()
+            nav(`/watch/${s.fileId}`, { state: { advertised, startedAt: start.current, captions } })
+            return
+          }
           if (s.phase === 'ERROR' || s.phase === 'CHOOSE') return
           if (s.fileIndex != null && file == null) { setFile(s.fileIndex); return } // fixa a escolha automática
-          timer = window.setTimeout(load, 1000)
+          timer = window.setTimeout(load, s.phase === 'METADATA' ? 450 : 750)
         })
         .catch((e) => { if (!dead) { setErr((e as Error).message); timer = window.setTimeout(load, 2500) } })
     }
@@ -88,7 +133,7 @@ export default function TorrentWatch({ download, season, episode, onClose }: {
     onClose()
   }
   const cancelBtn = <button className={btnGhost} disabled={cancelling} onClick={cancel}>{cancelling ? 'Cancelando…' : 'Cancelar'}</button>
-  const pick = (i: number) => { setChoosing(false); setSt((s) => (s ? { ...s, phase: 'BUFFERING', buffered: 0 } : s)); setFile(i) }
+  const pick = (i: number) => { changedFile.current = i !== fileIndex; setChoosing(false); setSt((s) => (s ? { ...s, phase: 'BUFFERING', buffered: 0 } : s)); setFile(i) }
   const peers = st && (st.seeds != null || st.peers != null) && (
     <span className="inline-flex items-center gap-1"><Users size={12} />{st.seeds ?? 0} fontes · {st.peers ?? 0} baixando</span>
   )
@@ -125,6 +170,7 @@ export default function TorrentWatch({ download, season, episode, onClose }: {
         </div>
       )}
       {st?.phase === 'METADATA' && <p className="text-xs text-zinc-400">{peers || 'Procurando quem compartilha este torrent…'}</p>}
+      {st?.phase === 'BUFFERING' && <SpeedHealth st={st} runtimeMin={runtimeMin} />}
       {st && st.seeds === 0 && st.dlSpeed === 0 && (
         <p className="text-xs text-amber-300">Nenhuma fonte conectada ainda. Se continuar assim, escolha outro release com mais seeders.</p>
       )}

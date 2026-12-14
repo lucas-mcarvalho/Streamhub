@@ -1,126 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion'
-import { Calendar, ChevronDown, Clapperboard, Clock, Download, Film, Layers, Mic2, Play, Radio, Search, Tv, User, Users } from 'lucide-react'
-import { api, fmtBytes, formatPt, genrePt, statusPt, type Episode, type Indexer, type Location, type Download as DownloadT, type Person, type Release, type Season, type TitleDetailsT } from '../api'
-import { btn, input, Modal, Notice, Spinner, Bar, Chip, Score } from '../components/ui'
+import { Calendar, ChevronDown, Clapperboard, Clock, Download, Film, Layers, Mic2, Play, Puzzle, Radio, Search, Tv, User, Users } from 'lucide-react'
+import { api, fmtBytes, formatPt, genrePt, statusPt, type Episode, type Indexer, type Person, type Release, type Season, type TitleDetailsT } from '../api'
+import { btn, btnGhost, input, Modal, Notice, Spinner, Chip, Score } from '../components/ui'
 import { useToast } from '../components/Toast'
-import { flyToDownloads } from '../components/DownloadFly'
-import { useEpisodePicker } from '../components/EpisodePicker'
-import TorrentWatch from '../components/TorrentWatch'
+import DownloadModal from '../components/DownloadModal'
+import AddonStreams from '../components/AddonStreams'
+import { useAddonStreams } from '../lib/useAddonStreams'
+import type { EpisodeKey } from '../lib/addons'
+import type { WatchContext } from '../components/StreamCheckModal'
 import { useAsync } from '../hooks'
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim()
-
-/** Baixar o release, ou ({@code watch}) assistir enquanto baixa: o torrent baixa em ordem e o player abre logo. */
-function DownloadModal({ release, title, kind, catalogRef, relDefault, poster, watch, onClose }: {
-  release: Release; title: string; kind: string; catalogRef: string; relDefault: string; poster?: string; watch?: boolean; onClose: () => void
-}) {
-  const toast = useToast()
-  const locs = useAsync(() => api<Location[]>('/storage/locations'), [])
-  const [locId, setLocId] = useState<string>('')
-  const [rel, setRel] = useState(relDefault)
-  const [busy, setBusy] = useState(false)
-  const isPack = kind !== 'MOVIE' && release.episode == null
-  const [chooseFiles, setChooseFiles] = useState(isPack)
-  const [streaming, setStreaming] = useState<DownloadT>()
-  const [autoFailed, setAutoFailed] = useState(false)
-  const fits = (l?: Location) => !!l && !l.offline && l.usage.free > release.sizeBytes
-  const preferred = locs.data?.find((l) => l.kind === kind && l.isDefault) ?? locs.data?.find((l) => l.kind === 'GENERAL' && l.isDefault)
-  // só assistir: o disco só guarda o vídeo enquanto ele toca, então vale qualquer um com espaço (o padrão primeiro)
-  const roomiest = locs.data?.filter(fits).sort((a, b) => b.usage.free - a.usage.free)[0]
-  const chosen = locs.data?.find((l) => String(l.id) === locId) ?? (watch && !fits(preferred) ? roomiest ?? preferred : preferred)
-  const enough = chosen ? chosen.usage.free > release.sizeBytes : false
-
-  const removeChosen = async () => {
-    if (!chosen || !confirm(`Remover "${chosen.name}" da lista de locais de download?\n\nOs arquivos no disco NÃO são apagados.`)) return
-    try { await api(`/storage/locations/${chosen.id}`, { method: 'DELETE' }); setLocId(''); locs.reload(); toast('Local removido da lista') }
-    catch (e) { toast((e as Error).message, 'err') }
-  }
-
-  const pick = useEpisodePicker()
-  const start = async (e?: React.MouseEvent<HTMLButtonElement>) => {
-    const from = e?.currentTarget.getBoundingClientRect()
-    setBusy(true)
-    try {
-      const created = await api<DownloadT>('/downloads', { method: 'POST', json: {
-        title: release.title, kind, catalogRef, indexer: release.indexer, magnetUrl: release.magnetUrl, downloadUrl: release.downloadUrl,
-        // assistir: o torrent espera a escolha do vídeo (que então baixa em ordem, do começo)
-        sizeBytes: release.sizeBytes, locationId: chosen?.id, relativePath: rel, chooseFiles: watch || chooseFiles, watchOnly: !!watch,
-      } })
-      if (watch) { setStreaming(created); return }
-      onClose()
-      // escolher episódios: o seletor abre aqui mesmo, e a animação acontece ao confirmar a escolha
-      if (chooseFiles) { pick(created); return }
-      if (from) flyToDownloads(from, poster)
-      toast('Download iniciado')
-    } catch (e) { toast((e as Error).message, 'err'); if (watch) setAutoFailed(true) } finally { setBusy(false) }
-  }
-  // só assistir: sem perguntas, começa sozinho no disco escolhido acima (a escolha só aparece se nenhum disco servir)
-  const autoStarted = useRef(false)
-  const canAuto = watch && !locs.loading && !autoFailed && fits(chosen)
-  useEffect(() => {
-    if (!canAuto || autoStarted.current) return
-    autoStarted.current = true
-    start()
-  }, [canAuto]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (streaming || canAuto) {
-    if (!streaming) {
-      return (
-        <Modal title="Assistir" onClose={onClose}>
-          <div className="flex items-center gap-3"><Spinner /><p className="text-sm">Preparando o torrent…</p></div>
-        </Modal>
-      )
-    }
-    return (
-      <Modal title="Assistir" onClose={onClose}>
-        <TorrentWatch download={streaming} season={release.season} episode={release.episode} onClose={onClose} />
-      </Modal>
-    )
-  }
-  return (
-    <Modal title={watch ? 'Assistir enquanto baixa' : 'Iniciar download'} onClose={onClose}>
-      <dl className="mb-4 space-y-1 text-sm">
-        <div><dt className="inline text-zinc-400">Conteúdo: </dt><dd className="inline break-all">{title}</dd></div>
-        <div><dt className="inline text-zinc-400">Release: </dt><dd className="inline break-all">{release.title}</dd></div>
-        <div><dt className="inline text-zinc-400">Qualidade: </dt><dd className="inline">{release.resolution} {release.source ?? ''} {release.codec ?? ''}</dd></div>
-        <div><dt className="inline text-zinc-400">Tamanho estimado: </dt><dd className="inline">{fmtBytes(release.sizeBytes)}</dd></div>
-      </dl>
-      {locs.loading ? <Spinner /> : locs.data?.length === 0 ? <Notice text="Nenhuma pasta registrada. Vá em Armazenamento e registre uma." /> : (
-        <>
-          <label className="text-xs text-zinc-400">{watch ? 'Disco usado enquanto assiste' : 'Disco / pasta de destino'}</label>
-          <select className={input + ' mb-2'} value={chosen ? String(chosen.id) : ''} onChange={(e) => setLocId(e.target.value)}>
-            {locs.data?.map((l) => <option key={l.id} value={l.id} disabled={l.offline}>{l.name} — {l.path} {l.offline ? '(disco desconectado)' : `(${fmtBytes(l.usage.free)} livres)`}</option>)}
-          </select>
-          {chosen && <button type="button" onClick={removeChosen} className="mb-2 text-xs text-red-400 hover:underline">🗑 Remover esta opção de disco da lista</button>}
-          {chosen?.offline && <p className="mb-2 text-xs text-red-400">Este disco está desconectado. Conecte-o ou escolha outra pasta.</p>}
-          {chosen && <div className="mb-3"><Bar percent={chosen.percentUsed} warn={!enough} />
-            <p className={`mt-1 text-xs ${enough ? 'text-zinc-400' : 'text-red-400'}`}>Espaço livre: {fmtBytes(chosen.usage.free)} {enough ? '' : '— insuficiente para este download'}</p></div>}
-          {!watch && <>
-            <label className="text-xs text-zinc-400">Subpasta (opcional)</label>
-            <input className={input + ' mb-4'} value={rel} onChange={(e) => setRel(e.target.value)} />
-          </>}
-          {watch ? (
-            <p className="mb-4 rounded-lg border border-line bg-surface2/40 p-3 text-xs text-zinc-400">
-              Nada fica salvo: o vídeo usa este disco só enquanto você assiste e é apagado alguns minutos depois que você sair do player.
-              Ele baixa em ordem, do começo, e o player abre assim que o começo chegar. Se o torrent tiver vários episódios, você escolhe qual assistir.
-              Pular para um trecho que ainda não baixou espera o download chegar lá.
-            </p>
-          ) : (
-          <label className="mb-4 flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-surface2/40 p-3 text-sm">
-            <input type="checkbox" className="mt-0.5 accent-accent-500" checked={chooseFiles} onChange={(e) => setChooseFiles(e.target.checked)} />
-            <span><b>Escolher quais episódios baixar</b><br /><span className="text-xs text-zinc-400">
-              {isPack ? 'Este release parece um pacote com vários episódios. ' : ''}A lista de episódios abre aqui mesmo assim que o torrent informar os arquivos. Dá para mudar a escolha depois, com o download em andamento.</span></span>
-          </label>
-          )}
-          <button className={btn + ' w-full py-2.5'} disabled={busy || !chosen || chosen.offline || !enough} onClick={start}>
-            {watch ? <><Play size={16} />{busy ? 'Iniciando…' : 'Assistir agora'}</> : <><Download size={16} />{busy ? 'Iniciando…' : 'Iniciar download'}</>}</button>
-        </>
-      )}
-    </Modal>
-  )
-}
 
 /** Pedido vindo de fora da busca (botão "Baixar" do topo ou "Baixar temporada"): busca já com a temporada escolhida. */
 type SearchRequest = { n: number; season: number | null }
@@ -148,6 +40,8 @@ function SeasonPicker({ count, value, onChange }: { count: number; value: number
   )
 }
 
+const GENERAL_KEY = 'streamhub.animeGeneralSources'
+
 function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchRequest }) {
   const { item } = d
   const toast = useToast()
@@ -172,17 +66,21 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
   const [loading, setLoading] = useState(false)
   const [dl, setDl] = useState<{ release: Release; watch: boolean } | null>(null)
   const [moreFilters, setMoreFilters] = useState(false)
+  // anime também está nas fontes de filmes e séries (The Pirate Bay, YTS, 1337x…); desligado, busca só o que está classificado como anime
+  const isAnime = item.kind === 'ANIME'
+  const [general, setGeneral] = useState(() => localStorage.getItem(GENERAL_KEY) !== '0')
 
   useEffect(() => {
     api<Indexer[]>('/indexers').then((l) => setIndexers(l.filter((i) => i.enabled))).catch((e) => toast(e.message, 'err'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const search = async (season: number | null = seasonQ) => {
+  const search = async (season: number | null = seasonQ, withGeneral = general) => {
     setLoading(true)
     try {
       const sq = season != null ? ` S${String(season).padStart(2, '0')}` : ''
       const qs = new URLSearchParams({ query: query + sq, kind: item.kind })
+      if (isAnime) qs.set('general', String(withGeneral))
       if (useAlt) alts.forEach((a) => qs.append('alt', withYear(a) + sq))
       picked.forEach((p) => qs.append('indexerIds', String(p)))
       if (res) qs.set('resolution', res)
@@ -191,6 +89,10 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
     } catch (e) { toast((e as Error).message, 'err'); setRows([]) } finally { setLoading(false) }
   }
   const pickSeason = (n: number | null) => { setSeasonQ(n); if (rows) search(n) }
+  const toggleGeneral = (on: boolean) => {
+    setGeneral(on); localStorage.setItem(GENERAL_KEY, on ? '1' : '0')
+    if (rows) search(seasonQ, on)
+  }
   useEffect(() => {
     if (!request) return
     setSeasonQ(request.season)
@@ -228,6 +130,13 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
           <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
             <input type="checkbox" className="accent-accent-500" checked={useAlt} onChange={(e) => setUseAlt(e.target.checked)} />
             <span>Buscar também como {alts.map((a, i) => <span key={a}>{i ? ', ' : ''}<b className="font-semibold text-zinc-200">{a}</b></span>)}</span>
+          </label>
+        )}
+        {isAnime && (
+          <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-zinc-400"
+            title="Sites gerais costumam pôr animes em Filmes ou TV, e não na categoria Anime">
+            <input type="checkbox" className="accent-accent-500" checked={general} onChange={(e) => toggleGeneral(e.target.checked)} />
+            <span>Incluir fontes de <b className="font-semibold text-zinc-200">filmes e séries</b> (The Pirate Bay, YTS, 1337x…), não só os sites de anime</span>
           </label>
         )}
         {isShow && seasonCount > 0 && (
@@ -311,9 +220,144 @@ function ReleaseSearch({ d, request }: { d: TitleDetailsT; request?: SearchReque
           <p className="mt-2 text-xs text-zinc-500">O idioma é inferido do nome do arquivo e não é garantido. Após baixar, use "Verificar faixas" no player.</p>
         </div>
       ))}
-      {dl && <DownloadModal release={dl.release} watch={dl.watch} title={item.title} kind={item.kind} catalogRef={item.ref} poster={item.posterUrl}
+      {dl && <DownloadModal release={dl.release} watch={dl.watch} title={item.title} kind={item.kind} catalogRef={item.ref} poster={item.posterUrl} runtimeMin={item.runtime}
         relDefault={safeName(item.title) + (item.year ? ` (${item.year})` : '')} onClose={() => setDl(null)} />}
     </section>
+  )
+}
+
+/** Episódio escolhido para as fontes dos addons (vindo da lista de temporadas ou do botão Assistir). */
+type EpisodePick = { n: number; season: number | null; episode: number | null }
+
+/**
+ * Fontes dos addons (Stremio/Nuvio) para este título: tocam na hora, sem baixar. Séries e animes pedem o episódio;
+ * o servidor converte o id do TMDB/AniList para o que cada addon aceita (IMDb, Kitsu…). Usado na seção da página e
+ * no painel que abre ao escolher um episódio na lista (assim as fontes aparecem sem rolar a página).
+ */
+function SourcesPanel({ d, source, start, auto, onEpisode }: {
+  d: TitleDetailsT; source: string
+  /** episódio inicial (o da lista de temporadas, ou o do botão Assistir) */
+  start?: { season: number | null; episode: number | null }
+  /** busca as fontes ao abrir (no painel, e nos filmes) */
+  auto?: boolean
+  onEpisode?: (label: string) => void
+}) {
+  const { item } = d
+  const loc = useLocation()
+  const { addons, hasStreams, result, pending, error, load: fetchStreams, prefetch } = useAddonStreams()
+  const isMovie = item.kind === 'MOVIE' || item.format === 'MOVIE'
+  const anime = source === 'anilist'
+  const seasonNumbers = d.seasons.map((s) => s.number).filter((n) => n > 0)
+  // anime com temporadas do TMDB escolhe temporada e episódio; sem elas, só o episódio (numeração contínua)
+  const bySeason = !anime || (!!d.tvId && d.seasons.length > 0)
+  const [season, setSeason] = useState<number>(start?.season ?? seasonNumbers[0] ?? 1)
+  const [episode, setEpisode] = useState<number>(start?.episode ?? 1)
+  // continuação de anime ("Season 2"): as temporadas são as da série inteira, então abre na temporada desta entrada
+  // (e só busca depois de saber qual é, para não mostrar as fontes da temporada errada)
+  const waitStart = anime && bySeason && start?.season == null
+  const [ask, setAsk] = useState((auto || isMovie) && !waitStart ? 1 : 0)
+  const chose = useRef(start?.season != null)
+  useEffect(() => {
+    if (!waitStart) return
+    api<{ season?: number; episode?: number }>(`/addons/anime-start?anilist=${encodeURIComponent(item.id)}`).then((st) => {
+      if (chose.current || !st.season || !seasonNumbers.includes(st.season)) return
+      setSeason(st.season); setEpisode(st.episode ?? 1)
+    }).catch(() => { /* sem mapeamento: fica na primeira temporada */ })
+      .finally(() => { if (auto) setAsk((n) => n + 1) })
+  }, [item.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const epCount = bySeason ? d.seasons.find((s) => s.number === season)?.episodeCount ?? 0 : item.episodes ?? 0
+  const query = (ep: number) => {
+    const qs = new URLSearchParams({ source, type: item.type, id: item.id })
+    if (!isMovie) {
+      qs.set('episode', String(ep))
+      if (bySeason) qs.set('season', String(season))
+    }
+    return '/addons/streams/for?' + qs
+  }
+  const load = () => fetchStreams(query(episode))
+  useEffect(() => { if (hasStreams && ask > 0) load() }, [hasStreams, ask]) // eslint-disable-line react-hooks/exhaustive-deps
+  // terminada a consulta, já pede as fontes do próximo episódio: o servidor guarda e a troca de episódio fica imediata
+  const prefetched = useRef('')
+  useEffect(() => {
+    if (isMovie || !result || pending.length > 0 || (epCount > 0 && episode >= epCount)) return
+    const next = query(episode + 1)
+    if (prefetched.current === next) return
+    prefetched.current = next
+    prefetch(next)
+  }, [result, pending.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const label = isMovie ? undefined : bySeason ? `T${season} · Episódio ${episode}` : `Episódio ${episode}`
+  useEffect(() => { if (label && ask > 0) onEpisode?.(label) }, [label, ask]) // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (ep: number) => { chose.current = true; setEpisode(ep); setAsk((n) => n + 1) }
+
+  if (addons.loading) return <div className="flex items-center gap-2 text-sm text-zinc-400"><Spinner />Carregando addons…</div>
+  if (!hasStreams) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-300">
+        <Puzzle size={18} className="text-accent-400" />
+        <span>Com addons (como no Stremio e no Nuvio) dá para assistir na hora, sem baixar.</span>
+        <Link to="/addons?aba=descobrir" className="font-semibold text-accent-400 hover:underline">Adicionar addons</Link>
+      </div>
+    )
+  }
+  // legendas em português para o player: pelo IMDb quando o addon respondeu com ele; senão, anime pelo AniList
+  // (o ani.zip numera os episódios do início, então a temporada vira número absoluto)
+  const imdb = result?.ids.find((x) => /^tt\d+/.test(x))
+  const absolute = bySeason ? d.seasons.filter((s) => s.number > 0 && s.number < season).reduce((t, s) => t + s.episodeCount, 0) + episode : episode
+  const captions: EpisodeKey | undefined = imdb ? { imdb, movie: isMovie }
+    : anime ? { anime: item.id, ep: absolute, movie: isMovie } : undefined
+  const ctx: WatchContext = {
+    videoType: result?.type ?? (isMovie ? 'movie' : 'series'), videoId: result?.ids[0], title: item.title, subtitle: label, poster: item.posterUrl,
+    back: loc.pathname, kind: item.kind, catalogRef: item.ref, season: isMovie || !bySeason ? null : season, episode: isMovie ? null : episode,
+    runtimeMin: item.runtime, captions,
+  }
+  const select = input + ' !w-auto'
+  return (
+    <>
+      {!isMovie && (
+        <form className="mb-4 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); chose.current = true; setAsk((n) => n + 1) }}>
+          {bySeason ? (
+            <select className={select} value={season} onChange={(e) => { chose.current = true; setSeason(Number(e.target.value)); setEpisode(1); if (ask > 0) setAsk((n) => n + 1) }} aria-label="Temporada">
+              {(seasonNumbers.length ? seasonNumbers : [1]).map((n) => <option key={n} value={n}>Temporada {n}</option>)}
+            </select>
+          ) : null}
+          <button type="button" className={btnGhost + ' !px-2.5'} disabled={episode <= 1} onClick={() => go(episode - 1)} aria-label="Episódio anterior" title="Episódio anterior">‹</button>
+          {epCount > 0 ? (
+            <select className={select} value={episode} onChange={(e) => go(Number(e.target.value))} aria-label="Episódio">
+              {Array.from({ length: epCount }, (_, i) => i + 1).map((n) => <option key={n} value={n}>Episódio {n}</option>)}
+            </select>
+          ) : (
+            <input className={input + ' !w-28'} type="number" min={1} value={episode} onChange={(e) => { chose.current = true; setEpisode(Math.max(1, Number(e.target.value) || 1)) }} aria-label="Episódio" />
+          )}
+          <button type="button" className={btnGhost + ' !px-2.5'} disabled={epCount > 0 && episode >= epCount} onClick={() => go(episode + 1)} aria-label="Próximo episódio" title="Próximo episódio">›</button>
+          {(epCount === 0 || ask === 0) && <button className={btn}><Search size={16} />Buscar fontes</button>}
+        </form>
+      )}
+      {ask > 0 ? <AddonStreams key={query(episode)} result={result} pending={pending} error={error} ctx={ctx} onReload={load} />
+        : <p className="text-sm text-zinc-500">Escolha o episódio para ver as fontes.</p>}
+    </>
+  )
+}
+
+/** Seção da página com as fontes dos addons (logo abaixo do topo, sem precisar rolar até o fim). */
+function AddonSources({ d, source }: { d: TitleDetailsT; source: string }) {
+  return (
+    <section id="addons" className="mt-10 scroll-mt-28">
+      <h2 className="mb-1 flex items-center gap-2 font-display text-2xl font-semibold tracking-wide"><Puzzle size={20} className="text-accent-400" />Assistir pelos addons</h2>
+      <p className="mb-4 text-xs text-zinc-500">Fontes dos seus addons: tocam na hora, sem guardar nada. Antes de tocar, o StreamHub testa se a fonte está estável e se a qualidade é mesmo a anunciada.</p>
+      <div className="glass rounded-2xl p-4"><SourcesPanel d={d} source={source} /></div>
+    </section>
+  )
+}
+
+/** Painel por cima da página com as fontes de um episódio: abre onde a pessoa está, sem rolar. */
+function SourcesModal({ d, source, pick, onClose }: { d: TitleDetailsT; source: string; pick: EpisodePick; onClose: () => void }) {
+  const [label, setLabel] = useState<string>()
+  return (
+    <Modal wide title={d.item.title + (label ? ` · ${label}` : '')} onClose={onClose}>
+      <SourcesPanel key={pick.n} d={d} source={source} start={pick} auto onEpisode={setLabel} />
+    </Modal>
   )
 }
 
@@ -385,7 +429,7 @@ function CastSection({ directors, cast }: { directors: Person[]; cast: Person[] 
 }
 
 /** tvId nulo (temporadas de anime vindas do AniList): sem lista de episódios, só a escolha da temporada para baixar. */
-function Seasons({ seasons, tvId, onDownload }: { seasons: Season[]; tvId: string | null; onDownload: (n: number) => void }) {
+function Seasons({ seasons, tvId, onDownload, onWatch }: { seasons: Season[]; tvId: string | null; onDownload: (n: number) => void; onWatch?: (season: number, episode: number) => void }) {
   const [season, setSeason] = useState<number | null>(null)
   const eps = useAsync(() => (season == null || !tvId ? Promise.resolve([] as Episode[]) : api<Episode[]>(`/catalog/title/tmdb/tv/${tvId}/seasons/${season}`)), [season, tvId])
   const total = seasons.reduce((a, s) => a + (s.episodeCount || 0), 0)
@@ -422,8 +466,12 @@ function Seasons({ seasons, tvId, onDownload }: { seasons: Season[]; tvId: strin
                 {eps.data?.map((e) => (
                   <motion.li key={e.number} variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }} className="glass flex gap-3 rounded-xl p-3">
                     {e.stillUrl && <img src={e.stillUrl} alt="" className="h-16 w-28 shrink-0 rounded-lg object-cover" loading="lazy" />}
-                    <div className="min-w-0 text-sm"><b className="text-accent-400">{e.number}.</b> {e.name} <span className="text-xs text-zinc-500">{e.airDate}</span>
+                    <div className="min-w-0 flex-1 text-sm"><b className="text-accent-400">{e.number}.</b> {e.name} <span className="text-xs text-zinc-500">{e.airDate}</span>
                       <p className="line-clamp-2 text-xs text-zinc-400">{e.overview}</p></div>
+                    {onWatch && (
+                      <button type="button" onClick={() => onWatch(season, e.number)} title="Ver as fontes dos addons para este episódio" aria-label={`Assistir o episódio ${e.number} pelos addons`}
+                        className="grid h-9 w-9 shrink-0 place-items-center self-center rounded-full bg-white/10 text-white transition hover:bg-accent-600"><Play size={15} /></button>
+                    )}
                   </motion.li>
                 ))}
               </motion.ul>
@@ -441,6 +489,7 @@ export default function TitlePage() {
   const [full, setFull] = useState(false)
   const [request, setRequest] = useState<SearchRequest>()
   const reqN = useRef(0)
+  const [epPick, setEpPick] = useState<EpisodePick>()
   const { scrollY } = useScroll()
   const bgY = useTransform(scrollY, [0, 400], [0, 120])
   if (loading) return <Spinner />
@@ -451,6 +500,8 @@ export default function TitlePage() {
   const exploreTo = (g: string) => (anime ? `/animes/explore?genre=${encodeURIComponent(item.genres[genres.indexOf(g)])}` : undefined)
   const long = (item.overview ?? '').length > 380
   const seasonCount = seasons.length || item.seasons || 0
+  // escolher o episódio abre as fontes num painel por cima da página (não precisa descer até a seção)
+  const watchEpisode = (season: number | null, episode: number | null) => setEpPick({ n: ++reqN.current, season, episode })
   const goDownload = (season: number | null) => {
     setRequest({ n: ++reqN.current, season })
     document.getElementById('baixar')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -488,14 +539,15 @@ export default function TitlePage() {
           </motion.div>
           <motion.div variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }} className="mt-6 flex flex-wrap items-center gap-3">
             {!UNRELEASED.has(item.status ?? '') && (
-              <motion.button type="button" onClick={() => goDownload(null)} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}
-                title="Busca os torrents: escolha um release e clique em Assistir para tocar enquanto baixa"
-                className="inline-flex items-center gap-2.5 rounded-xl border border-white/20 bg-white/10 px-6 py-3 text-base font-bold text-white shadow-xl backdrop-blur transition hover:bg-white/20">
+              <motion.button type="button" whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}
+                onClick={() => watchEpisode(null, null)}
+                title="Fontes dos addons (tocam na hora) ou torrents (tocam enquanto baixam)"
+                className="inline-flex items-center gap-2.5 rounded-xl bg-accent-600 px-6 py-3 text-base font-bold text-white shadow-xl shadow-accent-600/30 transition hover:bg-accent-500">
                 <Play size={20} />Assistir
               </motion.button>
             )}
             <motion.button type="button" onClick={() => goDownload(null)} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }}
-              className="group relative inline-flex items-center gap-2.5 overflow-hidden rounded-xl bg-accent-600 px-6 py-3 text-base font-bold text-white shadow-xl shadow-accent-600/30 transition hover:bg-accent-500">
+              className="group relative inline-flex items-center gap-2.5 overflow-hidden rounded-xl border border-white/20 bg-white/10 px-6 py-3 text-base font-bold text-white shadow-xl backdrop-blur transition hover:bg-white/20">
               <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
               <Download size={20} className="relative transition-transform group-hover:translate-y-0.5" />
               <span className="relative">Baixar {kindNoun(item.kind)}</span>
@@ -509,8 +561,11 @@ export default function TitlePage() {
           </motion.div>
         </motion.div>
       </div>
+      {epPick && <SourcesModal d={data} source={source ?? ''} pick={epPick} onClose={() => setEpPick(undefined)} />}
+      <AddonSources d={data} source={source ?? ''} />
       <CastSection directors={data.directors ?? []} cast={data.cast ?? []} />
-      {seasons.length > 0 && <Seasons seasons={seasons} tvId={data.tvId ?? (source === 'tmdb' ? id ?? null : null)} onDownload={goDownload} />}
+      {seasons.length > 0 && <Seasons seasons={seasons} tvId={data.tvId ?? (source === 'tmdb' ? id ?? null : null)} onDownload={goDownload}
+        onWatch={(source === 'tmdb' && item.type === 'tv') || (source === 'anilist' && data.tvId) ? watchEpisode : undefined} />}
       <ReleaseSearch d={data} request={request} />
     </div>
   )

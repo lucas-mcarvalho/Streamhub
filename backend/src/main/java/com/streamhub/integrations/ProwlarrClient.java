@@ -44,9 +44,13 @@ public class ProwlarrClient {
     }
 
     public void setEnabled(long id, boolean enabled) {
-        var c = conn();
         Map<String, Object> body = new java.util.HashMap<>(indexer(id));
         body.put("enable", enabled);
+        updateIndexer(id, body);
+    }
+
+    public void updateIndexer(long id, Map<String, Object> body) {
+        var c = conn();
         rc(c).put().uri(Http.uri(c.baseUrl(), "/api/v1/indexer/" + id)).body(body).retrieve().toBodilessEntity();
     }
 
@@ -86,6 +90,37 @@ public class ProwlarrClient {
     public void delete(long id) {
         var c = conn();
         rc(c).delete().uri(Http.uri(c.baseUrl(), "/api/v1/indexer/" + id)).retrieve().toBodilessEntity();
+    }
+
+    /** Id da tag com esse nome, criada se ainda não existir. */
+    public long ensureTag(String label) {
+        var c = conn();
+        for (Map<String, Object> t : rc(c).get().uri(Http.uri(c.baseUrl(), "/api/v1/tag")).retrieve().body(LIST)) {
+            if (label.equalsIgnoreCase(J.str(t.get("label")))) return J.lng(t.get("id"));
+        }
+        Map<String, Object> created = rc(c).post().uri(Http.uri(c.baseUrl(), "/api/v1/tag")).body(Map.of("label", label)).retrieve().body(MAP);
+        return J.lng(created.get("id"));
+    }
+
+    public List<Map<String, Object>> indexerProxies() {
+        var c = conn();
+        return rc(c).get().uri(Http.uri(c.baseUrl(), "/api/v1/indexerProxy")).retrieve().body(LIST);
+    }
+
+    public List<Map<String, Object>> indexerProxySchema() {
+        var c = conn();
+        return rc(c).get().uri(Http.uri(c.baseUrl(), "/api/v1/indexerProxy/schema")).retrieve().body(LIST);
+    }
+
+    /** O Prowlarr testa a conexão com o proxy antes de salvar: se ele não responder, vem 400. */
+    public Map<String, Object> addIndexerProxy(Map<String, Object> body) {
+        var c = conn();
+        return rc(c).post().uri(Http.uri(c.baseUrl(), "/api/v1/indexerProxy")).body(body).retrieve().body(MAP);
+    }
+
+    public void updateIndexerProxy(long id, Map<String, Object> body) {
+        var c = conn();
+        rc(c).put().uri(Http.uri(c.baseUrl(), "/api/v1/indexerProxy/" + id)).body(body).retrieve().toBodilessEntity();
     }
 
     public List<Map<String, Object>> failingStatus() {

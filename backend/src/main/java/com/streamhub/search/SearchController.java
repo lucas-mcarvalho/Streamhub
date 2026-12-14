@@ -16,21 +16,26 @@ import com.streamhub.integrations.ProwlarrClient;
 @RestController
 @RequestMapping("/api/search")
 public class SearchController {
+    /** Anime incluindo as fontes gerais (TV/Anime, TV e Filmes): elas costumam pôr filmes de anime em Filmes e séries em TV. */
+    static final List<Integer> ANIME_CATEGORIES = List.of(5070, 5000, 2000);
+    /** Só o que está classificado como anime: os sites de anime continuam, as fontes gerais de filmes e séries saem. */
+    static final List<Integer> ANIME_ONLY_CATEGORIES = List.of(5070);
+
     private final ProwlarrClient prowlarr;
 
     public SearchController(ProwlarrClient prowlarr) { this.prowlarr = prowlarr; }
 
     @GetMapping("/releases")
-    /** {@code alt}: outros nomes do mesmo título (ex.: original e em português); os resultados são somados, sem repetir. */
+    /**
+     * {@code alt}: outros nomes do mesmo título (ex.: original e em português); os resultados são somados, sem repetir.
+     * {@code general}: em anime, buscar também nas fontes gerais de filmes e séries (padrão) ou só no que é classificado como anime.
+     */
     public List<Release> releases(@RequestParam String query, @RequestParam(defaultValue = "MOVIE") String kind,
                                   @RequestParam(required = false) List<Long> indexerIds,
                                   @RequestParam(required = false) String resolution,
-                                  @RequestParam(required = false) List<String> alt) {
-        List<Integer> cats = switch (kind.toUpperCase()) {
-            case "MOVIE" -> List.of(2000);
-            case "ANIME" -> List.of(5000, 5070);
-            default -> List.of(5000);
-        };
+                                  @RequestParam(required = false) List<String> alt,
+                                  @RequestParam(defaultValue = "true") boolean general) {
+        List<Integer> cats = categories(kind, general);
         List<Release> out = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (Map<String, Object> r : searchAll(query, alt, indexerIds == null ? List.of() : indexerIds, cats)) {
@@ -51,6 +56,14 @@ public class SearchController {
         }
         out.sort(Comparator.comparing((Release x) -> x.seeders() == null ? -1 : x.seeders()).reversed());
         return out;
+    }
+
+    static List<Integer> categories(String kind, boolean general) {
+        return switch (kind.toUpperCase()) {
+            case "MOVIE" -> List.of(2000);
+            case "ANIME" -> general ? ANIME_CATEGORIES : ANIME_ONLY_CATEGORIES;
+            default -> List.of(5000);
+        };
     }
 
     private static final java.util.regex.Pattern BTIH = java.util.regex.Pattern.compile("(?i)btih:([a-z0-9]{32,40})");

@@ -76,6 +76,14 @@ services:
     ports:
       - "9696:9696"
 
+  # resolve o desafio do Cloudflare para o Prowlarr (1337x, Uindex, KickassTorrents etc.);
+  # nos indexadores com a tag "flaresolverr" o Prowlarr manda as requisições por aqui
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+
   sonarr:
     <<: *linuxserver
     image: lscr.io/linuxserver/sonarr:latest

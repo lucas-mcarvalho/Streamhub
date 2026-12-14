@@ -175,6 +175,11 @@ public class TorrentPieces {
         return Math.max(0, end - from);
     }
 
+    /** Matroska contém as faixas no cabeçalho e permite leitura linear antes de receber o índice. */
+    public static boolean canStartSequentially(Path path) {
+        return path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".mkv");
+    }
+
     /** O fim do arquivo (onde MP4 e MKV costumam guardar o índice) já chegou? */
     public boolean tailReady(Span s) {
         if (s.done() || s.size() == 0) return true;

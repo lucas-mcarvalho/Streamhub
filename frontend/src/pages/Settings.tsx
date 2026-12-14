@@ -1,9 +1,47 @@
 import { useEffect, useState } from 'react'
-import { api, type Indexer, type Integration } from '../api'
+import { Link } from 'react-router-dom'
+import { api, type Indexer, type IndexerSuggestion, type Integration } from '../api'
 import { btn, btnGhost, input, Modal, Notice, PageTitle, Spinner } from '../components/ui'
 import { tvBridge } from '../lib/tv'
 import { useToast } from '../components/Toast'
 import { useAsync } from '../hooks'
+
+/** Addons que versões antigas guardavam só neste navegador ("Assistir online"); agora ficam no servidor. */
+const LEGACY_KEY = 'streamhub.addons.v1'
+function legacyAddons(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(LEGACY_KEY) || '[]') as { url?: unknown }[]
+    return list.map((a) => a.url).filter((u): u is string => typeof u === 'string')
+  } catch { return [] }
+}
+
+function AddonsCard() {
+  const toast = useToast()
+  const [legacy, setLegacy] = useState(legacyAddons)
+  const [busy, setBusy] = useState(false)
+  const importAll = async () => {
+    setBusy(true)
+    let ok = 0
+    for (const url of legacy) {
+      try { await api('/addons', { method: 'POST', json: { url } }); ok++ } catch { /* já instalado ou fora do ar */ }
+    }
+    localStorage.removeItem(LEGACY_KEY)
+    localStorage.removeItem(LEGACY_KEY + '.nyaa')
+    setLegacy([]); setBusy(false)
+    toast(ok ? `${ok} addon(s) levados para o servidor` : 'Os addons deste navegador já estavam no servidor')
+  }
+  return (
+    <section className="glass mb-8 flex flex-wrap items-center gap-3 rounded-2xl p-5">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-lg font-semibold">Addons</h2>
+        <p className="text-sm text-zinc-400">Fontes para assistir na hora (anime, filmes e séries), catálogos e legendas. Ficam no servidor e valem para todos os aparelhos.</p>
+      </div>
+      {legacy.length > 0 && <button className={btnGhost} disabled={busy} onClick={importAll}
+        title="Addons salvos só neste navegador por versões antigas">{busy ? 'Importando…' : `Importar ${legacy.length} deste navegador`}</button>}
+      <Link to="/addons" className={btn}>Gerenciar addons</Link>
+    </section>
+  )
+}
 
 type Schema = { definitionName: string; name: string; privacy: string; protocol: string; fields: { name: string; label: string; type: string; privacy: string }[] }
 
@@ -76,6 +114,43 @@ function AddIndexer({ onClose, onDone }: { onClose: () => void; onDone: () => vo
   )
 }
 
+/** Fontes de filmes e séries que também têm anime; as protegidas pelo Cloudflare entram pelo FlareSolverr. */
+function SuggestedSources({ onAdded }: { onAdded: () => void }) {
+  const toast = useToast()
+  const list = useAsync(() => api<IndexerSuggestion[]>('/indexers/suggestions'), [])
+  const [busy, setBusy] = useState<string | null>(null)
+  if (!list.data) return list.error ? <Notice text={list.error} /> : null
+  const pending = list.data.filter((s) => !s.added)
+  const add = async (s: IndexerSuggestion) => {
+    setBusy(s.definitionName)
+    try {
+      await api('/indexers', { method: 'POST', json: { definitionName: s.definitionName, name: s.name, fields: {} } })
+      toast(`${s.name} adicionado`); list.reload(); onAdded()
+    } catch (e) { toast((e as Error).message, 'err') } finally { setBusy(null) }
+  }
+  return (
+    <div className="mb-4 rounded-xl border border-line bg-surface/60 p-4">
+      <h3 className="font-semibold">Fontes de filmes e séries para animes</h3>
+      <p className="mb-3 text-xs text-zinc-400">
+        Muitos animes, principalmente os filmes, estão em sites gerais e não só nos de anime. A busca de anime consulta essas fontes
+        (dá para desligar na própria busca). As marcadas com <span className="text-amber-300">Cloudflare</span> usam o FlareSolverr,
+        configurado automaticamente no Prowlarr.
+      </p>
+      {pending.length === 0 ? <p className="text-sm text-emerald-400">Todas as fontes sugeridas já foram adicionadas.</p> : (
+        <div className="flex flex-wrap gap-2">
+          {pending.map((s) => (
+            <button key={s.definitionName} className={btnGhost + ' !flex-col !items-start text-left'} disabled={busy != null} onClick={() => add(s)} title={s.description}>
+              <span className="text-sm font-medium">{busy === s.definitionName ? 'Adicionando…' : `+ ${s.name}`}
+                {s.cloudflare && <span className="ml-2 rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-amber-300">Cloudflare</span>}</span>
+              <span className="text-[11px] text-zinc-500">{s.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 type Accel = {
   mode: 'auto' | 'cpu'
   active: { kind: 'VAAPI' | 'NVENC' | 'CPU'; device?: string; label: string }
@@ -144,6 +219,7 @@ export default function Settings() {
       <p className="mb-3 text-sm text-zinc-400">Credenciais são guardadas cifradas no banco. Chaves do Prowlarr/Sonarr/Radarr são lidas automaticamente do config.xml quando disponível.</p>
       <div className="mb-8 space-y-3">{ints.loading ? <Spinner /> : ints.data?.map((i) => <IntegrationRow key={i.service} it={i} onSaved={ints.reload} />)}</div>
 
+      <AddonsCard />
       <PlaybackSettings />
 
       <div className="mb-2 flex items-center justify-between">
@@ -151,6 +227,7 @@ export default function Settings() {
         <button className={btn} onClick={() => setAdding(true)}>+ Adicionar</button>
       </div>
       {idx.error && <Notice text={idx.error} />}
+      {!idx.error && <SuggestedSources onAdded={idx.reload} />}
       {idx.data?.length === 0 && <p className="text-sm text-zinc-500">Nenhum indexador cadastrado.</p>}
       <div className="space-y-2">
         {idx.data?.map((i) => (
@@ -159,10 +236,14 @@ export default function Settings() {
               <span className="font-medium">{i.name}</span>
               <span className="ml-2 text-xs text-zinc-500">{i.privacy} · {i.protocol}</span>
               <span className={`ml-2 text-xs ${i.failing ? 'text-red-400' : 'text-emerald-400'}`}>{i.failing ? 'com falhas' : 'ok'}</span>
+              {i.flareSolverr && <span className="ml-2 text-xs text-amber-300" title="Passa pelo FlareSolverr por causa do Cloudflare">via FlareSolverr</span>}
             </div>
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={i.enabled} onChange={(e) => act(() => api(`/indexers/${i.id}/enabled`, { method: 'PUT', json: { enabled: e.target.checked } }))} /> Ativo</label>
-              <button className={btnGhost} onClick={async () => { const r = await api<{ ok: boolean; message: string }>(`/indexers/${i.id}/test`, { method: 'POST' }); toast(`${i.name}: ${r.message}`, r.ok ? 'ok' : 'err') }}>Testar</button>
+              <button className={btnGhost} onClick={async () => {
+                try { const r = await api<{ ok: boolean; message: string }>(`/indexers/${i.id}/test`, { method: 'POST' }); toast(`${i.name}: ${r.message}`, r.ok ? 'ok' : 'err'); idx.reload() }
+                catch (e) { toast((e as Error).message, 'err') }
+              }}>Testar</button>
               <button className={btnGhost} onClick={() => confirm(`Remover ${i.name}?`) && act(() => api(`/indexers/${i.id}`, { method: 'DELETE' }), 'Removido')}>Remover</button>
             </div>
           </div>

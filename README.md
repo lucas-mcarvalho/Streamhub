@@ -13,6 +13,9 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - [Capturas de tela](#capturas-de-tela)
 - [Arquitetura](#arquitetura)
 - [Início rápido](#início-rápido)
+- [App de anime para celular](#app-de-anime-para-celular)
+- [App de filmes e séries para celular](#app-de-filmes-e-séries-para-celular)
+- [StreamHub TV (filmes, séries e animes na TV)](#streamhub-tv-filmes-séries-e-animes-na-tv)
 - [Configuração](#configuração)
 - [Armazenamento e Docker](#armazenamento-e-docker)
 - [Aceleração de vídeo (GPU)](#aceleração-de-vídeo-gpu)
@@ -33,15 +36,31 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 
 **Indexadores e busca de downloads** (via **Prowlarr**)
 - Adicionar, ativar/desativar, testar e remover indexadores pela interface.
+- Busca de anime também nas **fontes de filmes e séries** (The Pirate Bay, YTS, 1337x…), que costumam pôr animes em Filmes ou TV; dá para desligar na própria busca e procurar só nos sites de anime. Em **Configurações > Indexadores** há uma lista dessas fontes para adicionar com um clique.
+- Sites protegidos pelo Cloudflare entram pelo **FlareSolverr**: ao adicionar ou testar um indexador bloqueado, o StreamHub cadastra o FlareSolverr no Prowlarr e liga o indexador a ele.
 - Resultados com resolução, tamanho, seeders, indexador, fonte, codec e idioma inferido do nome.
 - Filtros de resolução, áudio, legenda **PT-BR** e **temporada/episódio** (reconhece `S01`, `Season 1`, `Temporada 1`, pacotes `S01-S04`).
+- Releases **multi-legendas** de anime são reconhecidos pelo nome ("Multi-Subs" do ToonsHub, "[Multiple Subtitle]"/"[MultiSub]" do Erai-raws, "MSubs" do VARYG). Quando o nome lista `POR-BR`, o resultado já aparece como **Legenda PT-BR**. Esses releases costumam trazer as legendas oficiais da Crunchyroll, quase sempre com português do Brasil (o SubsPlease só traz inglês).
 - Seeders coloridos (verde, amarelo, vermelho) para escolher releases mais rápidos.
 
 **Downloads** (via **qBittorrent**)
 - Escolha do disco e da pasta de destino **a cada download**, com espaço livre e bloqueio por falta de espaço.
 - **Seletor de episódios**: em pacotes de temporada, o download pausa assim que a lista de arquivos chega e você marca só o que quer baixar (também disponível depois, pelo botão **Episódios**).
 - Progresso em tempo real (SSE), velocidade, tempo estimado, pausar, retomar, cancelar e apagar arquivos.
-- **Assistir sem guardar**: o botão **Assistir** de cada resultado da busca toca o vídeo direto do torrent. O qBittorrent baixa o vídeo em ordem (download sequencial, primeira e última peças antes, sem fila), o player abre quando o começo chega (4% do arquivo, entre 16 e 64 MB) e cada trecho espera as peças dele. Em pacotes, você escolhe o episódio e só ele é baixado. Nada fica salvo: o vídeo não aparece na biblioteca nem em Downloads e é apagado (torrent e arquivos) 10 minutos depois que o player fecha; **Cancelar** na tela de preparação apaga na hora. Clicar em **Baixar** no mesmo torrent o transforma num download normal.
+- **Assistir sem guardar**: o botão **Assistir** de cada resultado da busca toca o vídeo direto do torrent. O qBittorrent baixa o vídeo em ordem (download sequencial, primeira e última peças antes, sem fila), o player abre quando o começo chega (1% do arquivo, entre 4 e 16 MiB) e cada trecho espera as peças dele. Em pacotes, você escolhe o episódio e só ele é baixado. Nada fica salvo: o vídeo não aparece na biblioteca nem em Downloads e é apagado (torrent e arquivos) 10 minutos depois que o player fecha; **Cancelar** na tela de preparação apaga na hora. Clicar em **Baixar** no mesmo torrent o transforma num download normal.
+
+**Addons (como no Stremio e no Nuvio)**
+- Tela **Addons** com três abas: **Explorar** (fileiras e busca nos catálogos dos addons), **Meus addons** (instalar pelo endereço do manifest, `https://…/manifest.json` ou `stremio://…`, ativar/desativar, mudar a ordem, atualizar, abrir a configuração e remover) e **Descobrir** (a lista oficial e da comunidade publicada pelo Stremio, com instalação em um clique).
+- O endereço de cada addon fica **cifrado** no banco, porque addons configurados costumam trazer chaves (debrid) no endereço. As URLs das fontes também não chegam ao navegador.
+- Na página de qualquer filme, série ou anime há a seção **Assistir pelos addons**. O servidor converte o id do TMDB/AniList para o que cada addon aceita (IMDb `tt…:T:E`, `tmdb:`, Kitsu `kitsu:ID:EP` com numeração contínua em animes, `anilist:`). Títulos abertos pelos catálogos dos addons usam os metadados do próprio addon (Cinemeta etc.).
+- **Filmes e séries em PT-BR e Full HD:** um Torrentio configurado com os sites brasileiros (Comando, BluDV, Mico-Leão: lançamentos dual áudio) e os gerais, com português primeiro e sem CAM/SCR, 480p ou qualidade desconhecida. Ele serve também para anime, porque inclui os sites de anime:
+  `https://torrentio.strem.fun/providers=yts,eztv,1337x,thepiratebay,torrentgalaxy,comando,bludv,micoleaodublado,nyaasi,animetosho,tokyotosho,anidex%7Clanguage=portuguese%7Csort=qualitysize%7Cqualityfilter=480p,other,scr,cam,unknown/manifest.json`.
+  Para links diretos dublados, addons brasileiros que geram um endereço pessoal (como o FrostStream) são instalados colando esse endereço em **Meus addons**. Na ordem **Recomendadas**, o 1080p vem antes do 4K, que pesa 15–60 GB por filme e nem todo aparelho toca.
+- Fontes **diretas (HTTP)** tocam no player do StreamHub passando pelo servidor: proxy com Range ou conversão pelo ffmpeg/GPU quando o navegador não toca o formato. Valem os cabeçalhos exigidos pela fonte. Legendas dos addons de legenda (OpenSubtitles etc.) entram na lista do player, com PT-BR primeiro. Fontes de **torrent** seguem o fluxo de *Assistir sem guardar* pelo qBittorrent, já no arquivo do episódio indicado pelo addon.
+- **Verificação antes de tocar**: ao clicar em Assistir, o StreamHub testa a fonte e mostra:
+  - **Estabilidade**: *estável*, *com ressalvas*, *instável* ou *fora do ar*. Compara a velocidade medida com a taxa de bits do vídeo e conta as paradas durante o teste; também mede o tempo de resposta e se dá para pular trechos.
+  - **Qualidade real do vídeo**, analisada pelo ffprobe: resolução, codec, HDR/Dolby Vision, fps, taxa de bits, áudio e legendas embutidas. A nota de qualidade (*alta*, *boa*, *média* ou *baixa*) considera a compressão, e o StreamHub avisa quando o addon anuncia uma resolução diferente da real.
+  - Em torrents, a avaliação usa os seeders informados. Durante o carregamento, a tela compara a velocidade do torrent com a que o vídeo precisa.
 
 **Armazenamento**
 - Raízes autorizadas, pastas registradas por tipo (filme, série, anime, geral) e pasta padrão por tipo.
@@ -52,6 +71,11 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - Tela **Ver episódios** por título: grade com capa, número e nome de cada episódio, selo de **Assistido**, progresso, seletor de temporada, busca e ordem; dá para marcar/desmarcar como assistido.
 - O player mostra o **número e o título do episódio** em reprodução.
 - Player com **troca de faixa de áudio**, **legendas** (PT-BR escolhida automaticamente quando existe), velocidade, tela cheia, atalhos de teclado e **próximo episódio**.
+- **Legendas em português pelos addons de legenda**: quando o vídeo não tem legenda em português (caso comum nos animes do Nyaa, que vêm só com inglês), o player avisa e oferece **Usar a melhor** ou **Ver opções**. A busca também fica em **Configurações do player > Legenda > Buscar legendas em português**.
+  - O StreamHub identifica o título e o episódio pela pasta e pelo nome do arquivo, incluindo a numeração contínua de anime ("Show - 64.mkv"), e consulta os addons de legenda instalados. Eles recebem os ids do IMDb, Kitsu e AniList, além do hash do arquivo (OpenSubtitles). As legendas feitas para o mesmo release do vídeo aparecem primeiro.
+  - A legenda baixada é convertida para WebVTT, com a codificação corrigida (Windows-1252 e texto convertido duas vezes, como "tambÃ©m"), e **sincronizada automaticamente**: o StreamHub compara os tempos das falas com a legenda embutida no vídeo (a faixa em inglês) e corrige o atraso e a diferença de velocidade entre 23,976, 24 e 25 fps. Se as falas não coincidirem o bastante, a legenda fica como veio e o player avisa.
+  - As legendas baixadas ficam guardadas no banco, ligadas ao arquivo, e aparecem na lista de legendas como "Baixada · {addon}". **Remover legendas baixadas** apaga todas as de um vídeo. As de vídeos que não existem mais são apagadas todo dia.
+  - Instale pelo menos um addon de legendas em **Addons > Descobrir**. O **OpenSubtitles v3** funciona sem configuração. Para anime, o **SubSource**, o **SubDL** e o **OpenSubtitles PRO** têm mais legendas em PT-BR, mas pedem uma configuração (idioma e, em alguns, uma chave grátis criada no site): abra **Configurar**, gere o endereço e instale-o colando em **Meus addons**.
 - Em **Configurações do player > Legenda**, use **Adiantar/Atrasar 0,5 s** para sincronizar a legenda. O ajuste fica salvo por episódio neste navegador; **Restaurar sincronização** volta a zero. Legendas simultâneas são exibidas juntas.
 - O ícone de **Downloads** mostra em tempo real quantos downloads estão baixando ou aguardando na fila, nos dois modos da interface. Pausados, concluídos, com erro e aguardando escolha de episódios ficam fora do contador.
 - **Conversão no servidor (ffmpeg)** para formatos que o navegador não toca, pela **GPU** (Intel/AMD ou NVIDIA) quando disponível e em ritmo limitado para poupar o processador. Veja [Aceleração de vídeo (GPU)](#aceleração-de-vídeo-gpu).
@@ -137,6 +161,79 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 - **Conexão:** na primeira vez, o app varre a rede da TV procurando a porta 5173 e confirma em `/api/system/status`. O endereço fica salvo; se o IP do PC mudar, ele procura de novo sozinho. Também dá para digitar o IP. Para trocar de servidor, use o botão **Menu** do controle ou **Configurações > Trocar servidor**.
 - **Controle remoto:** as setas andam entre os itens, **OK** abre e **Voltar** volta uma tela. No player, com os controles escondidos: ←/→ = ±10 s, OK = pausar, ↑/↓ = mostrar os controles; as teclas de mídia do controle também funcionam.
 - O login fica salvo na TV. Para testar o modo TV no navegador do PC, abra `http://localhost:5173/?tv=1` (e `?tv=0` para desligar).
+
+## App de anime para celular
+
+`anime-app/` (React) + `android-anime/` (Kotlin) geram o **StreamHub Anime**, um APK **independente**: não precisa do servidor, nem do PC ligado. Só anime: links diretos dos addons e torrents tocados no próprio celular, sem guardar nada.
+
+- **Gerar o APK:** `./scripts/build-anime-apk.sh` (só precisa de Docker). Sai em `android-anime/dist/StreamHub-Anime.apk`. Copie para o celular e instale, permitindo "fontes desconhecidas".
+- **Chave de assinatura:** a primeira compilação cria `android-anime/keystore/` e `android-anime/keystore.properties`. Os dois ficam fora do git. **Guarde uma cópia**: sem essa chave, o Android não aceita instalar uma versão nova por cima da antiga.
+- **Como funciona:**
+  - O catálogo, os episódios e as temporadas vêm do AniList e do ani.zip. Ao tocar num episódio, o app consulta os addons instalados em paralelo, direto do celular.
+  - Os addons de ids próprios, como o AnimesFHD, são achados pelo nome e pelo ano.
+  - Addons que vêm instalados: AnimesFHD, Nika, Animes BR, **Nyaa Anime BR** (o app gera o token dele em cada aparelho), **AniScraper** (Nyaa na hora), **Torrentio** filtrado para anime, Anime Kitsu e OpenSubtitles. Os que uma versão nova passa a indicar entram sozinhos uma vez; os que a pessoa remove não voltam.
+  - A fonte escolhida passa por um teste: velocidade, tempo de resposta e salto no vídeo, além da resolução e da taxa de bits reais comparadas com o anúncio.
+  - O vídeo toca no player nativo (ExoPlayer), que tem:
+    - legendas sempre procuradas, como na web: pelos ids do episódio e pelo arquivo (nome e, no torrent, o hash do OpenSubtitles), com as feitas para a mesma versão do vídeo primeiro. O servidor local do app converte para WebVTT, corrige a codificação (Windows-1252 e "tambÃ©m") e tira as marcações do ASS/SRT. Sem nenhuma em português, o player avisa;
+    - pular abertura pelo AniSkip e próximo episódio;
+    - toque duplo para ±10 s, gestos de brilho e volume;
+    - imagem em imagem (picture-in-picture).
+- **Personalização:** tema escuro, preto (AMOLED), claro ou automático, e 8 cores de destaque. O **Guia** dentro do app explica cada parte.
+- **Torrents no celular** (libtorrent4j): o app baixa só o arquivo do episódio, em ordem, priorizando o trecho que o player está lendo (e o fim do arquivo, onde fica o índice do MKV/MP4). O player lê por um servidor HTTP local (`127.0.0.1`) com suporte a Range, então avançar o vídeo funciona. Antes de abrir, a tela mostra conexões e velocidade; ao fechar o player, o torrent sai e o arquivo é apagado. Um torrent por vez, em `cache/torrents`. Dá para desligar em **Mais → Reprodução → Fontes de torrent**.
+- **TorBox (opcional):** com a chave da API em **Mais → TorBox** (fica só no aparelho, nunca no APK nem nos addons), o app pergunta ao TorBox quais torrents de cada episódio já estão no cache dele (`checkcached`). Esses aparecem com **⚡ TorBox**, vão para o topo e tocam por link direto (`createtorrent` + `requestdl`), sem libtorrent: começam em segundos, avançam na hora e funcionam com poucos seeders. Os outros continuam pelo torrent no celular, e se o TorBox falhar há o botão **Tocar pelo celular**. Nos pacotes de temporada o arquivo é escolhido pelo nome que o addon informou e, sem ele, pelo número do episódio no nome do arquivo (o `fileIdx` do addon nem sempre é o do torrent).
+- **Atualização:** o app procura a release mais nova deste repositório no GitHub (ao abrir, no máximo a cada 12 h, e em **Mais → Atualização do app**). Baixa o APK `StreamHub-Anime-*.apk` da release, confere o SHA-256 que o GitHub informa e abre o instalador do Android. Por isso toda release do app precisa trazer o APK com esse nome e a tag com a versão (`v0.7.0`), igual ao `versionName` em `android-anime/app/build.gradle.kts` (suba também o `versionCode`).
+- **Desenvolvimento:**
+  - Para rodar no navegador: `cd anime-app && npm install && npm run dev`. No navegador, a CORS de alguns addons bloqueia as consultas; no APK elas saem pelo Android.
+  - Testes: `npm test`.
+  - Teste ao vivo contra os addons: `npx tsx tests/live.ts <id AniList> <episódio>`.
+  - Versão de teste inspecionável pelo Chrome (`chrome://inspect`): `./gradlew assembleDebug`, ou a release com `-PdebuggableRelease=true`. `-PappVersionName=0.5.0` simula uma versão antiga para testar a atualização.
+
+## App de filmes e séries para celular
+
+`filmes-app/` (React) + `android-filmes/` geram o **StreamHub Filmes**, o irmão do app de anime para filmes e séries. Também é **independente** do servidor, e os dois ficam instalados lado a lado (id `com.streamhub.filmes`).
+
+- **Gerar o APK:** `./scripts/build-filmes-apk.sh`. Sai em `android-filmes/dist/StreamHub-Filmes.apk`. Usa a chave de assinatura do app de anime (`android-anime/keystore/`), então rode o script do anime uma vez antes, se ela ainda não existir.
+- **Código nativo compartilhado:** `android-filmes/app/build.gradle.kts` usa o Kotlin e os recursos de `android-anime/` (player, torrent, TorBox, atualização). Só o nome, o ícone, o id e o app web são próprios. Uma correção no player vale para os dois apps.
+- **Catálogo:** addon The Movie Database em português (`tmdb.elfhosted.com`, config `{"language":"pt-BR"}`): em alta, lançamentos, populares, gêneros, temporadas e episódios. Os episódios vêm com ids do IMDb (`tt…:temporada:episódio`), que o Torrentio entende.
+- **Fontes:** Torrentio com os sites internacionais e os brasileiros (Comando, BluDV, Mico-Leão), sem cópias de cinema, e OpenSubtitles. Addons de link direto com conta própria (como o FrostStream) entram colando o link em **Addons**.
+- **Dublado ou legendado** (**Mais → Reprodução → Áudio**): em "Dublado", as fontes com áudio em português vêm primeiro (mesma detecção do `ReleaseParser` do servidor: "dublado", "nacional", o "DUAL" dos sites brasileiros) e o player escolhe o áudio em português sem ligar legenda (só as forçadas). Em "Legendado", áudio original e legenda PT-BR.
+- **Áudio AC3/EAC3/DTS/TrueHD:** os lançamentos dublados costumam vir em "DUAL 5.1" (EAC3), que muitos celulares não decodificam. O app inclui o decodificador de áudio do FFmpeg (`org.jellyfin.media3:media3-ffmpeg-decoder`, **GPL-3.0**), usado só quando o aparelho não tem o próprio.
+- **Pacotes de temporada:** o arquivo do episódio é escolhido pelo nome informado pelo addon e, sem ele, por "S02E05"/"2x05" com a temporada certa (TorBox e torrent no celular).
+- **Atualização:** releases com a tag `filmes-vX.Y.Z` e o APK `StreamHub-Filmes-*.apk`. O app de anime ignora essas releases (procura só o APK dele), e vice-versa.
+- **Desenvolvimento:** `cd filmes-app && npm install && npm run dev`; testes com `npm test`.
+
+## StreamHub TV (filmes, séries e animes na TV)
+
+`tv-hub/` gera o **StreamHub TV**: filmes, séries e animes num app só, feito para Android TV e controle remoto. Como os apps de celular, é **independente**: não precisa do servidor nem do PC ligado. Não confundir com o app de `android-tv/`, que só abre o StreamHub do PC na TV.
+
+- **Gerar o APK:** `./scripts/build-tv-apk.sh`. Sai em `tv-hub/dist/StreamHub-TV.apk`. Usa a chave de assinatura do app de anime (`android-anime/keystore/`). Instale na TV por um pendrive e um gerenciador de arquivos (permita "fontes desconhecidas").
+- **Interface nativa:** Compose for TV (`com.streamhub.hub`), sem página web dentro do app. Para ficar fluida mesmo em TV box simples:
+  - imagens no tamanho exato do cartaz (o TMDB serve cada imagem em vários tamanhos), com cache em memória e em disco;
+  - fileiras carregadas sob demanda e guardadas enquanto o app está aberto;
+  - o foco numa posição fixa da tela;
+  - os perfis de compilação do Compose instalados mesmo fora da Play Store (`profileinstaller`).
+- **Código nativo compartilhado:** o player, o torrent e a atualização são os de `android-anime/`. O player aceita o controle remoto: com os controles escondidos, ←/→ = ±10 s (segurar soma), OK = pausar (ou "Pular abertura"/"Próximo episódio" quando aparecem), ↑/↓ = mostrar os controles, e o primeiro Voltar esconde os controles.
+- **Interface no estilo do Nuvio:** menu lateral de ícones (abre com os nomes quando recebe o foco), a arte do título em foco na tela inteira com o logotipo dele e as fileiras de cartazes embaixo.
+- **Abas do menu:**
+  - **Buscar.**
+  - **Início:** Continuar assistindo e Minha lista.
+  - **Filmes e Séries:** catálogo do TMDB em português.
+  - **Animes:** AniList, com os episódios e ids do ani.zip, o AniSkip e a sinopse traduzida.
+  - **Minha lista.**
+  - **Histórico:** cada episódio assistido, por dia e hora. Segurar OK tira do histórico.
+  - **Ajustes.**
+- **Episódio certo nos animes longos (One Piece):**
+  - Nos addons que acham o anime pelo nome, o episódio é pela posição na lista do site, porque cada site divide as temporadas do seu jeito.
+  - Fontes cujo arquivo é claramente de outro episódio (ou um especial "1100.5") saem da lista.
+- **Fontes mais rápidas:** as do próximo episódio (e do episódio em foco) são buscadas de antemão; cada addon tem até 15 s para responder.
+- **Addons:**
+  - Vêm instalados os dos dois apps de celular. Cada um é consultado só na sua seção: os de anime nos animes; TMDB e Torrentio nos filmes e séries; OpenSubtitles em tudo.
+  - **Ajustes → Importar do StreamHub do PC** copia os addons do site pela rede de casa, com o login do site (`GET /api/addons/export`), inclusive os de link pessoal (FrostStream, Torrentio com TorBox…).
+  - Os endereços ficam só na TV, nunca no APK. Os que a TV já tinha não duplicam.
+- **Áudio:** filmes e séries dublados por padrão; animes legendados (japonês). Cada um se troca em Ajustes.
+- **Ordem das fontes:** usa o que a TV reproduz bem: 4K na frente só se a tela e o decodificador forem 4K; HEVC, AV1 e Dolby Vision para trás quando o aparelho não decodifica. O áudio AC3/EAC3/DTS dos dublados toca pelo FFmpeg (GPL-3.0).
+- **TorBox:** chave em **Ajustes → TorBox** (fica só na TV). As fontes ⚡ tocam na hora; se o TorBox falhar, **Tocar pela TV** usa o torrent.
+- **Atualização:** releases com a tag `tv-vX.Y.Z` e o APK `StreamHub-TV-*.apk`. A TV procura ao abrir (no máximo a cada 12 h) e em **Ajustes → Atualização do app**, confere o SHA-256 e abre o instalador.
 
 ## Configuração
 
@@ -240,13 +337,20 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 | `GET /api/catalog/home?mode=anime\|cinema` | seções da tela inicial |
 | `GET /api/catalog/discover` | exploração com gênero, ordenação e paginação |
 | `GET /api/catalog/title/{fonte}/{tipo}/{id}` | detalhes, temporadas, diretores e elenco |
-| `GET /api/search/releases` | busca nos indexadores |
+| `GET /api/search/releases` | busca nos indexadores (`general=false` em anime busca só a categoria Anime) |
 | `GET/POST /api/indexers` | gerenciamento de indexadores |
+| `GET /api/indexers/suggestions` | fontes de filmes e séries sugeridas para animes |
 | `GET/POST /api/storage/...` | raízes, pastas registradas, teste e padrão |
 | `POST /api/downloads` · `GET /api/downloads/stream` | iniciar download · progresso (SSE) |
 | `GET/POST /api/downloads/{id}/files` | listar arquivos do torrent e escolher quais baixar |
 | `GET /api/library` · `POST /api/library/delete` | arquivos e exclusão |
 | `GET /api/library/stream/{id}[/transcode\|/subtitle/{n}]` | reprodução com token assinado |
+| `GET/POST/PATCH/DELETE /api/addons[/{id}]` · `GET /api/addons/store` | addons instalados · loja (addon_catalog) |
+| `GET /api/addons/catalogs` · `/catalog` · `/search` · `/meta` | catálogos e metadados dos addons |
+| `GET /api/addons/streams/for?source=&type=&id=&season=&episode=` | fontes dos addons para um título do TMDB/AniList |
+| `GET /api/library/{id}/subtitles/search` · `POST /api/library/{id}/subtitles` · `DELETE /api/library/{id}/subtitles` | legendas em português pelos addons: buscar · baixar e sincronizar · remover as baixadas |
+| `POST /api/addons/play` · `POST /api/addons/play/{id}/check` | sessão de reprodução · verificação de estabilidade e qualidade |
+| `GET /api/addons/stream/{id}[/transcode\|/subtitle/{n}]` | reprodução da fonte do addon (proxy/conversão, token assinado) |
 
 ## Desenvolvimento
 
@@ -269,6 +373,7 @@ O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (var
 | "Nenhum indexador ativo" | adicione um indexador em Configurações |
 | `429 Too Many Requests` do AniList | limite de requisições; o servidor mantém cache de 10 min, aguarde um instante |
 | Erro 400 ao adicionar indexador | o site do indexador pode estar fora do ar ou exigir login; a mensagem do Prowlarr é exibida |
+| "precisa do FlareSolverr, que não respondeu" | o site é protegido pelo Cloudflare: suba o serviço com `docker compose up -d flaresolverr` e tente de novo |
 | qBittorrent "usuário ou senha inválidos" | rode `./scripts/setup.sh` (grava a senha do `.env`) ou ajuste `QBIT_USER`/`QBIT_PASSWORD` em Configurações |
 | Contêiner com "not a shared or slave mount" | rode `./scripts/setup.sh` (deixa a montagem `/` compartilhada) |
 | Biblioteca vazia com o HD conectado | `EXTRA_STORAGE` aponta para outro lugar ou o HD não tem pasta registrada em Armazenamento |
@@ -286,3 +391,18 @@ O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (var
 - O progresso de reprodução fica salvo no navegador.
 - Elenco e diretores vêm do TMDB; animes não exibem elenco.
 - Não testado no Windows.
+
+### Addons de anime no navegado
+
+Em **Configurações → Addons de anime**, cole o link HTTPS ou stremio:// que termina em /manifest.json. O teste consulta o manifesto e verifica o recurso stream, os tipos e os identificadores. Não garante disponibilidade de um episódio. Só use serviços confiáveis e conteúdo autorizado. Links configurados podem conter tokens e são armazenados no localStorage deste navegador. Não compartilhe o perfil com outras pessoas.
+
+Em um título do AniList, escolha **Assistir online**. Informe o episódio e use **Buscar** ou os botões de avanço. Os filtros usam o texto das fontes. A resolução indicada na lista vem do anúncio. Durante a reprodução, as dimensões vêm do vídeo decodificado e podem mudar com a qualidade adaptativa. Isso não detecta upscale.
+
+- As consultas saem do navegador em paralelo, sem as credenciais da API do StreamHub. O servidor do addon precisa aceitar CORS. Para Kitsu e IMDb, o navegador consulta o ani.zip com o ID do AniList. Mapeamentos ficam em memória por uma hora e fontes por 90 segundos. O limite por requisição é 6,5 segundos.
+- Links HTTPS diretos usam os controles do navegador. Playlists .m3u8 usam HLS nativo ou hls.js. Não há proxy de cabeçalhos, transcodificação ou histórico para links diretos.
+- Torrents com infoHash v1 usam o fluxo temporário do qBittorrent, com fileIdx quando disponível. A descoberta usa DHT e rastreadores públicos reconhecidos quando fornecidos pelo addon. O tamanho pode ser desconhecido antes de receber os metadados.
+
+
+Em **Assistir online**, o player procura legendas por IMDb, temporada e episódio via OpenSubtitles v3. Uma faixa identificada como brasileira pode ser ativada automaticamente na ausência de uma faixa interna identificada como PT-BR. Português genérico fica disponível para escolha. Em **Legenda**, também é possível importar SRT e VTT em UTF-8 e ajustar o tempo. A busca não bloqueia o vídeo. Os horários da legenda podem divergir entre versões.
+
+A reprodução temporária de pacotes prioriza somente o arquivo escolhido. Para MKV, o player pode começar sem esperar pela última peça. Os demais formatos continuam aguardando o índice final. A medição de preparação começa após o cadastro do torrent e termina no primeiro evento de reprodução.

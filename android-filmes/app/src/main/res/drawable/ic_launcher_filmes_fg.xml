@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Primeiro plano do ícone (área de 108dp, desenho dentro dos 66dp centrais): claquete com "play" -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- haste de cima, levemente aberta, com listras -->
+    <path android:fillColor="#2563EB"
+        android:pathData="M30.5,39 L77.5,30.8 L78.9,38.7 L31.9,46.9 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,37.34 L46,36.3 L42,45.14 L36,46.18 Z M53,35.07 L59,34.02 L55,42.87 L49,43.92 Z M66,32.8 L72,31.76 L68,40.6 L62,41.65 Z" />
+    <!-- corpo -->
+    <path android:fillColor="#2563EB"
+        android:pathData="M34,47 L74,47 C76.2,47 78,48.8 78,51 L78,72 C78,74.2 76.2,76 74,76 L34,76 C31.8,76 30,74.2 30,72 L30,51 C30,48.8 31.8,47 34,47 Z" />
+    <!-- play -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M49,54.6 C49,53.4 50.3,52.7 51.3,53.3 L62.2,60.2 C63.1,60.8 63.1,62.2 62.2,62.8 L51.3,69.7 C50.3,70.3 49,69.6 49,68.4 Z" />
+</vector>

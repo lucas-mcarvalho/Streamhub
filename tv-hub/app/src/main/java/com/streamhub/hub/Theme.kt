@@ -1,0 +1,155 @@
+package com.streamhub.hub
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Typography
+import androidx.tv.material3.darkColorScheme
+import kotlinx.coroutines.delay
+
+/** Cores do app (as mesmas do tema escuro dos apps de celular). */
+object C {
+    val base = Color(0xFF101013)
+    val surface = Color(0xFF1C1C21)
+    val surface2 = Color(0xFF28282F)
+    val line = Color(0xFF3A3A44)
+    val fg = Color(0xFFF4F4F6)
+    val muted = Color(0xFFA0A0AC)
+    val good = Color(0xFF22C55E)
+    val warn = Color(0xFFF59E0B)
+    val bad = Color(0xFFEF4444)
+}
+
+@Immutable
+data class Accent(val id: String, val name: String, val color: Color)
+
+val ACCENTS = listOf(
+    Accent("vermelho", "Vermelho", Color(0xFFE50914)), Accent("laranja", "Laranja", Color(0xFFF47521)),
+    Accent("amarelo", "Amarelo", Color(0xFFEAB308)), Accent("verde", "Verde", Color(0xFF16A34A)),
+    Accent("ciano", "Ciano", Color(0xFF06B6D4)), Accent("azul", "Azul", Color(0xFF2563EB)),
+    Accent("roxo", "Roxo", Color(0xFF8B48E6)), Accent("rosa", "Rosa", Color(0xFFEC4899)),
+)
+
+fun accentOf(id: String) = (ACCENTS.firstOrNull { it.id == id } ?: ACCENTS[0]).color
+
+/** Texto sobre a cor de destaque: preto nas cores claras (amarelo, ciano), branco nas outras. */
+fun onAccent(c: Color) = if (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue > 0.65) Color(0xFF111111) else Color.White
+
+@Composable
+fun HubTheme(content: @Composable () -> Unit) {
+    val accent = accentOf(Store.settings.accent)
+    val scheme = darkColorScheme(
+        primary = accent, onPrimary = onAccent(accent), background = C.base, onBackground = C.fg,
+        surface = C.surface, onSurface = C.fg, surfaceVariant = C.surface2, onSurfaceVariant = C.muted,
+        border = accent, secondary = accent,
+    )
+    val t = Typography()
+    val typography = Typography(
+        displaySmall = t.displaySmall.copy(fontWeight = FontWeight.Black, fontSize = 34.sp, lineHeight = 38.sp),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp),
+        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+        bodyMedium = t.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+        bodySmall = t.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        labelMedium = t.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+    )
+    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Navegação: uma pilha de telas. Cada tela guarda a rolagem das listas e o item em foco, para voltar exatamente onde
+// estava (o foco cai no mesmo cartaz ao apertar Voltar).
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Title(val item: Item, val resume: Boolean = false) : Screen
+    data class Anime(val item: Item, val resume: Boolean = false) : Screen
+    data class Sources(val ctx: WatchCtx, val autoAddon: String? = null) : Screen
+}
+
+class Entry(val screen: Screen) {
+    private val lists = HashMap<String, LazyListState>()
+    fun list(key: String) = lists.getOrPut(key) { LazyListState() }
+    /** item em foco (chave), para devolver o foco ao voltar */
+    var focus: String? = null
+    var restore = false
+    var tab by mutableStateOf(0)
+    /** título em destaque no topo (o cartaz em foco) */
+    var hero by mutableStateOf<Item?>(null)
+}
+
+object Nav {
+    val stack = mutableStateListOf(Entry(Screen.Home))
+    val top get() = stack.last()
+
+    fun push(s: Screen) { stack.add(Entry(s)) }
+
+    /** Troca a tela de cima (ex.: fontes do próximo episódio no lugar das do atual). */
+    fun replace(s: Screen) { stack[stack.lastIndex] = Entry(s) }
+
+    fun pop(): Boolean {
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.lastIndex)
+        top.restore = true
+        return true
+    }
+}
+
+val LocalEntry = staticCompositionLocalOf { Entry(Screen.Home) }
+
+/**
+ * Marca um item focável: guarda que ele estava em foco e, ao voltar para a tela, devolve o foco a ele. {@code first}:
+ * o item que recebe o foco quando a tela abre (ou quando o item lembrado não existe mais).
+ */
+@Composable
+fun Modifier.focusMemory(key: String, first: Boolean = false): Modifier {
+    val e = LocalEntry.current
+    val fr = remember { FocusRequester() }
+    if (e.restore && e.focus == key) {
+        LaunchedEffect(Unit) {
+            delay(30)
+            if (runCatching { fr.requestFocus() }.isSuccess) e.restore = false
+        }
+    } else if (first && (e.focus == null || e.restore)) {
+        LaunchedEffect(Unit) {
+            // o lembrado tem a vez; se ele não aparecer, o primeiro item fica com o foco
+            if (e.restore) delay(350)
+            if (e.focus == null || e.restore) { runCatching { fr.requestFocus() }; e.restore = false }
+        }
+    }
+    // hasFocus: num grupo (a fileira de abas), conta o foco em qualquer item dele
+    return this.focusRequester(fr).onFocusChanged { if (it.hasFocus) e.focus = key }
+}
+
+/** Rolagem que mantém o item em foco numa posição fixa (a fileira em foco sempre na mesma altura, como no Google TV). */
+@OptIn(ExperimentalFoundationApi::class)
+class Pivot(private val at: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - at
+}
+
+/** Listas dentro deste bloco mantêm o item em foco a {@code at} do começo. */
+@Composable
+fun ProvidePivot(at: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { at.toPx() }
+    val spec = remember(px) { Pivot(px) }
+    @OptIn(ExperimentalFoundationApi::class)
+    CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec, content = content)
+}

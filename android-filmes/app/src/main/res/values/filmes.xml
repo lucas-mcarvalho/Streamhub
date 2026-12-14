@@ -1,0 +1,5 @@
+<resources>
+    <!-- nomes próprios do app de filmes (o resto dos recursos vem do app de anime) -->
+    <string name="filmes_app_name">StreamHub Filmes</string>
+    <color name="filmes_accent">#2563EB</color>
+</resources>
