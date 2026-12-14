@@ -1,0 +1,246 @@
+package com.streamhub.hub
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.FilterChip
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Text
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+// ---------------------------------------------------------------------------------------------------------------
+// Esqueleto das telas de detalhes
+
+@Composable
+fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().background(C.base)) {
+        Backdrop(backdrop)
+        // aqui a rolagem é a padrão (só o necessário): o cabeçalho fica inteiro na tela enquanto o foco está nos botões
+        LazyColumn(state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = 48.dp, bottom = 80.dp), content = content)
+    }
+}
+
+@Composable
+fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: String?, buttons: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
+        if (logo != null) {
+            Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false)
+        } else {
+            Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(12.dp))
+        MetaLine(item, extra)
+        if (description != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.88f), maxLines = 5, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+@Composable
+fun IconButtonText(icon: ImageVector, text: String, key: String, primary: Boolean = false, first: Boolean = false, onClick: () -> Unit) {
+    val m = Modifier.focusMemory(key, first)
+    if (primary) Button(onClick = onClick, modifier = m) {
+        Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(text)
+    } else OutlinedButton(onClick = onClick, modifier = m) {
+        Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text(text)
+    }
+}
+
+@Composable
+fun ListButton(item: Item) {
+    val saved = Store.inList(item.ref)
+    IconButtonText(if (saved) Icons.Default.Check else Icons.Default.Add, if (saved) "Na minha lista" else "Minha lista", "list") { Store.toggleList(item) }
+}
+
+/** "2h 46min", "166 min" ou 166 → minutos. */
+fun runtimeMin(v: Any?): Int? = when (v) {
+    is Number -> v.toInt().takeIf { it > 0 }
+    is String -> {
+        val h = Regex("(\\d+)\\s*h", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toInt()
+        val m = Regex("(\\d+)\\s*m", RegexOption.IGNORE_CASE).find(v)?.groupValues?.get(1)?.toInt()
+        if (h != null || m != null) ((h ?: 0) * 60 + (m ?: 0)).takeIf { it > 0 } else v.trim().takeWhile { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
+    }
+    else -> null
+}
+
+fun dateBr(iso: String?): String? = runCatching {
+    val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso!!.take(10))!!
+    SimpleDateFormat("dd/MM/yyyy", Locale.US).format(d)
+}.getOrNull()
+
+// ---------------------------------------------------------------------------------------------------------------
+// Filme ou série (catálogo do TMDB)
+
+private class Ep(val id: String, val season: Int, val episode: Int, val title: String?, val thumb: String?, val overview: String?, val released: String?) {
+    val key get() = season * 1000 + episode
+    val aired get() = released == null || released.take(10) <= today()
+
+    companion object {
+        fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(System.currentTimeMillis())
+    }
+}
+
+@Composable
+fun TitleScreen(base: Item, resume: Boolean) {
+    var meta by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(base.ref) {
+        runCatching { Addons.meta(base.type, base.id) }.onSuccess { meta = it }.onFailure { error = Http.friendly(it) }
+    }
+    val m = meta
+    val item = remember(m) {
+        if (m == null) base else base.copy(
+            backdrop = Images.backdrop(m.str("background")) ?: base.backdrop, poster = Images.poster(m.str("poster")) ?: base.poster,
+            description = m.str("description") ?: base.description, genres = m.arr("genres").strings().ifEmpty { base.genres },
+            year = m.str("releaseInfo")?.take(4) ?: base.year, rating = m.str("imdbRating")?.toDoubleOrNull()?.let { Fmt.decimal(it) } ?: base.rating,
+        )
+    }
+    val episodes = remember(m) {
+        m?.arr("videos").objects().mapNotNull { v ->
+            val s = v.int("season") ?: return@mapNotNull null
+            val e = v.int("episode") ?: v.int("number") ?: return@mapNotNull null
+            Ep(v.optString("id"), s, e, v.str("name") ?: v.str("title"), Images.still(v.str("thumbnail")), v.str("overview") ?: v.str("description"), v.str("released"))
+        }.sortedWith(compareBy({ if (it.season == 0) 9999 else it.season }, { it.episode }))
+    }
+    val imdb = m?.str("imdb_id") ?: m?.str("id")?.takeIf { it.startsWith("tt") } ?: base.id.takeIf { it.startsWith("tt") }
+    val progress = Store.progressOf(base.ref)
+    val watched = Store.watched[base.ref] ?: emptySet()
+
+    fun ctxFor(ep: Ep?): WatchCtx {
+        if (ep == null) {
+            return WatchCtx(item, Lookup(Kind.MOVIE, listOf("movie"), listOfNotNull(imdb, base.id).distinct(), listOf(item.title), item.year?.toIntOrNull()),
+                "Filme", 0, null, null, emptyList(), 0, item.backdrop)
+        }
+        val ids = listOfNotNull(ep.id.takeIf { it.isNotBlank() }, imdb?.let { "$it:${ep.season}:${ep.episode}" }, "${base.id}:${ep.season}:${ep.episode}").distinct()
+        val aired = episodes.filter { it.aired && it.season > 0 }
+        val idx = aired.indexOfFirst { it.key == ep.key }
+        val nextEp = if (idx >= 0) aired.getOrNull(idx + 1) else null
+        return WatchCtx(
+            item, Lookup(Kind.SERIES, listOf("series"), ids, listOf(item.title), item.year?.toIntOrNull(), ep.episode, ep.season, ep.episode),
+            "T${ep.season} · E${ep.episode}" + (ep.title?.let { " · $it" } ?: ""), ep.key, ep.season, ep.episode, listOf(ep.episode), ep.season,
+            ep.thumb ?: item.backdrop, hasNext = nextEp != null, next = { nextEp?.let { ctxFor(it) } },
+        )
+    }
+
+    // o próximo a ver: continua o que parou, ou o seguinte ao último visto
+    val nextUp: Ep? = remember(episodes, progress, watched) {
+        val aired = episodes.filter { it.aired && it.season > 0 }
+        when {
+            aired.isEmpty() -> null
+            progress != null && progress.epKey > 0 -> {
+                val i = aired.indexOfFirst { it.key == progress.epKey }
+                if (i < 0) aired.first() else if (progress.finished) aired.getOrNull(i + 1) ?: aired[i] else aired[i]
+            }
+            else -> aired.firstOrNull { it.key !in watched } ?: aired.first()
+        }
+    }
+    val e = LocalEntry.current
+    val series = base.kind == Kind.SERIES
+    // "Continuar assistindo": abre direto as fontes do episódio
+    LaunchedEffect(m, resume) {
+        if (resume && m != null && e.focus == null) {
+            if (!series) Nav.push(Screen.Sources(ctxFor(null))) else nextUp?.let { Nav.push(Screen.Sources(ctxFor(it))) }
+        }
+    }
+    val seasons = episodes.map { it.season }.distinct()
+    var season by remember(seasons) { mutableStateOf(nextUp?.season ?: seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull() ?: 1) }
+
+    DetailScaffold(item.backdrop) {
+        item("header") {
+            DetailHeader(item, Images.logo(m?.str("logo")), listOfNotNull(Fmt.minutes(runtimeMin(m?.opt("runtime"))), m?.str("ageRating")),
+                item.description) {
+                when {
+                    error != null && m == null -> Text("Não deu para abrir: $error", color = C.bad)
+                    m == null -> Text("Carregando…", color = C.muted)
+                    !series -> {
+                        val pos = Store.position(base.ref, 0)
+                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else "Assistir", "play", primary = true, first = true) {
+                            Nav.push(Screen.Sources(ctxFor(null)))
+                        }
+                        ListButton(item)
+                    }
+                    else -> {
+                        if (nextUp != null) {
+                            val started = progress != null
+                            IconButtonText(Icons.Default.PlayArrow, (if (started) "Continuar " else "Assistir ") + "T${nextUp.season}:E${nextUp.episode}", "play", primary = true, first = true) {
+                                Nav.push(Screen.Sources(ctxFor(nextUp)))
+                            }
+                        }
+                        ListButton(item)
+                    }
+                }
+            }
+        }
+        if (series && episodes.isNotEmpty()) {
+            item("seasons") {
+                LazyRow(state = e.list("seasons"), contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(seasons, key = { it }) { s ->
+                        FilterChip(selected = s == season, onClick = { season = s }, modifier = Modifier.focusMemory("season:$s")) {
+                            Text(if (s == 0) "Especiais" else "Temporada $s")
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+            item("episodes:$season") {
+                val list = episodes.filter { it.season == season }
+                val start = list.indexOfFirst { it.key == nextUp?.key }.coerceAtLeast(0)
+                val state = e.list("eps:$season")
+                LaunchedEffect(season) { if (state.firstVisibleItemIndex == 0 && start > 0) state.scrollToItem(start) }
+                ProvidePivot(48.dp) {
+                    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        itemsIndexed(list, key = { _, it -> it.key }, contentType = { _, _ -> "ep" }) { _, ep ->
+                            val pos = Store.position(base.ref, ep.key)
+                            val frac = if (progress?.epKey == ep.key && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
+                            WideCard(
+                                ep.thumb, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
+                                if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else listOfNotNull(dateBr(ep.released), ep.overview).joinToString(" · ").ifBlank { null },
+                                "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
+                            ) { if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep))) }
+                        }
+                    }
+                }
+            }
+        }
+        item("pad") { Spacer(Modifier.height(120.dp)) }
+    }
+}

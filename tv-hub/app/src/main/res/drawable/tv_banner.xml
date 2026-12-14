@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banner da tela inicial do Android TV (320×180): ícone e o nome -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#101013" android:pathData="M0,0 L320,0 L320,180 L0,180 Z" />
+    <path android:fillColor="#1C1C21" android:pathData="M0,150 L320,150 L320,180 L0,180 Z" />
+    <!-- tela com play -->
+    <path android:fillColor="#E50914"
+        android:pathData="M112,42 L208,42 C214,42 219,47 219,53 L219,107 C219,113 214,118 208,118 L112,118 C106,118 101,113 101,107 L101,53 C101,47 106,42 112,42 Z" />
+    <path android:fillColor="#E50914" android:pathData="M138,124 L182,124 L182,130 L138,130 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M148,62 C148,59.5 150.8,58 152.9,59.3 L176.4,74.2 C178.4,75.5 178.4,78.5 176.4,79.8 L152.9,94.7 C150.8,96 148,94.5 148,92 Z" />
+    <!-- faixa vermelha embaixo -->
+    <path android:fillColor="#E50914" android:pathData="M0,174 L320,174 L320,180 L0,180 Z" />
+</vector>

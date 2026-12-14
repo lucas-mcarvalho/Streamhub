@@ -1,0 +1,271 @@
+package com.streamhub.hub
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dados das fileiras: ficam guardados enquanto o app está aberto (trocar de aba ou voltar não busca de novo).
+
+@Stable
+class RowData(private val def: RowDef) {
+    var items by mutableStateOf<List<Item>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    private var page = 0
+    private var done = false
+
+    fun ensure() { if (items.isEmpty() && !loading && error == null) more() }
+
+    /** Próxima página (chamada quando o foco chega perto do fim da fileira). */
+    fun more() {
+        if (loading || done) return
+        loading = true
+        RowCache.scope.launch {
+            try {
+                val got = def.load(page)
+                val seen = items.map { it.ref }.toHashSet()
+                items = items + got.filter { seen.add(it.ref) }
+                page++
+                if (got.size < def.pageSize / 2) done = true
+            } catch (e: Exception) {
+                if (items.isEmpty()) error = Http.friendly(e)
+                done = true
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun retry() { error = null; done = false; ensure() }
+}
+
+object RowCache {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val map = HashMap<String, RowData>()
+    fun of(def: RowDef) = map.getOrPut(def.key) { RowData(def) }
+    fun clear() = map.clear()
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Imagens
+
+/** Imagem no tamanho exato em que aparece (decodifica menos e rola mais leve). */
+@Composable
+fun Img(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, fade: Boolean = false, crop: Boolean = true) {
+    if (url == null) return
+    val ctx = LocalContext.current
+    val d = LocalDensity.current
+    val req = remember(url, w, h) {
+        ImageRequest.Builder(ctx).data(url)
+            .size(with(d) { w.roundToPx() }, with(d) { h.roundToPx() })
+            .crossfade(if (fade) 250 else 0)
+            .build()
+    }
+    AsyncImage(req, null, modifier, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+}
+
+val POSTER_W = 124.dp
+val POSTER_H = 186.dp
+val WIDE_W = 232.dp
+val WIDE_H = 130.dp
+
+@Composable
+private fun cardBorder() = CardDefaults.border(
+    focusedBorder = Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(10.dp)),
+)
+
+/** Cartaz (2:3). O nome aparece por cima só quando não há imagem. */
+@Composable
+fun PosterCard(item: Item, focusKey: String, first: Boolean = false, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.size(POSTER_W, POSTER_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = CardDefaults.scale(focusedScale = 1.08f),
+        border = cardBorder(),
+        colors = CardDefaults.colors(containerColor = C.surface2),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            if (item.poster == null) {
+                Text(item.title, Modifier.align(Alignment.Center).padding(10.dp), style = MaterialTheme.typography.titleSmall, color = C.fg, maxLines = 4)
+            }
+            Img(item.poster, POSTER_W, POSTER_H, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** Cartão largo (16:9): continuar assistindo e episódios. */
+@Composable
+fun WideCard(
+    image: String?, title: String, subtitle: String?, focusKey: String, progress: Float = 0f, first: Boolean = false, dim: Boolean = false,
+    badge: String? = null, enabled: Boolean = true, onFocus: () -> Unit = {}, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    Column(Modifier.width(WIDE_W)) {
+        Card(
+            onClick = onClick, onLongClick = onLongClick,
+            modifier = Modifier.size(WIDE_W, WIDE_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+            shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+            scale = CardDefaults.scale(focusedScale = 1.06f),
+            border = cardBorder(),
+            colors = CardDefaults.colors(containerColor = C.surface2),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (image == null) Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleSmall, color = C.muted, maxLines = 2)
+                Img(image, WIDE_W, WIDE_H, Modifier.fillMaxSize())
+                if (dim || !enabled) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+                if (badge != null) Pill(badge, Modifier.align(Alignment.TopEnd).padding(6.dp), Color.Black.copy(alpha = 0.7f))
+                if (progress > 0f) {
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f))) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0.03f, 1f)).background(MaterialTheme.colorScheme.primary))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = if (dim) C.muted else C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun Pill(text: String, modifier: Modifier = Modifier, bg: Color = C.surface2, fg: Color = C.fg) {
+    Text(
+        text, modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1,
+    )
+}
+
+@Composable
+fun RowTitle(text: String) {
+    Text(text, Modifier.padding(start = 48.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium, color = C.fg)
+}
+
+/** Uma fileira de cartazes que carrega mais ao chegar perto do fim. Some se o catálogo falhar ou vier vazio. */
+@Composable
+fun CatalogRow(def: RowDef, first: Boolean, onFocus: (Item) -> Unit, onOpen: (Item) -> Unit) {
+    val data = remember(def.key) { RowCache.of(def) }
+    LaunchedEffect(def.key) { data.ensure() }
+    val items = data.items
+    if (items.isEmpty()) {
+        if (data.loading) Column { RowTitle(def.title); Box(Modifier.height(POSTER_H).padding(start = 48.dp)) { Text("Carregando…", color = C.muted) } }
+        else if (data.error != null) Column { RowTitle(def.title); Text(data.error!!, Modifier.padding(start = 48.dp, bottom = 16.dp), color = C.muted, style = MaterialTheme.typography.bodySmall) }
+        return
+    }
+    val e = LocalEntry.current
+    Column {
+        RowTitle(def.title)
+        ProvidePivot(48.dp) {
+            LazyRow(
+                state = e.list("row:" + def.key),
+                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                itemsIndexed(items, key = { _, it -> it.ref }, contentType = { _, _ -> "poster" }) { i, it ->
+                    PosterCard(it, "${def.key}/${it.ref}", first && i == 0, onFocus = {
+                        onFocus(it)
+                        if (i >= items.size - 6) data.more()
+                    }) { onOpen(it) }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Destaque do topo: a arte do título em foco ao fundo e as informações dele.
+
+@Composable
+fun Backdrop(url: String?, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.72f).fillMaxHeight(0.78f)) {
+            Img(url, 960.dp, 540.dp, Modifier.fillMaxSize(), fade = true)
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.base, 0.45f to C.base.copy(alpha = 0.55f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to C.base)))
+        }
+    }
+}
+
+@Composable
+fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
+    Column(modifier.padding(start = 48.dp, end = 48.dp).fillMaxWidth(0.55f)) {
+        if (item == null) return@Column
+        Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        MetaLine(item)
+        item.description?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun MetaLine(item: Item, extra: List<String> = emptyList()) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill(when (item.kind) { Kind.MOVIE -> "Filme"; Kind.SERIES -> "Série"; Kind.ANIME -> "Anime" }, bg = MaterialTheme.colorScheme.primary, fg = MaterialTheme.colorScheme.onPrimary)
+        item.rating?.let { Text("★ $it", color = Color(0xFFFACC15), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        item.year?.let { Text(it, color = C.muted, fontSize = 14.sp) }
+        for (x in extra) Text(x, color = C.muted, fontSize = 14.sp)
+        item.extra?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 14.sp) }
+        if (item.genres.isNotEmpty()) Text(item.genres.take(3).joinToString(" · "), color = C.muted, fontSize = 14.sp, maxLines = 1)
+    }
+}
+
+@Composable
+fun Message(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.titleMedium, color = C.muted)
+    }
+}

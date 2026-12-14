@@ -1,0 +1,222 @@
+package com.streamhub.hub
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Button
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.FilterChip
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+
+private enum class Filter(val label: String) { ALL("Todas"), DUB("Dublado"), PT("Português"), TB("⚡ TorBox"), HD("1080p ou mais") }
+
+@Composable
+fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
+    val results = remember { mutableStateMapOf<String, Addons.Result>() }
+    val addons = remember { Addons.active(ctx.kind).filter { it.has("stream") } }
+    var tb by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var filter by remember { mutableStateOf(Filter.ALL) }
+    var round by remember { mutableStateOf(0) }
+    val starter = remember { Starter(ctx) }
+    val settings = Store.settings
+    val preferDub = settings.dub(ctx.kind)
+
+    LaunchedEffect(round) {
+        results.clear()
+        addons.map { a -> async { results[a.url] = Addons.streamsFor(a, ctx.lookup) } }.awaitAll()
+    }
+    val all = results.values.flatMap { it.sources }
+    // com o TorBox, pergunta quais torrents já estão prontos lá conforme cada addon responde
+    val hashes = if (TorBox.on) all.mapNotNull { if (it.torrent) it.hash else null }.toSortedSet().joinToString(",") else ""
+    LaunchedEffect(hashes) {
+        if (hashes.isEmpty()) return@LaunchedEffect
+        delay(300)
+        runCatching { TorBox.cached(hashes.split(",")) }.onSuccess { tb = it }
+    }
+    fun instant(s: Source) = s.torrent && s.hash in tb
+    val playable = all.filter { it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent) }
+    val shown = playable.filter {
+        when (filter) { Filter.ALL -> true; Filter.DUB -> it.dub; Filter.PT -> it.ptbr; Filter.TB -> instant(it); Filter.HD -> it.resolution >= 1080 }
+    }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0 })
+    val pending = addons.filter { it.url !in results }
+    val errors = results.values.filter { it.error != null }
+
+    // próximo episódio automático: assim que o addon da vez responder, toca a melhor fonte dele
+    var autoDone by remember { mutableStateOf(autoAddon == null) }
+    LaunchedEffect(results[autoAddon ?: ""], tb) {
+        if (autoDone) return@LaunchedEffect
+        val r = results[autoAddon] ?: return@LaunchedEffect
+        if (TorBox.on && r.sources.any { it.torrent }) delay(1200)   // dá tempo de saber o que está no TorBox
+        autoDone = true
+        r.sources.filter { it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent) }
+            .maxByOrNull { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }?.let { starter.start(it, instant(it)) }
+    }
+
+    BackHandler(starter.phase != null) { starter.cancel() }
+
+    Box(Modifier.fillMaxSize().background(C.base)) {
+        Backdrop(ctx.item.backdrop ?: ctx.thumb)
+        Row(Modifier.fillMaxSize().padding(top = 36.dp)) {
+            // informações e filtros
+            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = 48.dp, end = 16.dp)) {
+                Text(ctx.item.title, style = MaterialTheme.typography.headlineSmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(ctx.label, style = MaterialTheme.typography.bodyMedium, color = C.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(18.dp))
+                for (f in Filter.entries) {
+                    if (f == Filter.TB && tb.isEmpty()) continue
+                    val n = when (f) { Filter.ALL -> playable.size; Filter.DUB -> playable.count { it.dub }; Filter.PT -> playable.count { it.ptbr }; Filter.TB -> playable.count { instant(it) }; Filter.HD -> playable.count { it.resolution >= 1080 } }
+                    FilterChip(selected = filter == f, onClick = { filter = f }, modifier = Modifier.padding(bottom = 8.dp).focusMemory("filter:${f.name}")) {
+                        Text("${f.label} ($n)")
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (pending.isNotEmpty()) Text("Consultando: ${pending.joinToString(", ") { it.name }}", style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 4)
+                if (errors.isNotEmpty()) Text("Fora do ar agora: ${errors.joinToString(", ") { it.addon.name }}", style = MaterialTheme.typography.bodySmall, color = C.warn, maxLines = 3)
+                if (preferDub) Text(if (ctx.kind == Kind.ANIME) "Animes: dublado primeiro (Ajustes)" else "Dublado primeiro (Ajustes)", style = MaterialTheme.typography.bodySmall, color = C.muted)
+                if (pending.isEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { round++ }, modifier = Modifier.focusMemory("again")) { Text("Consultar de novo") }
+                }
+            }
+            // a lista
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                when {
+                    addons.isEmpty() -> Message("Nenhum addon de fontes ativo: veja Ajustes → Addons")
+                    shown.isEmpty() && pending.isNotEmpty() -> Message("Procurando fontes…")
+                    shown.isEmpty() -> Message(if (playable.isEmpty()) "Os addons não encontraram fontes para ${if (ctx.episode != null) "este episódio" else "este título"}." else "Nenhuma fonte com esse filtro.")
+                    else -> ProvidePivot(60.dp) {
+                        LazyColumn(
+                            state = LocalEntry.current.list("sources"),
+                            contentPadding = PaddingValues(start = 8.dp, end = 48.dp, top = 8.dp, bottom = 48.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(shown, key = { it.key }, contentType = { "source" }) { s ->
+                                SourceRow(s, instant(s), first = s.key == shown.first().key) { starter.start(s, instant(s)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        starter.phase?.let { p -> StartDialog(p, starter, ctx) }
+    }
+}
+
+@Composable
+private fun SourceRow(s: Source, instant: Boolean, first: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().focusMemory("src:" + s.key, first),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = C.surface, focusedContainerColor = C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
+        border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(64.dp).clip(RoundedCornerShape(8.dp)).background(C.surface2).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(s.resLabel, fontSize = 18.sp, color = C.fg, style = MaterialTheme.typography.titleMedium)
+                s.hdr?.let { Text(if (it == "Dolby Vision") "DV" else "HDR", fontSize = 10.sp, color = Color(0xFFE879F9)) }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                val lines = s.description.lines().filter { it.isNotBlank() }
+                Text(lines.take(2).joinToString(" · ").ifBlank { s.name }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill(s.addon, bg = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    if (s.dub) Pill("Dublado", bg = C.good.copy(alpha = 0.25f)) else if (s.ptbr) Pill("Legenda PT", bg = C.good.copy(alpha = 0.25f))
+                    if (s.noPtbr) Pill("Sem PT-BR", bg = C.warn.copy(alpha = 0.3f))
+                    if (instant) Pill("⚡ TorBox", bg = C.good.copy(alpha = 0.25f))
+                    else if (s.torrent) Pill("Torrent" + (s.seeders?.let { " · $it" } ?: ""), bg = if ((s.seeders ?: 99) < 5) C.warn.copy(alpha = 0.3f) else C.surface2)
+                    Fmt.size(s.sizeBytes).takeIf { it.isNotEmpty() }?.let { Pill(it) }
+                    s.codec?.let { Pill(it) }
+                }
+            }
+        }
+    }
+}
+
+/** Andamento ao começar: link do TorBox, torrent conectando/carregando, legenda; e os erros. */
+@Composable
+private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
+    val focus = remember { FocusRequester() }
+    Dialog(onDismissRequest = { starter.cancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.width(520.dp).clip(RoundedCornerShape(16.dp)).background(C.surface).padding(28.dp)) {
+            val title = when (p.step) {
+                "link" -> "Pedindo o link ao TorBox…"
+                "connecting" -> "Procurando quem compartilha…"
+                "buffering" -> "Carregando o começo do vídeo…"
+                "subtitles" -> "Procurando legenda em português…"
+                else -> "Não deu para abrir"
+            }
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = if (p.step == "error") C.bad else C.fg)
+            Spacer(Modifier.height(10.dp))
+            when (p.step) {
+                "error" -> Text(p.error ?: "", style = MaterialTheme.typography.bodyMedium, color = C.fg)
+                "connecting", "buffering" -> {
+                    Text("${p.peers} conexões · ${Fmt.rate(p.rate)}", style = MaterialTheme.typography.bodyMedium, color = C.muted)
+                    if (p.step == "buffering") {
+                        Spacer(Modifier.height(10.dp))
+                        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(C.surface2)) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(p.buffer.coerceIn(0.04f, 1f)).background(MaterialTheme.colorScheme.primary))
+                        }
+                    }
+                    p.name?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 1, modifier = Modifier.padding(top = 8.dp)) }
+                    Text(if (p.step == "connecting") "Com poucos participantes isso pode levar até um minuto." else "O vídeo baixa enquanto você assiste; ao fechar o player, o arquivo é apagado.",
+                        style = MaterialTheme.typography.bodySmall, color = C.muted, modifier = Modifier.padding(top = 8.dp))
+                }
+                else -> Text(ctx.label, style = MaterialTheme.typography.bodyMedium, color = C.muted)
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (p.step == "buffering") Button(onClick = { starter.openNow() }, modifier = Modifier.focusRequester(focus)) { Text("Abrir já") }
+                if (p.step == "error") {
+                    // o TorBox falhou: o mesmo torrent ainda toca pela própria TV
+                    if (starter.canRetryAsTorrent) Button(onClick = { starter.retryAsTorrent() }, modifier = Modifier.focusRequester(focus)) { Text("Tocar pela TV") }
+                    Button(onClick = { starter.clearError() }, modifier = if (starter.canRetryAsTorrent) Modifier else Modifier.focusRequester(focus)) { Text("Escolher outra fonte") }
+                } else {
+                    OutlinedButton(onClick = { starter.cancel() }, modifier = if (p.step == "buffering") Modifier else Modifier.focusRequester(focus)) { Text("Cancelar") }
+                }
+            }
+        }
+    }
+    LaunchedEffect(p.step) { delay(50); runCatching { focus.requestFocus() } }
+}

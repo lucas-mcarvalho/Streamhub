@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone para Android 7 ou mais antigo: o desenho sobre o fundo escuro -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="oval"><solid android:color="#101013" /></shape></item>
+    <item android:drawable="@drawable/ic_launcher_tv_fg" />
+</layer-list>

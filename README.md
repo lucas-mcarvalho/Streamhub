@@ -15,6 +15,7 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - [Início rápido](#início-rápido)
 - [App de anime para celular](#app-de-anime-para-celular)
 - [App de filmes e séries para celular](#app-de-filmes-e-séries-para-celular)
+- [StreamHub TV (filmes, séries e animes na TV)](#streamhub-tv-filmes-séries-e-animes-na-tv)
 - [Configuração](#configuração)
 - [Armazenamento e Docker](#armazenamento-e-docker)
 - [Aceleração de vídeo (GPU)](#aceleração-de-vídeo-gpu)
@@ -200,6 +201,32 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 - **Pacotes de temporada:** o arquivo do episódio é escolhido pelo nome informado pelo addon e, sem ele, por "S02E05"/"2x05" com a temporada certa (TorBox e torrent no celular).
 - **Atualização:** releases com a tag `filmes-vX.Y.Z` e o APK `StreamHub-Filmes-*.apk`. O app de anime ignora essas releases (procura só o APK dele), e vice-versa.
 - **Desenvolvimento:** `cd filmes-app && npm install && npm run dev`; testes com `npm test`.
+
+## StreamHub TV (filmes, séries e animes na TV)
+
+`tv-hub/` gera o **StreamHub TV**: filmes, séries e animes num app só, feito para Android TV e controle remoto. Como os apps de celular, é **independente**: não precisa do servidor nem do PC ligado. Não confundir com o app de `android-tv/`, que só abre o StreamHub do PC na TV.
+
+- **Gerar o APK:** `./scripts/build-tv-apk.sh`. Sai em `tv-hub/dist/StreamHub-TV.apk`. Usa a chave de assinatura do app de anime (`android-anime/keystore/`). Instale na TV por um pendrive e um gerenciador de arquivos (permita "fontes desconhecidas").
+- **Interface nativa:** Compose for TV (`com.streamhub.hub`), sem página web dentro do app. Para ficar fluida mesmo em TV box simples:
+  - imagens no tamanho exato do cartaz (o TMDB serve cada imagem em vários tamanhos), com cache em memória e em disco;
+  - fileiras carregadas sob demanda e guardadas enquanto o app está aberto;
+  - o foco numa posição fixa da tela;
+  - os perfis de compilação do Compose instalados mesmo fora da Play Store (`profileinstaller`).
+- **Código nativo compartilhado:** o player, o torrent e a atualização são os de `android-anime/`. O player aceita o controle remoto: com os controles escondidos, ←/→ = ±10 s (segurar soma), OK = pausar (ou "Pular abertura"/"Próximo episódio" quando aparecem), ↑/↓ = mostrar os controles, e o primeiro Voltar esconde os controles.
+- **Abas:**
+  - **Início:** Continuar assistindo e Minha lista.
+  - **Filmes e Séries:** catálogo do TMDB em português.
+  - **Animes:** AniList, com os episódios e ids do ani.zip, o AniSkip e a sinopse traduzida.
+  - **Buscar** e **Minha lista**.
+  - **Ajustes.**
+- **Addons:**
+  - Vêm instalados os dos dois apps de celular. Cada um é consultado só na sua seção: os de anime nos animes; TMDB e Torrentio nos filmes e séries; OpenSubtitles em tudo.
+  - **Ajustes → Importar do StreamHub do PC** copia os addons do site pela rede de casa, com o login do site (`GET /api/addons/export`), inclusive os de link pessoal (FrostStream, Torrentio com TorBox…).
+  - Os endereços ficam só na TV, nunca no APK. Os que a TV já tinha não duplicam.
+- **Áudio:** filmes e séries dublados por padrão; animes legendados (japonês). Cada um se troca em Ajustes.
+- **Ordem das fontes:** usa o que a TV reproduz bem: 4K na frente só se a tela e o decodificador forem 4K; HEVC, AV1 e Dolby Vision para trás quando o aparelho não decodifica. O áudio AC3/EAC3/DTS dos dublados toca pelo FFmpeg (GPL-3.0).
+- **TorBox:** chave em **Ajustes → TorBox** (fica só na TV). As fontes ⚡ tocam na hora; se o TorBox falhar, **Tocar pela TV** usa o torrent.
+- **Atualização:** releases com a tag `tv-vX.Y.Z` e o APK `StreamHub-TV-*.apk`. A TV procura ao abrir (no máximo a cada 12 h) e em **Ajustes → Atualização do app**, confere o SHA-256 e abre o instalador.
 
 ## Configuração
 

@@ -54,6 +54,10 @@ public class AddonController {
     @GetMapping("/{id}/configure")
     public Map<String, String> configure(@PathVariable long id) { return Map.of("url", service.configureUrl(id)); }
 
+    /** Lista para o app StreamHub TV importar (endereços completos; exige login como o resto da API). */
+    @GetMapping("/export")
+    public List<AddonService.AddonExport> export() { return service.export(); }
+
     @GetMapping("/store")
     public List<AddonService.StoreSection> store() { return service.store(); }
 

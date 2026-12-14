@@ -14,7 +14,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
+import android.content.pm.PackageManager
 import android.view.GestureDetector
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -97,6 +99,8 @@ class PlayerActivity : ComponentActivity() {
     private var seekAccum = 0L
     private var torrent = false
     private var subsChecked = false
+    /** na TV (controle remoto): setas avançam e voltam, OK pausa, sem imagem em imagem */
+    private val tv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,7 +150,8 @@ class PlayerActivity : ComponentActivity() {
             if (v == View.VISIBLE) immersive()
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = finishWithResult()
+            // na TV, o primeiro Voltar esconde os controles; o seguinte fecha o player
+            override fun handleOnBackPressed() = if (tv && view.isControllerFullyVisible) view.hideController() else finishWithResult()
         })
         ui.post(ticker)
     }
@@ -253,7 +258,7 @@ class PlayerActivity : ComponentActivity() {
                     error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
                         error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
-                        "Este celular não consegue tocar o formato deste vídeo (provavelmente HEVC 10-bit). Volte e escolha uma fonte H.264."
+                        "Este aparelho não consegue tocar o formato deste vídeo (provavelmente HEVC 10-bit). Volte e escolha uma fonte H.264."
                     cause is HttpDataSource.InvalidResponseCodeException ->
                         "A fonte recusou o vídeo (HTTP ${cause.responseCode}): o link pode ter expirado. Volte e escolha outra."
                     error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
@@ -362,6 +367,38 @@ class PlayerActivity : ComponentActivity() {
         exo.seekTo(ms.coerceAtLeast(0))
     }
 
+    // ------------------------------------------------------------------ controle remoto
+
+    /**
+     * Com os controles escondidos: ←/→ voltam e avançam 10 s (segurar soma), OK pausa (ou aperta "Pular abertura" /
+     * "Próximo episódio" quando estão na tela) e ↑/↓ mostram os controles. Com os controles à mostra, as setas andam
+     * entre os botões, como de costume. As teclas de mídia do controle funcionam sempre.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (inPip || view.isControllerFullyVisible) return super.dispatchKeyEvent(event)
+        val k = event.keyCode
+        val center = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
+        val handled = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || center ||
+            k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
+        if (!handled) return super.dispatchKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        when {
+            k == KeyEvent.KEYCODE_DPAD_LEFT -> stepSeek(-SEEK_MS)
+            k == KeyEvent.KEYCODE_DPAD_RIGHT -> stepSeek(SEEK_MS)
+            center && event.repeatCount == 0 -> when {
+                nextBtn.visibility == View.VISIBLE -> nextBtn.performClick()
+                skipBtn.visibility == View.VISIBLE -> skipBtn.performClick()
+                else -> {
+                    if (exo.isPlaying) exo.pause() else exo.play()
+                    flash(if (exo.playWhenReady) "▶" else "❚❚")
+                    if (!exo.playWhenReady) view.showController()
+                }
+            }
+            k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN -> view.showController()
+        }
+        return true
+    }
+
     // ------------------------------------------------------------------ gestos
 
     private fun setupGestures() {
@@ -464,7 +501,7 @@ class PlayerActivity : ComponentActivity() {
     /** Saindo para a tela inicial com o vídeo tocando: continua numa janelinha (Android 8+). */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= 26 && exo.isPlaying && !done) {
+        if (Build.VERSION.SDK_INT >= 26 && exo.isPlaying && !done && !tv) {
             val ratio = if (videoW > 0 && videoH > 0) Rational(videoW, videoH) else Rational(16, 9)
             val safe = if (ratio.toFloat() > 2.39f) Rational(239, 100) else if (ratio.toFloat() < 0.42f) Rational(42, 100) else ratio
             try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(safe).build()) } catch (_: Exception) {}

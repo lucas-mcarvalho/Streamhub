@@ -117,6 +117,18 @@ public class AddonService {
 
     public List<AddonView> list() { return all().stream().map(AddonService::view).toList(); }
 
+    /** Addon com o endereço completo, para o app StreamHub TV copiar a mesma lista (só com login). */
+    public record AddonExport(String name, String manifestId, String url, boolean enabled, int position) {}
+
+    /**
+     * Os addons instalados com o endereço completo do manifest: o app de TV importa a mesma lista pela rede de casa.
+     * O endereço pode trazer a configuração do addon (chave de debrid, conta), por isso só sai para quem fez login, e
+     * o app de TV guarda só no aparelho.
+     */
+    public List<AddonExport> export() {
+        return all().stream().map(i -> new AddonExport(i.name(), i.manifest().id(), i.url(), i.entity().isEnabled(), i.entity().getPosition())).toList();
+    }
+
     private static String hash(String s) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
