@@ -471,7 +471,11 @@ public class PlaybackService {
             return c;
         }
 
-        Double size = a != null && a.total() != null ? a.total().doubleValue() : st.sizeBytes() == null ? null : st.sizeBytes().doubleValue();
+        // sem if/else com double e null juntos: o ternário converteria o null em número (NullPointerException quando a
+        // fonte não informa o tamanho, como as de HLS e as de link sem Content-Length)
+        Double size = null;
+        if (a != null && a.total() != null) size = (double) a.total();
+        else if (st.sizeBytes() != null) size = (double) st.sizeBytes();
         Double required = p != null ? p.bitrateMbps() : null;
         if (required == null && p != null && p.duration() != null && p.duration() > 0 && size != null) required = size * 8 / p.duration() / 1e6;
         // picos de taxa de bits passam da média: pede 20% de folga
