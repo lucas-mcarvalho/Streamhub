@@ -5,6 +5,7 @@ import { currentSeason, list, genrePt, type Anime } from '../lib/anilist'
 import { catalog, catalogs, type MetaPreview } from '../lib/addons'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { animePoster, metaPoster, Row } from '../components/cards'
+import { rows as recRows, type RecRow } from '../lib/recs'
 import { btn, btnGhost, Img, Notice } from '../components/ui'
 import { UpdateBanner } from '../components/Update'
 
@@ -83,6 +84,17 @@ function ContinueRow() {
   )
 }
 
+/** Recomendações pelo que foi assistido (AniList): a mistura e uma fileira para cada título recente. */
+function RecsRows() {
+  const [rows, setRows] = useState<RecRow[]>([])
+  useEffect(() => { recRows().then(setRows).catch(() => setRows([])) }, [])
+  return <>{rows.map((r) => (
+    <Row key={r.key} title={<>{r.title}{r.subtitle && <span className="mt-0.5 block text-xs font-medium text-muted">{r.subtitle}</span>}</>}>
+      {r.items.map((a) => animePoster(a))}
+    </Row>
+  ))}</>
+}
+
 /** Uma fileira de um catálogo de addon (ex.: lançamentos do AnimesFHD). */
 function AddonRow({ i }: { i: number }) {
   const c = catalogs()[i]
@@ -111,6 +123,7 @@ export default function Home() {
       {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Hero items={trending.items ?? []} />}
       <UpdateBanner />
       <ContinueRow />
+      <RecsRows />
       <Row title="Em alta agora" loading={!trending.items} more="/explorar/trending">{trending.items?.map((a) => animePoster(a))}</Row>
       <Row title={`Temporada de ${seasonName} ${year}`} loading={!seasonal.items} more="/explorar/season">{seasonal.items?.map((a) => animePoster(a))}</Row>
       <Row title="Mais populares" loading={!popular.items} more="/explorar/popular">{popular.items?.map((a) => animePoster(a))}</Row>

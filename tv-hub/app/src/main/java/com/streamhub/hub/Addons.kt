@@ -87,7 +87,10 @@ object Addons {
     var list by mutableStateOf<List<Addon>>(emptyList())
         private set
 
-    fun init() {
+    private var appContext: android.content.Context? = null
+
+    fun init(ctx: android.content.Context) {
+        appContext = ctx.applicationContext
         list = Store.arr(KEY).objects().mapNotNull { runCatching { Addon.from(it) }.getOrNull() }
     }
 
@@ -123,6 +126,32 @@ object Addons {
             Store.putString(OFFERED, JSONArray(offered.toList()).toString())
             ready.complete(Unit)
         }
+        Store.putString(OFFERED, JSONArray(offered.toList()).toString())
+        installBundled(offered)
+    }
+
+    /**
+     * Os addons do StreamHub do PC que vieram dentro deste APK (assets/personal-addons.json, gerado por
+     * scripts/export-personal-addons.sh e fora do git), com os links pessoais. Entram uma vez; os removidos não voltam.
+     */
+    private suspend fun installBundled(offered: MutableSet<String>) = coroutineScope {
+        val text = runCatching { appContext?.assets?.open("personal-addons.json")?.bufferedReader()?.use { it.readText() } }.getOrNull() ?: return@coroutineScope
+        val all = runCatching { JSONArray(text).objects() }.getOrNull() ?: return@coroutineScope
+        val todo = all.filter { it.optBoolean("enabled", true) }.sortedBy { it.optInt("position") }.filter { o ->
+            val sid = "web:" + o.optString("manifestId")
+            val url = runCatching { normalize(o.optString("url")) }.getOrNull()
+            val dup = list.any { it.url == url || it.sid == sid || (it.id == o.optString("manifestId") && it.name == o.optString("name")) }
+            if (dup) offered += sid
+            !dup && sid !in offered && url != null
+        }
+        if (todo.isEmpty()) { Store.putString(OFFERED, JSONArray(offered.toList()).toString()); return@coroutineScope }
+        val got = todo.map { o ->
+            async { runCatching { WebImport.scopeFor(verify(o.optString("url"), Scope.ALL, "web:" + o.optString("manifestId"))) }.getOrNull()?.let { o to it } }
+        }.awaitAll().filterNotNull()
+        // os que responderam entram; os que falharam (servidor fora do ar) ficam para a próxima abertura
+        got.forEach { offered += "web:" + it.first.optString("manifestId") }
+        val add = got.map { it.second }.filter { a -> list.none { it.url == a.url } }
+        if (add.isNotEmpty()) save(list + add)
         Store.putString(OFFERED, JSONArray(offered.toList()).toString())
     }
 

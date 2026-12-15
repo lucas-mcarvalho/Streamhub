@@ -68,6 +68,15 @@ export async function list(o: { sort: Sort; search?: string; season?: string; ye
   return d.Page.media.map(map)
 }
 
+/** Animes que a comunidade da AniList recomenda a quem gostou de {@code id} (os mais votados primeiro, sem conteúdo adulto). */
+export async function recommendations(id: number): Promise<Anime[]> {
+  const q = `query($id:Int){Media(id:$id,type:ANIME){recommendations(sort:RATING_DESC,perPage:20){nodes{rating mediaRecommendation{${FIELDS} isAdult}}}}}`
+  const d = await query<{ Media: { recommendations: { nodes: { rating?: number; mediaRecommendation?: Raw & { isAdult?: boolean } }[] } } | null }>(q, { id }, 6 * 3600_000)
+  return (d.Media?.recommendations.nodes ?? [])
+    .filter((n) => (n.rating ?? 0) > 0 && n.mediaRecommendation && !n.mediaRecommendation.isAdult)
+    .map((n) => map(n.mediaRecommendation as Raw))
+}
+
 export function currentSeason(now = new Date()) {
   const m = now.getMonth()
   const season = m < 3 ? 'WINTER' : m < 6 ? 'SPRING' : m < 9 ? 'SUMMER' : 'FALL'

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 
 /** Uma fileira de cartazes: título e como buscar cada página. */
 @Immutable
-class RowDef(val key: String, val title: String, val pageSize: Int = 20, val load: suspend (page: Int) -> List<Item>)
+class RowDef(val key: String, val title: String, val pageSize: Int = 20, val subtitle: String? = null, val load: suspend (page: Int) -> List<Item>)
 
 /** As fileiras de cada aba. Filmes e séries vêm do TMDB (addon instalado com o app); animes, da AniList. */
 object Rows {

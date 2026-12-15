@@ -147,16 +147,40 @@ fun PosterCard(item: Item, focusKey: String, first: Boolean = false, onFocus: ()
     }
 }
 
+val TILE_W = 190.dp
+val TILE_H = 107.dp
+
+/** Cartão 16:9 com o nome por cima (interface C, estilo Netflix). */
+@Composable
+fun TileCard(item: Item, focusKey: String, first: Boolean = false, onFocus: () -> Unit = {}, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.size(TILE_W, TILE_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = CardDefaults.scale(focusedScale = 1.08f),
+        border = cardBorder(),
+        colors = CardDefaults.colors(containerColor = C.surface2),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Img(item.backdrop ?: item.poster, TILE_W, TILE_H, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+            Text(item.title, Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall,
+                color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** Cartão largo (16:9): continuar assistindo e episódios. */
 @Composable
 fun WideCard(
     image: String?, title: String, subtitle: String?, focusKey: String, progress: Float = 0f, first: Boolean = false, dim: Boolean = false,
-    badge: String? = null, enabled: Boolean = true, onFocus: () -> Unit = {}, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+    badge: String? = null, enabled: Boolean = true, onFocus: () -> Unit = {}, onLongClick: (() -> Unit)? = null,
+    w: androidx.compose.ui.unit.Dp = WIDE_W, h: androidx.compose.ui.unit.Dp = WIDE_H, onClick: () -> Unit,
 ) {
-    Column(Modifier.width(WIDE_W)) {
+    Column(Modifier.width(w)) {
         Card(
             onClick = onClick, onLongClick = onLongClick,
-            modifier = Modifier.size(WIDE_W, WIDE_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+            modifier = Modifier.size(w, h).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
             shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
             scale = CardDefaults.scale(focusedScale = 1.06f),
             border = cardBorder(),
@@ -164,7 +188,7 @@ fun WideCard(
         ) {
             Box(Modifier.fillMaxSize()) {
                 if (image == null) Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleSmall, color = C.muted, maxLines = 2)
-                Img(image, WIDE_W, WIDE_H, Modifier.fillMaxSize())
+                Img(image, w, h, Modifier.fillMaxSize())
                 if (dim || !enabled) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
                 if (badge != null) Pill(badge, Modifier.align(Alignment.TopEnd).padding(6.dp), Color.Black.copy(alpha = 0.7f))
                 if (progress > 0f) {
@@ -189,8 +213,14 @@ fun Pill(text: String, modifier: Modifier = Modifier, bg: Color = C.surface2, fg
 }
 
 @Composable
-fun RowTitle(text: String) {
-    Text(text, Modifier.padding(start = 48.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium, color = C.fg)
+fun RowTitle(text: String, subtitle: String? = null) {
+    Row(Modifier.padding(start = 48.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.titleMedium, color = C.fg)
+        if (subtitle != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** Uma fileira de cartazes que carrega mais ao chegar perto do fim. Some se o catálogo falhar ou vier vazio. */
@@ -200,13 +230,13 @@ fun CatalogRow(def: RowDef, first: Boolean, onFocus: (Item) -> Unit, onOpen: (It
     LaunchedEffect(def.key) { data.ensure() }
     val items = data.items
     if (items.isEmpty()) {
-        if (data.loading) Column { RowTitle(def.title); Box(Modifier.height(POSTER_H).padding(start = 48.dp)) { Text("Carregando…", color = C.muted) } }
-        else if (data.error != null) Column { RowTitle(def.title); Text(data.error!!, Modifier.padding(start = 48.dp, bottom = 16.dp), color = C.muted, style = MaterialTheme.typography.bodySmall) }
+        if (data.loading) Column { RowTitle(def.title, def.subtitle); Box(Modifier.height(POSTER_H).padding(start = 48.dp)) { Text("Carregando…", color = C.muted) } }
+        else if (data.error != null) Column { RowTitle(def.title, def.subtitle); Text(data.error!!, Modifier.padding(start = 48.dp, bottom = 16.dp), color = C.muted, style = MaterialTheme.typography.bodySmall) }
         return
     }
     val e = LocalEntry.current
     Column {
-        RowTitle(def.title)
+        RowTitle(def.title, def.subtitle)
         ProvidePivot(48.dp) {
             LazyRow(
                 state = e.list("row:" + def.key),
@@ -214,10 +244,9 @@ fun CatalogRow(def: RowDef, first: Boolean, onFocus: (Item) -> Unit, onOpen: (It
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 itemsIndexed(items, key = { _, it -> it.ref }, contentType = { _, _ -> "poster" }) { i, it ->
-                    PosterCard(it, "${def.key}/${it.ref}", first && i == 0, onFocus = {
-                        onFocus(it)
-                        if (i >= items.size - 6) data.more()
-                    }) { onOpen(it) }
+                    val focus = { onFocus(it); if (i >= items.size - 6) data.more() }
+                    if (Store.settings.ui == "c") TileCard(it, "${def.key}/${it.ref}", first && i == 0, onFocus = focus) { onOpen(it) }
+                    else PosterCard(it, "${def.key}/${it.ref}", first && i == 0, onFocus = focus) { onOpen(it) }
                 }
             }
         }
@@ -269,7 +298,7 @@ fun rememberLogo(item: Item?): String? {
 }
 
 @Composable
-fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
+fun HeroInfo(item: Item?, modifier: Modifier = Modifier, actions: Boolean = false, lines: Int = 3) {
     Column(modifier.padding(start = 48.dp, end = 48.dp).fillMaxWidth(0.52f), verticalArrangement = Arrangement.Bottom) {
         if (item == null) return@Column
         val logo = rememberLogo(item)
@@ -279,7 +308,16 @@ fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
             Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
-        MetaLine(item)
+        // nota do Rotten Tomatoes ao lado da do IMDb (só com a chave do OMDb em Ajustes)
+        var rt by remember(item.ref) { mutableStateOf<String?>(null) }
+        LaunchedEffect(item.ref, Store.omdbKey) {
+            rt = null
+            if (item.kind == Kind.ANIME || !Ratings.on) return@LaunchedEffect
+            kotlinx.coroutines.delay(600)
+            val imdb = item.id.takeIf { it.startsWith("tt") } ?: runCatching { Addons.meta(item.type, item.id).str("imdb_id") }.getOrNull()
+            rt = imdb?.let { Ratings.rottenTomatoes(it) }
+        }
+        MetaLine(item, rt = rt)
         // animes: a sinopse da AniList vem em inglês; a traduzida aparece quando o foco para no cartaz
         val ptKey = item.description?.takeIf { item.kind == Kind.ANIME && Store.settings.translate }?.let { AniList.ptKey(item.id, it) }
         var desc by remember(item.ref, item.description) { mutableStateOf(ptKey?.let { AniList.cachedPt(it) } ?: item.description) }
@@ -291,16 +329,21 @@ fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
         }
         desc?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.85f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.85f), maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+        if (actions) {
+            Spacer(Modifier.height(14.dp))
+            HeroActions(item)
         }
     }
 }
 
 @Composable
-fun MetaLine(item: Item, extra: List<String> = emptyList()) {
+fun MetaLine(item: Item, extra: List<String> = emptyList(), rt: String? = null) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill(when (item.kind) { Kind.MOVIE -> "Filme"; Kind.SERIES -> "Série"; Kind.ANIME -> "Anime" }, bg = MaterialTheme.colorScheme.primary, fg = MaterialTheme.colorScheme.onPrimary)
-        item.rating?.let { Text("★ $it", color = Color(0xFFFACC15), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        item.rating?.let { Text(if (item.kind != Kind.ANIME) "IMDb ★ $it" else "★ $it", color = Color(0xFFFACC15), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        rt?.let { Text("🍅 $it", color = Color(0xFFFA5A3C), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
         item.year?.let { Text(it, color = C.muted, fontSize = 14.sp) }
         for (x in extra) Text(x, color = C.muted, fontSize = 14.sp)
         item.extra?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 14.sp) }

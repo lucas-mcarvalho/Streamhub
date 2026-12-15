@@ -75,6 +75,16 @@ object AniList {
         return map(query(q, JSONObject().put("id", id)).getJSONObject("Media"))
     }
 
+    /** "Quem gostou deste também gostou": as recomendações da comunidade da AniList, as mais votadas primeiro. */
+    suspend fun recommendations(id: Int): List<Anime> {
+        val q = "query(\$id:Int){Media(id:\$id,type:ANIME){recommendations(sort:RATING_DESC,perPage:20){nodes{rating mediaRecommendation{$FIELDS isAdult description(asHtml:false)}}}}}"
+        val nodes = query(q, JSONObject().put("id", id), 6 * 3600_000L).obj("Media")?.obj("recommendations")?.arr("nodes").objects()
+        return nodes.filter { it.optInt("rating") > 0 }
+            .mapNotNull { it.obj("mediaRecommendation") }
+            .filter { !it.optBoolean("isAdult") }
+            .map { map(it) }
+    }
+
     val GENRES = listOf("Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mecha", "Mystery", "Psychological", "Romance",
         "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Thriller")
     private val GENRE_PT = mapOf("Action" to "Ação", "Adventure" to "Aventura", "Comedy" to "Comédia", "Drama" to "Drama", "Fantasy" to "Fantasia",

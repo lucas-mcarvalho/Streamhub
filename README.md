@@ -216,6 +216,8 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 - **Perfis:** a TV abre em "Quem está assistindo?". Cada perfil tem avatar pronto (desenhado pelo app), lista, histórico, progresso e preferências próprios; addons e TorBox valem para todos. O primeiro perfil fica com os dados de antes.
 - **Sinopses dos animes em português:** traduzidas pelo Google (sem cota diária), com o MyMemory de reserva e, se os dois falharem, a sinopse do TMDB em português. Ficam guardadas na TV.
 - **Interface no estilo do Nuvio:** menu lateral de ícones (abre com os nomes quando recebe o foco), a arte do título em foco na tela inteira com o logotipo dele e as fileiras de cartazes embaixo.
+- **Recomendações no Início:** "Recomendados para você" e "Porque você assistiu …", a partir do histórico. Animes usam as recomendações da AniList; filmes e séries, os gêneros do título no catálogo do TMDB (mais gêneros em comum primeiro). O que já foi visto ou está na lista não volta.
+- **Nota do Rotten Tomatoes** ao lado da do IMDb em filmes e séries, pelo OMDb: chave grátis em omdbapi.com/apikey.aspx, colada em **Ajustes → Rotten Tomatoes**. Fica só na TV.
 - **Abas do menu:**
   - **Buscar.**
   - **Início:** Continuar assistindo e Minha lista.
@@ -231,7 +233,8 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 - **Addons:**
   - Vêm instalados os dos dois apps de celular. Cada um é consultado só na sua seção: os de anime nos animes; TMDB e Torrentio nos filmes e séries; OpenSubtitles em tudo.
   - **Ajustes → Importar do StreamHub do PC** copia os addons do site pela rede de casa, com o login do site (`GET /api/addons/export`), inclusive os de link pessoal (FrostStream, Torrentio com TorBox…).
-  - Os endereços ficam só na TV, nunca no APK. Os que a TV já tinha não duplicam.
+  - **APK com os links pessoais embutidos:** `./scripts/export-personal-addons.sh` copia os addons do site (com as chaves) para `tv-hub/app/src/main/assets/personal-addons.json`, que fica fora do git e entra só no APK; na primeira abertura eles são instalados (os que a pessoa remove não voltam). **Quem baixar esse APK recebe os links e chaves dentro dele.** Sem o arquivo, o APK sai sem eles e a importação continua em Ajustes.
+  - Os que a TV já tinha não duplicam.
 - **Áudio:** filmes e séries dublados por padrão; animes legendados (japonês). Cada um se troca em Ajustes.
 - **Ordem das fontes:** usa o que a TV reproduz bem: 4K na frente só se a tela e o decodificador forem 4K; HEVC, AV1 e Dolby Vision para trás quando o aparelho não decodifica. O áudio AC3/EAC3/DTS dos dublados toca pelo FFmpeg (GPL-3.0).
 - **TorBox:** chave em **Ajustes → TorBox** (fica só na TV). As fontes ⚡ tocam na hora; se o TorBox falhar, **Tocar pela TV** usa o torrent.

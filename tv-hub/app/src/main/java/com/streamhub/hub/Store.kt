@@ -23,11 +23,13 @@ data class Settings(
     val subtitleSize: String = "m",
     val accent: String = "vermelho",
     val translate: Boolean = true,
+    /** Interface da tela inicial: "b" (menu lateral) ou "c" (abas no topo, estilo Netflix). */
+    val ui: String = "b",
 ) {
     fun dub(kind: Kind) = (if (kind == Kind.ANIME) audioAnime else audioVideo) == "dub"
 
     fun toJson(): JSONObject = JSONObject().put("audioVideo", audioVideo).put("audioAnime", audioAnime).put("autoNext", autoNext)
-        .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate)
+        .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate).put("ui", ui)
 
     companion object {
         fun from(o: JSONObject?): Settings {
@@ -36,7 +38,7 @@ data class Settings(
             return Settings(
                 o.optString("audioVideo", d.audioVideo), o.optString("audioAnime", d.audioAnime), o.optBoolean("autoNext", d.autoNext),
                 o.optBoolean("autoSkip", d.autoSkip), o.optBoolean("torrents", d.torrents), o.optString("subtitleSize", d.subtitleSize),
-                o.optString("accent", d.accent), o.optBoolean("translate", d.translate),
+                o.optString("accent", d.accent), o.optBoolean("translate", d.translate), o.optString("ui", d.ui),
             )
         }
     }
@@ -108,6 +110,9 @@ object Store {
         private set
     var torboxKey by mutableStateOf("")
         private set
+    /** Chave do OMDb (nota do Rotten Tomatoes); fica só neste aparelho. */
+    var omdbKey by mutableStateOf("")
+        private set
     /** Histórico: cada episódio (ou filme) assistido, o mais recente primeiro. */
     var log by mutableStateOf<List<Progress>>(emptyList())
         private set
@@ -121,6 +126,7 @@ object Store {
         }
         profile = profiles.firstOrNull { it.id == string("profile.last") } ?: profiles.first()
         torboxKey = prefs.getString("torbox", "") ?: ""
+        omdbKey = prefs.getString("omdb", "") ?: ""
         loadProfile()
     }
 
@@ -185,6 +191,11 @@ object Store {
     fun update(f: (Settings) -> Settings) {
         settings = f(settings)
         putString(k("settings"), settings.toJson().toString())
+    }
+
+    fun setOmdb(key: String) {
+        omdbKey = key.trim()
+        prefs.edit().putString("omdb", omdbKey).apply()
     }
 
     fun setTorbox(key: String) {

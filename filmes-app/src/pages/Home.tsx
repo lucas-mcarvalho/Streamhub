@@ -7,6 +7,7 @@ import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Prog
 import { metaPoster, Row, titleLink } from '../components/cards'
 import { btn, btnGhost, Img, Notice } from '../components/ui'
 import { UpdateBanner } from '../components/Update'
+import { rows as recRows, type RecRow } from '../lib/recs'
 
 const refOf = (m: Pick<MetaPreview, 'type' | 'id'>) => `${m.type}|${m.id}`
 
@@ -78,6 +79,17 @@ function ContinueRow() {
   )
 }
 
+/** Recomendações pelo que foi assistido: a mistura e uma fileira para cada título recente. */
+function RecsRows() {
+  const [rows, setRows] = useState<RecRow[]>([])
+  useEffect(() => { recRows().then(setRows).catch(() => setRows([])) }, [])
+  return <>{rows.map((r) => (
+    <Row key={r.key} title={<>{r.title}{r.subtitle && <span className="mt-0.5 block text-xs font-medium text-muted">{r.subtitle}</span>}</>}>
+      {r.items.map((m) => metaPoster(m, false, true))}
+    </Row>
+  ))}</>
+}
+
 function CatalogRow({ r }: { r: RowDef }) {
   const [items, setItems] = useState<MetaPreview[]>()
   const [failed, setFailed] = useState(false)
@@ -120,6 +132,7 @@ export default function Home() {
         : <div className="safe-top p-4 pt-10"><Notice text="O catálogo vem do addon The Movie Database. Ele foi removido: reinstale na aba Addons (sugestões)." action={<Link to="/addons" className={btnGhost}>Abrir Addons</Link>} /></div>}
       <UpdateBanner />
       <ContinueRow />
+      <RecsRows />
       {tmdb && ROWS.map((r) => <CatalogRow key={r.key} r={r} />)}
       {others.slice(0, 8).map(({ i }) => <AddonRow key={i} i={i} />)}
       <p className="px-4 pb-4 pt-8 text-center text-[11px] text-muted">Catálogo: The Movie Database · Vídeos: seus addons</p>

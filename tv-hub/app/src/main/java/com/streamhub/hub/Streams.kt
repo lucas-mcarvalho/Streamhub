@@ -132,7 +132,7 @@ object Streams {
         if (s.hdr == "Dolby Vision" && !Device.dolbyVision) v -= 15
         if (s.codec == "HEVC" && !Device.hevc) v -= 60
         if (s.codec == "AV1" && !Device.av1) v -= 60
-        if ((s.sizeBytes ?: 0) > 40L * 1024 * 1024 * 1024) v -= 5
+        if ((s.sizeBytes ?: 0L) > 40L * 1024 * 1024 * 1024) v -= 5
         if (s.ptbr) v += if (torrent && !instant) 70 else 40
         if (anime) {
             if (preferDub) { if (s.dub) v += 60 } else if (s.ptbr && !s.dub) v += 5
