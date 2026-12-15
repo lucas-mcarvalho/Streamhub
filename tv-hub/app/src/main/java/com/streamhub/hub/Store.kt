@@ -23,11 +23,13 @@ data class Settings(
     val subtitleSize: String = "m",
     val accent: String = "vermelho",
     val translate: Boolean = true,
+    /** Interface da tela inicial: "b" (menu lateral) ou "c" (abas no topo, estilo Netflix). */
+    val ui: String = "b",
 ) {
     fun dub(kind: Kind) = (if (kind == Kind.ANIME) audioAnime else audioVideo) == "dub"
 
     fun toJson(): JSONObject = JSONObject().put("audioVideo", audioVideo).put("audioAnime", audioAnime).put("autoNext", autoNext)
-        .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate)
+        .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate).put("ui", ui)
 
     companion object {
         fun from(o: JSONObject?): Settings {
@@ -36,7 +38,7 @@ data class Settings(
             return Settings(
                 o.optString("audioVideo", d.audioVideo), o.optString("audioAnime", d.audioAnime), o.optBoolean("autoNext", d.autoNext),
                 o.optBoolean("autoSkip", d.autoSkip), o.optBoolean("torrents", d.torrents), o.optString("subtitleSize", d.subtitleSize),
-                o.optString("accent", d.accent), o.optBoolean("translate", d.translate),
+                o.optString("accent", d.accent), o.optBoolean("translate", d.translate), o.optString("ui", d.ui),
             )
         }
     }

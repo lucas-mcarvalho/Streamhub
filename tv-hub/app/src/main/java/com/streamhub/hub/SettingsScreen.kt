@@ -122,6 +122,13 @@ fun SettingsTab() {
 
             item { Section("Aparência") }
             item {
+                SettingRow("Interface da tela inicial", if (s.ui == "c") "C — Abas no topo (estilo Netflix)" else "B — Menu lateral", "set:ui",
+                    "B: menu lateral, destaque com botões e cartazes. C: abas no topo, destaque em tela cheia e cartões 16:9.") {
+                    e.restore = true   // o foco volta para esta linha depois que o visual troca
+                    Store.update { it.copy(ui = if (it.ui == "c") "b" else "c") }
+                }
+            }
+            item {
                 SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Vermelho", "set:accent") {
                     val i = ACCENTS.indexOfFirst { it.id == s.accent }
                     Store.update { it.copy(accent = ACCENTS[(i + 1) % ACCENTS.size].id) }

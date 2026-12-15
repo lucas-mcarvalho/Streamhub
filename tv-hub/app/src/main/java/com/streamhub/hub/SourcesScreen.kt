@@ -78,7 +78,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
     val playable = all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
     val shown = playable.filter {
         when (filter) { Filter.ALL -> true; Filter.DUB -> it.dub; Filter.PT -> it.ptbr; Filter.TB -> instant(it); Filter.HD -> it.resolution >= 1080 }
-    }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0 })
+    }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
     val pending = addons.filter { it.url !in results }
     val errors = results.values.filter { it.error != null }
 

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -27,7 +29,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
@@ -93,6 +98,7 @@ fun HomeScreen() {
     val navFocus = remember { NAV.associate { it.tab to FocusRequester() } }
     var inContent by remember { mutableStateOf(false) }
     val activity = LocalContext.current as Activity
+    val c = Store.settings.ui == "c"
 
     // Voltar: do conteúdo para o menu (na aba atual); do menu para o Início; do Início, sai
     BackHandler {
@@ -111,16 +117,99 @@ fun HomeScreen() {
             LaunchedEffect(e.hero) { delay(220); shown = e.hero }
             Backdrop(shown?.backdrop)
         }
-        Box(Modifier.fillMaxSize().padding(start = RAIL).onFocusChanged { inContent = it.hasFocus }) {
+        Box(Modifier.fillMaxSize().padding(start = if (c) 0.dp else RAIL, top = if (c) TOP else 0.dp).onFocusChanged { inContent = it.hasFocus }) {
             when (e.tab) {
-                0, 1, 2, 3 -> CatalogTab(e.tab)
+                0, 1, 2, 3 -> CatalogTab(e.tab, c)
                 4 -> Column { TabHeader("Buscar"); SearchTab() }
                 5 -> Column { TabHeader("Minha lista"); MyListTab() }
                 6 -> HistoryTab()
                 else -> Column { TabHeader("Ajustes"); SettingsTab() }
             }
         }
-        Sidebar(e.tab, navFocus) { e.tab = it }
+        if (c) TopBar(e.tab, navFocus) { e.tab = it } else Sidebar(e.tab, navFocus) { e.tab = it }
+    }
+}
+
+/** Altura da barra de abas da interface C. */
+private val TOP = 60.dp
+
+/** Interface C (estilo Netflix): marca, abas de texto, busca, ajustes e perfil, em cima. OK troca de aba. */
+@Composable
+private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(TOP).background(Brush.verticalGradient(0f to C.base.copy(alpha = 0.92f), 1f to Color.Transparent))
+            .padding(horizontal = 48.dp).focusGroup(),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, fontSize = 18.sp, maxLines = 1)
+        Spacer(Modifier.width(14.dp))
+        for ((tab, label) in listOf(0 to "Início", 1 to "Filmes", 2 to "Séries", 3 to "Animes", 5 to "Minha lista", 6 to "Histórico")) {
+            TopTab(tab == selected, label, focus.getValue(tab), "nav:$tab") { onSelect(tab) }
+        }
+        Spacer(Modifier.weight(1f))
+        TopIcon(Icons.Default.Search, "Buscar", selected == 4, focus.getValue(4), "nav:4") { onSelect(4) }
+        TopIcon(Icons.Default.Settings, "Ajustes", selected == 7, focus.getValue(7), "nav:7") { onSelect(7) }
+        Surface(
+            onClick = { Nav.push(Screen.Profiles) },
+            modifier = Modifier.requiredSize(42.dp).focusMemory("nav:profile"),
+            shape = ClickableSurfaceDefaults.shape(CircleShape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+            border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = CircleShape)),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+        ) { AvatarView(Store.profile.avatar, 42.dp) }
+    }
+}
+
+@Composable
+private fun TopTab(on: Boolean, label: String, fr: FocusRequester, key: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.height(42.dp).focusRequester(fr).focusMemory(key),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(21.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+            if (on) Box(Modifier.padding(top = 3.dp).width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
+        }
+    }
+}
+
+@Composable
+private fun TopIcon(icon: ImageVector, label: String, on: Boolean, fr: FocusRequester, key: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.requiredSize(42.dp).focusRequester(fr).focusMemory(key),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp)) }
+    }
+}
+
+/**
+ * Ações do destaque (interface B e C): continuar/assistir, Minha lista e Detalhes. Com progresso, "Continuar" abre direto
+ * nas fontes e "Detalhes" abre a página do título; sem progresso, "Assistir" abre a página do título.
+ */
+@Composable
+fun HeroActions(item: Item) {
+    val p = Store.progressOf(item.ref)?.takeIf { !(it.finished && it.epKey == 0) }
+    // sem limite de largura: o destaque é estreito (52% da tela) e espremeria o último botão
+    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (p != null) {
+            // só a posição ("T1 · E2", "EP 12"): o nome do episódio é longo e empurraria os outros botões para fora
+            val where = when {
+                p.epKey == 0 -> ""
+                p.item.kind == Kind.ANIME -> " EP ${p.episode ?: p.epKey}"
+                else -> " T${p.season ?: p.epKey / 1000} · E${p.episode ?: p.epKey % 1000}"
+            }
+            IconButtonText(Icons.Default.PlayArrow, "Continuar$where", "hero:play", primary = true) { open(item, resume = true) }
+        }
+        else IconButtonText(Icons.Default.PlayArrow, "Assistir", "hero:play", primary = true) { open(item) }
+        IconButtonText(if (Store.inList(item.ref)) Icons.Default.Check else Icons.Default.Add, if (Store.inList(item.ref)) "Na minha lista" else "Minha lista", "hero:list") { Store.toggleList(item) }
+        if (p != null) IconButtonText(Icons.Default.Info, "Detalhes", "hero:info") { open(item) }
     }
 }
 
@@ -197,7 +286,7 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
 }
 
 @Composable
-private fun CatalogTab(tab: Int) {
+private fun CatalogTab(tab: Int, c: Boolean) {
     val e = LocalEntry.current
     val rows = when (tab) { 1 -> Rows.movies; 2 -> Rows.series; 3 -> Rows.animes; else -> Rows.home }
     // destaque inicial da aba: o primeiro título da primeira fileira (depois, o cartaz em foco)
@@ -208,9 +297,10 @@ private fun CatalogTab(tab: Int) {
     val recKeys = if (tab == 0) Recs.sources().map { it.ref } else emptyList()
     val recs = remember(recKeys) { if (tab == 0) Recs.rows() else emptyList() }
     Column(Modifier.fillMaxSize()) {
-        HeroInfo(e.hero, Modifier.padding(top = 40.dp).height(232.dp))
+        if (c) HeroInfo(e.hero, Modifier.padding(top = 14.dp).height(276.dp), actions = true, lines = 2)
+        else HeroInfo(e.hero, Modifier.padding(top = 24.dp).height(304.dp), actions = true)
         ProvidePivot(52.dp) {
-            LazyColumn(state = e.list("tab:$tab"), contentPadding = PaddingValues(top = 4.dp, bottom = 200.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(state = e.list("tab:$tab"), contentPadding = PaddingValues(top = if (c) 18.dp else 4.dp, bottom = 200.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (tab == 0) {
                     item("continue") { ContinueRow() }
                     if (Store.myList.isNotEmpty()) item("mylist") {
@@ -245,6 +335,7 @@ private fun ContinueRow() {
                         "cont:${p.item.ref}", progress = if (p.finished) 0f else p.fraction, first = p === list.first(),
                         onFocus = { e.hero = p.item.copy(description = p.label) },
                         onLongClick = { Store.removeProgress(p.item.ref) },
+                        w = 180.dp, h = 101.dp,
                     ) { open(p.item, resume = true) }
                 }
             }
@@ -260,7 +351,9 @@ fun ItemsRow(title: String, items: List<Item>, key: String, onFocusItem: ((Item)
         ProvidePivot(48.dp) {
             LazyRow(state = e.list("row:$key"), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(items, key = { it.ref }, contentType = { "poster" }) { it ->
-                    PosterCard(it, "$key/${it.ref}", onFocus = { (onFocusItem ?: { x -> e.hero = x })(it) }) { open(it) }
+                    val focus = { (onFocusItem ?: { x -> e.hero = x })(it) }
+                    if (Store.settings.ui == "c") TileCard(it, "$key/${it.ref}", onFocus = focus) { open(it) }
+                    else PosterCard(it, "$key/${it.ref}", onFocus = focus) { open(it) }
                 }
             }
         }

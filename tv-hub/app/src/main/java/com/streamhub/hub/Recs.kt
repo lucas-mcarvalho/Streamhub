@@ -59,7 +59,8 @@ object Recs {
         val src = sources()
         if (src.isEmpty()) return emptyList()
         val per = src.map { forTitle(it) }
-        val mix = RowDef("rec:mix:" + src.joinToString(",") { it.ref }, "Recomendados para você", 24) { page ->
+        val mix = RowDef("rec:mix:" + src.joinToString(",") { it.ref }, "Recomendados para você", 24,
+            subtitle = "Porque você assistiu " + src.take(2).joinToString(" e ") { it.title }) { page ->
             if (page > 0) return@RowDef emptyList()
             val lists = coroutineScope { src.map { s -> async { runCatching { load(s) }.getOrDefault(emptyList()) } }.awaitAll() }
             // um de cada fileira por vez, para misturar animes, filmes e séries
