@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, CheckCircle2, Clock, Play, Plus } from 'lucide-react'
-import { meta, type Meta, type MetaVideo } from '../lib/addons'
+import { meta, type Meta, type MetaPreview, type MetaVideo } from '../lib/addons'
 import { minutes } from '../lib/catalog'
+import { similar } from '../lib/recs'
+import { metaPoster, Row } from '../components/cards'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, getSettings, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
@@ -12,6 +14,18 @@ const released = (v: MetaVideo) => !v.released || new Date(v.released).getTime()
 const epLabel = (v: MetaVideo) => `T${v.season ?? 1} · E${v.episode ?? '?'}`
 
 /** Página de um filme ou série: detalhes, temporadas e episódios (do addon do TMDB, em português). */
+/** "Filmes parecidos" / "Séries parecidas": o mesmo tema, pelos gêneros em comum. */
+function Similar({ type, id, title }: { type: string; id: string; title: string }) {
+  const [items, setItems] = useState<MetaPreview[]>()
+  useEffect(() => {
+    setItems(undefined)
+    if (type !== 'movie' && type !== 'series') return
+    similar({ type, id, title }).then(setItems).catch(() => setItems([]))
+  }, [type, id, title])
+  if (!items?.length) return null
+  return <Row title={type === 'movie' ? 'Filmes parecidos' : 'Séries parecidas'}>{items.map((m) => metaPoster(m, false, true))}</Row>
+}
+
 export default function TitlePage() {
   const { type = 'movie', id = '' } = useParams()
   const [params, setParams] = useSearchParams()
@@ -155,6 +169,7 @@ export default function TitlePage() {
           </ul>
         </section>
       )}
+      <Similar type={type} id={id} title={m.name} />
       <p className="px-4 pb-4 pt-8 text-center text-[11px] text-muted">Detalhes: {m.addon}</p>
       {watch && <SourcesSheet key={(watch.v?.id ?? 'm') + (watch.auto ?? '')} ctx={ctxFor(watch.v)} autoAddon={watch.auto} onClose={() => setWatch(undefined)} />}
     </div>

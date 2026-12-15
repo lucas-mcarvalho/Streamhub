@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { BookOpen, Play, Plus, Check, X } from 'lucide-react'
-import { currentSeason, list, genrePt, type Anime } from '../lib/anilist'
+import { currentSeason, list, genrePt, GENRES, type Anime } from '../lib/anilist'
 import { catalog, catalogs, type MetaPreview } from '../lib/addons'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { animePoster, metaPoster, Row } from '../components/cards'
 import { rows as recRows, type RecRow } from '../lib/recs'
-import { btn, btnGhost, Img, Notice } from '../components/ui'
+import { btn, btnGhost, Chip, Img, Notice } from '../components/ui'
 import { UpdateBanner } from '../components/Update'
 
 function useList(key: string, load: () => Promise<Anime[]>) {
@@ -95,6 +95,16 @@ function RecsRows() {
   ))}</>
 }
 
+/** Categorias para escolher o que assistir: abre os animes do gênero (na Busca, com a ordem). */
+function CategoryRow() {
+  const nav = useNavigate()
+  return (
+    <Row title={<>Explorar por categoria<span className="mt-0.5 block text-xs font-medium text-muted">para escolher o que assistir</span></>}>
+      {GENRES.map((g) => <Chip key={g} onClick={() => nav(`/buscar?g=${encodeURIComponent(g)}`)}>{genrePt(g)}</Chip>)}
+    </Row>
+  )
+}
+
 /** Uma fileira de um catálogo de addon (ex.: lançamentos do AnimesFHD). */
 function AddonRow({ i }: { i: number }) {
   const c = catalogs()[i]
@@ -124,6 +134,7 @@ export default function Home() {
       <UpdateBanner />
       <ContinueRow />
       <RecsRows />
+      <CategoryRow />
       <Row title="Em alta agora" loading={!trending.items} more="/explorar/trending">{trending.items?.map((a) => animePoster(a))}</Row>
       <Row title={`Temporada de ${seasonName} ${year}`} loading={!seasonal.items} more="/explorar/season">{seasonal.items?.map((a) => animePoster(a))}</Row>
       <Row title="Mais populares" loading={!popular.items} more="/explorar/popular">{popular.items?.map((a) => animePoster(a))}</Row>

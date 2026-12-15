@@ -50,3 +50,6 @@ export async function rows(): Promise<RecRow[]> {
   src.forEach((s, i) => { if (lists[i].length) out.push({ key: 'rec:' + s.id, title: `Porque você assistiu ${s.title}`, items: lists[i] }) })
   return out
 }
+
+/** Animes parecidos com {@code id} (recomendações da AniList), sem o que já foi visto ou guardado. */
+export const similar = (id: number) => forTitle({ id, title: '' }, known()).then((l) => l.slice(0, 20))

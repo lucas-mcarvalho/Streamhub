@@ -81,7 +81,36 @@ async function runInstallDefaults() {
     // na ordem das sugestões (links diretos antes dos torrents)
     if (add.length) saveAddons(first ? add.map((x) => x.a) : [...now, ...add.map((x) => x.a)])
   }
+  await installBundled(offered)
   save(OFFERED, [...offered])
+}
+
+/**
+ * Addons pessoais embutidos no APK (filmes-app/personal-addons.json, gerado por scripts/export-personal-addons.sh e fora do
+ * git). Entram no pacote do app na hora do build; sem o arquivo, não há nenhum.
+ */
+type Bundled = { name: string; manifestId?: string; url: string; enabled?: boolean; position?: number }
+const BUNDLED = import.meta.glob('../../personal-addons.json', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
+function bundled(): Bundled[] {
+  const raw = Object.values(BUNDLED)[0]
+  if (!raw) return []
+  try { return (JSON.parse(raw) as Bundled[]).filter((b) => b && b.url).sort((x, y) => (x.position ?? 0) - (y.position ?? 0)) } catch { return [] }
+}
+
+/** Instala os embutidos que ainda não foram oferecidos a este aparelho (os que a pessoa remover não voltam). */
+async function installBundled(offered: Set<string>) {
+  const todo = bundled().filter((b) => !offered.has('web:' + (b.manifestId ?? b.name)))
+  if (!todo.length) return
+  const got = await Promise.all(todo.map((b) => verify(b.url).then((a) => ({ b, a: { ...a, enabled: b.enabled !== false } })).catch(() => null)))
+  const now = installed()
+  const add: Addon[] = []
+  for (const x of got) {
+    if (!x) continue
+    offered.add('web:' + (x.b.manifestId ?? x.b.name))
+    // só o link conta como repetido: o Torrentio TB (TorBox) tem o mesmo id do Torrentio que já vem instalado, e os dois valem
+    if (!now.some((n) => n.url === x.a.url) && !add.some((n) => n.url === x.a.url)) add.push(x.a)
+  }
+  if (add.length) saveAddons([...now, ...add])
 }
 
 /** Endereço base: o do manifest sem "/manifest.json". Aceita stremio:// e links sem o /manifest.json. */

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { MetaPreview } from '../lib/addons'
-import { rowPage, type Kind } from '../lib/catalog'
+import { browseLink, genres, rowPage, type Kind } from '../lib/catalog'
 import { Grid, metaPoster, PageHeader } from '../components/cards'
-import { Notice, Spinner } from '../components/ui'
+import { Chip, Notice, Spinner } from '../components/ui'
 
 /** "Ver tudo" de uma fileira (ou um gênero da busca): lista que carrega mais ao chegar no fim. */
 export default function Browse() {
   const [params] = useSearchParams()
+  const nav = useNavigate()
   const type = (params.get('type') ?? 'movie') as Kind
   const id = params.get('c') ?? 'tmdb.top'
   const genre = params.get('g') ?? undefined
@@ -42,6 +43,17 @@ export default function Browse() {
   return (
     <div className="animate-fade">
       <PageHeader title={title} sub={type === 'movie' ? 'Filmes' : 'Séries'} />
+      {genre && (id === 'tmdb.top' || id === 'tmdb.latest') && (
+        <div className="pt-3">
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-4">
+            {([['tmdb.top', 'Populares'], ['tmdb.latest', 'Lançamentos']] as const).map(([c, label]) =>
+              <Chip key={c} on={id === c} onClick={() => nav(browseLink({ type, catalog: c, genre, title }), { replace: true })}>{label}</Chip>)}
+          </div>
+          <div className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto px-4">
+            {genres(type).map((g) => <Chip key={g} on={g === genre} onClick={() => nav(browseLink({ type, catalog: id, genre: g, title: g }), { replace: true })}>{g}</Chip>)}
+          </div>
+        </div>
+      )}
       <div className="pt-4">
         {error && <div className="mb-4 px-4"><Notice text={error} /></div>}
         <Grid>{items.map((m) => metaPoster(m, true))}</Grid>
