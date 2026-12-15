@@ -307,6 +307,7 @@ private fun CatalogTab(tab: Int, c: Boolean) {
                         ItemsRow("Minha lista", Store.myList.map { it.item }, "mylist")
                     }
                 }
+                if (tab in 1..3) item("cats") { CategoryChips(when (tab) { 1 -> Kind.MOVIE; 2 -> Kind.SERIES; else -> Kind.ANIME }) }
                 items(recs.size, key = { recs[it].key }) { i ->
                     CatalogRow(recs[i], first = i == 0 && !cont, onFocus = { e.hero = it }) { open(it) }
                 }

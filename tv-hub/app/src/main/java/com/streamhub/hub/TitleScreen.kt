@@ -249,6 +249,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
                 }
             }
         }
+        item("similar") { SimilarRow(item) }
         item("pad") { Spacer(Modifier.height(120.dp)) }
     }
 }

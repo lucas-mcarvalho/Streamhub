@@ -68,6 +68,40 @@ object Rows {
         anime("anime-$it", AniList.genrePt(it), "POPULARITY_DESC", genre = it)
     }
 
+    // ------------------------------------------------------------------ categorias (filtro do catálogo)
+
+    private val GENRE_PT = mapOf(
+        "Action & Adventure" to "Ação e aventura", "Sci-Fi & Fantasy" to "Ficção científica e fantasia", "Kids" to "Infantil",
+        "News" to "Notícias", "Soap" to "Novelas", "Talk" to "Talk show", "War & Politics" to "Guerra e política",
+    )
+    private val MOVIE_GENRES = listOf("Ação", "Aventura", "Animação", "Comédia", "Crime", "Documentário", "Drama", "Família", "Fantasia", "Faroeste",
+        "Ficção científica", "Guerra", "História", "Mistério", "Música", "Romance", "Terror", "Thriller")
+    private val SERIES_GENRES = listOf("Action & Adventure", "Animação", "Comédia", "Crime", "Documentário", "Drama", "Família", "Kids", "Mistério",
+        "Reality", "Sci-Fi & Fantasy", "War & Politics", "Faroeste")
+
+    /** As categorias de cada tipo: (texto na tela, valor que o catálogo aceita). Filmes e séries vêm do próprio addon do TMDB. */
+    fun genreOptions(kind: Kind): List<Pair<String, String>> = when (kind) {
+        Kind.ANIME -> AniList.GENRES.map { AniList.genrePt(it) to it }
+        else -> {
+            val type = if (kind == Kind.MOVIE) "movie" else "series"
+            val live = Addons.findCatalog(type, "tmdb.top")?.second?.genres.orEmpty()
+            live.ifEmpty { if (kind == Kind.MOVIE) MOVIE_GENRES else SERIES_GENRES }.map { (GENRE_PT[it] ?: it) to it }
+        }
+    }
+
+    /** Como ordenar uma categoria. */
+    fun sortOptions(kind: Kind): List<String> = if (kind == Kind.ANIME) listOf("Populares", "Mais bem avaliados", "Em alta") else listOf("Populares", "Lançamentos")
+
+    /** Todos os títulos de uma categoria, na ordem escolhida (página a página). */
+    fun category(kind: Kind, genre: String, sort: Int): RowDef {
+        val key = "cat:${kind.name}:$genre:$sort"
+        return when (kind) {
+            Kind.ANIME -> anime(key, genre, listOf("POPULARITY_DESC", "SCORE_DESC", "TRENDING_DESC")[sort.coerceIn(0, 2)], genre = genre)
+            Kind.MOVIE -> tmdb(key, genre, "movie", if (sort == 1) "tmdb.latest" else "tmdb.top", genre)
+            Kind.SERIES -> tmdb(key, genre, "series", if (sort == 1) "tmdb.latest" else "tmdb.top", genre)
+        }
+    }
+
     /** Busca: filmes e séries nos catálogos do TMDB que aceitam busca; animes na AniList. */
     suspend fun search(q: String, kind: Kind): List<Item> = when (kind) {
         Kind.ANIME -> AniList.list("SEARCH_MATCH", search = q, per = 30).map { it.item() }

@@ -84,6 +84,8 @@ sealed interface Screen {
     data class Title(val item: Item, val resume: Boolean = false) : Screen
     data class Anime(val item: Item, val resume: Boolean = false) : Screen
     data class Sources(val ctx: WatchCtx, val autoAddon: String? = null) : Screen
+    /** Todos os títulos de uma categoria (gênero) de filmes, séries ou animes. */
+    data class Category(val kind: Kind, val genre: String) : Screen
 }
 
 class Entry(val screen: Screen) {
@@ -97,6 +99,9 @@ class Entry(val screen: Screen) {
     var tab by mutableStateOf(0)
     /** título em destaque no topo (o cartaz em foco) */
     var hero by mutableStateOf<Item?>(null)
+    /** tela de categoria: o gênero e a ordem escolhidos agora (ficam ao voltar de um título) */
+    var genre by mutableStateOf<String?>(null)
+    var sort by mutableStateOf(0)
 }
 
 object Nav {
