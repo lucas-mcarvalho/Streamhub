@@ -204,6 +204,9 @@ private fun CatalogTab(tab: Int) {
     val firstItem = remember(tab) { RowCache.of(rows[0]) }.items.firstOrNull()
     LaunchedEffect(tab, firstItem) { if (firstItem != null) e.hero = firstItem }
     val cont = tab == 0 && Store.history.any { !(it.finished && it.epKey == 0) }
+    // recomendações pelo que o perfil assistiu: refeitas quando muda o último título assistido (só na aba Início)
+    val recKeys = if (tab == 0) Recs.sources().map { it.ref } else emptyList()
+    val recs = remember(recKeys) { if (tab == 0) Recs.rows() else emptyList() }
     Column(Modifier.fillMaxSize()) {
         HeroInfo(e.hero, Modifier.padding(top = 40.dp).height(232.dp))
         ProvidePivot(52.dp) {
@@ -214,8 +217,11 @@ private fun CatalogTab(tab: Int) {
                         ItemsRow("Minha lista", Store.myList.map { it.item }, "mylist")
                     }
                 }
+                items(recs.size, key = { recs[it].key }) { i ->
+                    CatalogRow(recs[i], first = i == 0 && !cont, onFocus = { e.hero = it }) { open(it) }
+                }
                 items(rows.size, key = { rows[it].key }) { i ->
-                    CatalogRow(rows[i], first = i == 0 && !cont, onFocus = { e.hero = it }) { open(it) }
+                    CatalogRow(rows[i], first = i == 0 && !cont && recs.isEmpty(), onFocus = { e.hero = it }) { open(it) }
                 }
             }
         }

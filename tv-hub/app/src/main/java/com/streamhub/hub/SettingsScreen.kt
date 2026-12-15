@@ -72,6 +72,7 @@ fun SettingRow(label: String, value: String?, key: String, hint: String? = null,
 
 private sealed interface Dlg {
     data object TorBoxKey : Dlg
+    data object OmdbKey : Dlg
     data object AddAddon : Dlg
     data object Import : Dlg
     data class AddonMenu(val a: Addon) : Dlg
@@ -133,6 +134,11 @@ fun SettingsTab() {
                     "Os torrents que já estão no TorBox (⚡) tocam na hora, por link direto. A chave fica só nesta TV.") { dialog = Dlg.TorBoxKey }
             }
 
+            item {
+                SettingRow("Rotten Tomatoes (chave do OMDb)", if (Store.omdbKey.isBlank()) "Não configurada" else "Ligada", "set:omdb",
+                    "Mostra a nota do Rotten Tomatoes ao lado da do IMDb nos filmes e séries. Chave grátis em omdbapi.com/apikey.aspx; fica só nesta TV.") { dialog = Dlg.OmdbKey }
+            }
+
             item { Section("Addons") }
             item {
                 SettingRow("Importar do StreamHub do PC", null, "set:import",
@@ -190,6 +196,7 @@ fun SettingsTab() {
 
     when (val d = dialog) {
         Dlg.TorBoxKey -> TorBoxDialog { dialog = null }
+        Dlg.OmdbKey -> OmdbDialog { dialog = null }
         Dlg.AddAddon -> AddAddonDialog { dialog = null }
         Dlg.Import -> ImportDialog { dialog = null }
         is Dlg.AddonMenu -> AddonDialog(d.a) { dialog = null }
@@ -241,6 +248,37 @@ private fun TorBoxDialog(onClose: () -> Unit) {
                 }
             }, modifier = Modifier.focusRequester(save)) { Text(if (busy) "Conferindo…" else "Salvar") }
             if (Store.torboxKey.isNotBlank()) OutlinedButton(onClick = { Store.setTorbox(""); onClose() }) { Text("Remover a chave") }
+            OutlinedButton(onClick = onClose) { Text("Cancelar") }
+        }
+    }
+}
+
+@Composable
+private fun OmdbDialog(onClose: () -> Unit) {
+    var key by remember { mutableStateOf(Store.omdbKey) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val f = firstFocus()
+    val save = remember { FocusRequester() }
+    TvDialog("Chave do OMDb (Rotten Tomatoes)", onClose) {
+        Text("Crie a chave grátis em omdbapi.com/apikey.aspx (chega por e-mail). Ela fica só nesta TV.", color = C.muted, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(12.dp))
+        TvTextField(key, { key = it }, "Cole ou digite a chave", Modifier.fillMaxWidth().focusRequester(f), password = true, down = save)
+        msg?.let { Text(it, Modifier.padding(top = 10.dp), color = if (it.startsWith("Pronto")) C.good else C.bad) }
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                if (busy) return@Button
+                busy = true; msg = null
+                scope.launch {
+                    runCatching { Ratings.check(key.trim()) }
+                        .onSuccess { err -> if (err == null) { Store.setOmdb(key); msg = "Pronto: a nota do Rotten Tomatoes já aparece"; delay(900); onClose() } else msg = err }
+                        .onFailure { msg = Http.friendly(it) }
+                    busy = false
+                }
+            }, modifier = Modifier.focusRequester(save)) { Text(if (busy) "Conferindo…" else "Salvar") }
+            if (Store.omdbKey.isNotBlank()) OutlinedButton(onClick = { Store.setOmdb(""); onClose() }) { Text("Remover a chave") }
             OutlinedButton(onClick = onClose) { Text("Cancelar") }
         }
     }

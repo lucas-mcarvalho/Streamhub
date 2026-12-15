@@ -54,7 +54,7 @@ object WebImport {
     }
 
     /** Addon só de anime (ids do Kitsu/AniList, tipo "anime"): consultado só nos animes. */
-    private fun scopeFor(a: Addon): Addon {
+    fun scopeFor(a: Addon): Addon {
         val prefixes = (a.idPrefixes ?: emptyList()) + a.resources.flatMap { it.idPrefixes ?: emptyList() }
         val animeOnly = (a.types.isNotEmpty() && a.types.all { it == "anime" }) ||
             (prefixes.isNotEmpty() && prefixes.all { it.startsWith("kitsu") || it.startsWith("anilist") || it.startsWith("mal") })

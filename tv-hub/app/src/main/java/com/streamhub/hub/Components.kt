@@ -297,10 +297,11 @@ fun HeroInfo(item: Item?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MetaLine(item: Item, extra: List<String> = emptyList()) {
+fun MetaLine(item: Item, extra: List<String> = emptyList(), rt: String? = null) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill(when (item.kind) { Kind.MOVIE -> "Filme"; Kind.SERIES -> "Série"; Kind.ANIME -> "Anime" }, bg = MaterialTheme.colorScheme.primary, fg = MaterialTheme.colorScheme.onPrimary)
-        item.rating?.let { Text("★ $it", color = Color(0xFFFACC15), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        item.rating?.let { Text(if (rt != null) "IMDb ★ $it" else "★ $it", color = Color(0xFFFACC15), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+        rt?.let { Text("🍅 $it", color = Color(0xFFFA5A3C), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
         item.year?.let { Text(it, color = C.muted, fontSize = 14.sp) }
         for (x in extra) Text(x, color = C.muted, fontSize = 14.sp)
         item.extra?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.muted, fontSize = 14.sp) }

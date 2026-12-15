@@ -108,6 +108,9 @@ object Store {
         private set
     var torboxKey by mutableStateOf("")
         private set
+    /** Chave do OMDb (nota do Rotten Tomatoes); fica só neste aparelho. */
+    var omdbKey by mutableStateOf("")
+        private set
     /** Histórico: cada episódio (ou filme) assistido, o mais recente primeiro. */
     var log by mutableStateOf<List<Progress>>(emptyList())
         private set
@@ -121,6 +124,7 @@ object Store {
         }
         profile = profiles.firstOrNull { it.id == string("profile.last") } ?: profiles.first()
         torboxKey = prefs.getString("torbox", "") ?: ""
+        omdbKey = prefs.getString("omdb", "") ?: ""
         loadProfile()
     }
 
@@ -185,6 +189,11 @@ object Store {
     fun update(f: (Settings) -> Settings) {
         settings = f(settings)
         putString(k("settings"), settings.toJson().toString())
+    }
+
+    fun setOmdb(key: String) {
+        omdbKey = key.trim()
+        prefs.edit().putString("omdb", omdbKey).apply()
     }
 
     fun setTorbox(key: String) {

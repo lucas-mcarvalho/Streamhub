@@ -31,7 +31,7 @@ class HubApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
-        Addons.init()
+        Addons.init(this)
         Http.init(cacheDir)
         Device.init(this)
         Updates.current = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"

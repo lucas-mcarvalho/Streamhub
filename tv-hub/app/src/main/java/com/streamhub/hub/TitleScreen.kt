@@ -56,7 +56,7 @@ fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
 }
 
 @Composable
-fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: String?, buttons: @Composable () -> Unit) {
+fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: String?, rt: String? = null, buttons: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
         if (logo != null) {
             Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false, alignStart = true)
@@ -64,7 +64,7 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
             Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(12.dp))
-        MetaLine(item, extra)
+        MetaLine(item, extra, rt)
         if (description != null) {
             Spacer(Modifier.height(12.dp))
             Text(description, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.88f), maxLines = 5, overflow = TextOverflow.Ellipsis)
@@ -142,6 +142,9 @@ fun TitleScreen(base: Item, resume: Boolean) {
         }.sortedWith(compareBy({ if (it.season == 0) 9999 else it.season }, { it.episode }))
     }
     val imdb = m?.str("imdb_id") ?: m?.str("id")?.takeIf { it.startsWith("tt") } ?: base.id.takeIf { it.startsWith("tt") }
+    // nota do Rotten Tomatoes ao lado da do IMDb (precisa da chave do OMDb em Ajustes)
+    var rt by remember(imdb) { mutableStateOf<String?>(null) }
+    LaunchedEffect(imdb, Store.omdbKey) { rt = if (base.kind != Kind.ANIME) imdb?.let { Ratings.rottenTomatoes(it) } else null }
     val progress = Store.progressOf(base.ref)
     val watched = Store.watched[base.ref] ?: emptySet()
 
@@ -191,7 +194,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
     DetailScaffold(item.backdrop) {
         item("header") {
             DetailHeader(item, Images.logo(m?.str("logo")), listOfNotNull(Fmt.minutes(runtimeMin(m?.opt("runtime"))), m?.str("ageRating")),
-                item.description) {
+                item.description, rt) {
                 when {
                     error != null && m == null -> Text("Não deu para abrir: $error", color = C.bad)
                     m == null -> Text("Carregando…", color = C.muted)
