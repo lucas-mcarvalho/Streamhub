@@ -18,6 +18,8 @@ const TOPICS: Topic[] = [
       <ul className="mt-2 space-y-1">
         <Li><B>Destaque do topo</B>: filmes e séries em alta, trocando sozinhos. “Assistir” abre a página do título.</Li>
         <Li><B>Continuar assistindo</B>: cada filme ou série que você começou, com a barra de progresso. Numa série, tocar já abre as fontes do episódio em que parou (ou do próximo). O “×” tira o título da fileira.</Li>
+        <Li><B>Recomendados</B>: sugestões a partir do que você assistiu e guardou na Minha lista.</Li>
+        <Li><B>Explorar por categoria</B>: escolha Filmes ou Séries e toque num gênero para ver o catálogo dele, com opções de ordem.</Li>
         <Li><B>Fileiras</B>: em alta, lançamentos, populares, filmes em português e alguns gêneros. “Ver tudo” abre a lista completa, que carrega mais ao rolar.</Li>
       </ul>
     </>,
@@ -37,6 +39,7 @@ const TOPICS: Topic[] = [
         <Li><B>“+”</B>: guarda o título na Minha lista.</Li>
         <Li><B>Temporadas e episódios</B>: com imagem, título, data e resumo. O ✓ verde marca os que você viu até o fim; a barrinha mostra onde parou. Episódios que ainda não estrearam aparecem apagados, com a data de estreia.</Li>
         <Li><B>Especiais</B> (temporada 0) ficam por último.</Li>
+        <Li><B>Parecidos</B>: no fim da página, outros filmes ou séries do mesmo tema.</Li>
       </ul>
     </>,
   },
@@ -83,7 +86,7 @@ const TOPICS: Topic[] = [
     id: 'atualizacao', icon: Download, title: 'Atualização', summary: 'Instalar a versão nova sem perder nada',
     body: <>
       <P>O app procura uma versão nova nas releases do projeto no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
-      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o StreamHub Filmes: permita, volte e toque em <B>Instalar</B>.</P>
+      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o app Filmes e Séries: permita, volte e toque em <B>Instalar</B>.</P>
       <P>A atualização instala por cima: a Minha lista, o progresso e os addons continuam.</P>
     </>,
   },
@@ -114,7 +117,7 @@ const TOPICS: Topic[] = [
         <Li><Pill tone="warn">torrent</Pill> <B>Torrentio</B>: filmes e séries em até 4K, inclusive os dublados dos sites brasileiros (Comando, BluDV, Mico-Leão). Tocam baixando no celular ou, com o TorBox, na hora.</Li>
         <Li><Pill tone="accent">legendas</Pill> <B>OpenSubtitles</B>: legendas em português para o player.</Li>
       </ul>
-      <P>Addons de links diretos com conta própria (como o FrostStream, que gera um link pessoal no site dele) também funcionam: cole o link do manifest em “Adicionar pelo link”.</P>
+      <P>Também já vêm configurados: <B>FrostStream, Torrentio TB, MediaFusion, Meteor, Comet e FenixFlix</B>.</P>
       <P>Para instalar outro, cole o link do manifest em “Adicionar pelo link”. O botão liga/desliga sem remover; as setas mudam a ordem; a lixeira remove.</P>
     </>,
   },

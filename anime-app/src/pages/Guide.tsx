@@ -18,6 +18,8 @@ const TOPICS: Topic[] = [
       <ul className="mt-2 space-y-1">
         <Li><B>Destaque do topo</B>: os mais comentados da semana, trocando sozinhos. “Assistir” abre a página do anime.</Li>
         <Li><B>Continuar assistindo</B>: cada anime que você começou, com a barra de progresso. Tocar continua do ponto exato; se o episódio acabou, já abre o próximo. O “×” tira o anime da fileira.</Li>
+        <Li><B>Recomendados</B>: sugestões a partir do que você assistiu e guardou na Minha lista.</Li>
+        <Li><B>Explorar por categoria</B>: toque num gênero para ver os animes dele, com opções de ordem.</Li>
         <Li><B>Em alta, Temporada, Populares e Mais bem avaliados</B>: “Ver tudo” abre a lista completa, que carrega mais ao rolar.</Li>
         <Li>As últimas fileiras vêm dos <B>catálogos dos addons</B> (como os lançamentos do AnimesFHD).</Li>
       </ul>
@@ -39,6 +41,7 @@ const TOPICS: Topic[] = [
         <Li><B>Sinopse</B>: traduzida para o português na hora (dá para ver o original em “Ver original”).</Li>
         <Li><B>Episódios</B>: com imagem, título e data. O ✓ verde marca os que você viu até o fim; a barrinha mostra onde parou. Séries longas são divididas em blocos de 50.</Li>
         <Li><B>Temporadas e relacionados</B>: a temporada seguinte, a anterior, filmes e especiais. No AniList cada temporada é uma página própria.</Li>
+        <Li><B>Animes parecidos</B>: no fim da página, sugestões do mesmo tema.</Li>
         <Li>Em animes em exibição aparece o dia e a hora do próximo episódio (já no seu fuso horário).</Li>
       </ul>
     </>,
@@ -85,7 +88,7 @@ const TOPICS: Topic[] = [
     id: 'atualizacao', icon: Download, title: 'Atualização', summary: 'Instalar a versão nova sem perder nada',
     body: <>
       <P>O app procura uma versão nova nas releases do projeto no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
-      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o StreamHub Anime: permita, volte e toque em <B>Instalar</B>.</P>
+      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o app Animes: permita, volte e toque em <B>Instalar</B>.</P>
       <P>A atualização instala por cima: a Minha lista, o progresso e os addons continuam.</P>
     </>,
   },
