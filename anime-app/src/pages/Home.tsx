@@ -34,7 +34,7 @@ function Hero({ items }: { items: Anime[] }) {
       <Img key={a.id} src={a.banner} className="absolute inset-0 h-full w-full scale-105" />
       <div className="fade-bottom absolute inset-0" />
       <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
-        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">Stream<span className="text-accent-400">Hub</span> Anime</span>
+        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">Sakura</span>
         <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur"><BookOpen size={14} />Guia</Link>
       </div>
       <div className="absolute inset-x-0 bottom-0 animate-rise px-4 pb-4" key={'t' + a.id}>

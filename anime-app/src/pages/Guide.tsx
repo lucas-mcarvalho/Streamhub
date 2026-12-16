@@ -84,7 +84,7 @@ const TOPICS: Topic[] = [
   {
     id: 'atualizacao', icon: Download, title: 'Atualização', summary: 'Instalar a versão nova sem perder nada',
     body: <>
-      <P>O app procura uma versão nova nas releases do StreamHub no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
+      <P>O app procura uma versão nova nas releases do projeto no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
       <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o StreamHub Anime: permita, volte e toque em <B>Instalar</B>.</P>
       <P>A atualização instala por cima: a Minha lista, o progresso e os addons continuam.</P>
     </>,

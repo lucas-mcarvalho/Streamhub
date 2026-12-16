@@ -19,8 +19,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (o app compara com ela ao procurar atualização)
-        versionCode = 11
-        versionName = (findProperty("appVersionName") as String?) ?: "0.10.0"
+        versionCode = 12
+        versionName = (findProperty("appVersionName") as String?) ?: "0.10.1"
     }
     signingConfigs {
         if (signing.isNotEmpty()) {

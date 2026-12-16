@@ -1,11 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Primeiro plano do ícone (área de 108dp, desenho dentro dos 66dp centrais): "play" arredondado com um brilho -->
+<!-- Primeiro plano do ícone (área de 108dp, desenho dentro dos 66dp centrais): garota de estilo anime -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#E50914"
-        android:pathData="M42,35.5 C42,32.4 45.4,30.5 48,32.1 L74.5,48.6 C77,50.2 77,53.8 74.5,55.4 L48,71.9 C45.4,73.5 42,71.6 42,68.5 Z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M34,30 L35.6,35.4 L41,37 L35.6,38.6 L34,44 L32.4,38.6 L27,37 L32.4,35.4 Z" />
-    <path android:fillColor="#FFFFFF" android:fillAlpha="0.7"
-        android:pathData="M77,68 L77.9,71.1 L81,72 L77.9,72.9 L77,76 L76.1,72.9 L73,72 L76.1,71.1 Z" />
+    <!-- cabelo (atrás) com as mechas compridas dos lados -->
+    <path android:fillColor="#3B2A6B"
+        android:pathData="M30,52 A24,25 0 1 1 78,52 L78,80 Q78,85 73,85 L69,85 L69,56 L39,56 L39,85 L35,85 Q30,85 30,80 Z" />
+    <!-- rosto -->
+    <path android:fillColor="#FFE3D1"
+        android:pathData="M36,56 A18,20 0 1 1 72,56 A18,20 0 1 1 36,56 Z" />
+    <!-- franja -->
+    <path android:fillColor="#4B3787"
+        android:pathData="M34,52 Q36,33 54,32 Q72,33 74,52 Q67,43 59,45 Q54,39 49,45 Q41,43 34,52 Z" />
+    <!-- olhos grandes -->
+    <path android:fillColor="#2B2F77" android:pathData="M42,58 a4,5.4 0 1,0 8,0 a4,5.4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#2B2F77" android:pathData="M58,58 a4,5.4 0 1,0 8,0 a4,5.4 0 1,0 -8,0 Z" />
+    <path android:fillColor="#5B8DEF" android:pathData="M43.5,60 a2.5,3.4 0 1,0 5,0 a2.5,3.4 0 1,0 -5,0 Z" />
+    <path android:fillColor="#5B8DEF" android:pathData="M59.5,60 a2.5,3.4 0 1,0 5,0 a2.5,3.4 0 1,0 -5,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M44,55.5 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M60,55.5 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 Z" />
+    <!-- bochechas e boca -->
+    <path android:fillColor="#FF8FB1" android:fillAlpha="0.6" android:pathData="M37,66 a3.2,2 0 1,0 6.4,0 a3.2,2 0 1,0 -6.4,0 Z" />
+    <path android:fillColor="#FF8FB1" android:fillAlpha="0.6" android:pathData="M64.6,66 a3.2,2 0 1,0 6.4,0 a3.2,2 0 1,0 -6.4,0 Z" />
+    <path android:fillColor="#C2456B" android:pathData="M51,69 Q54,73 57,69 Q54,70.6 51,69 Z" />
+    <!-- flor de cerejeira no cabelo -->
+    <path android:fillColor="#FF8FB1"
+        android:pathData="M70,36 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M69,40.5 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M74,41 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+    <path android:fillColor="#FFF3A3" android:pathData="M72.2,39.2 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 Z" />
 </vector>
