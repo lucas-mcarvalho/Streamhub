@@ -1,2 +1,4 @@
 node_modules/
 *.tsbuildinfo
+# addons com links pessoais (gerado por scripts/export-personal-addons.sh): só entram no APK
+personal-addons.json

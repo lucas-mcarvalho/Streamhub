@@ -5,6 +5,7 @@ import { score, streamAddons, streamsFor, subtitles as findSubtitles, type Addon
 import { checkSource, cachedCheck, type Check, type Verdict } from '../lib/check'
 import { play, type Skip } from '../lib/player'
 import { fmtRate, startTorrent, stopTorrent, torrentHash, torrentStatus, torrentSupported, type TorrentStatus } from '../lib/torrent'
+import { isDesktop } from '../lib/native'
 import { getSettings, load, save } from '../lib/store'
 import { cachedHashes, torboxKey, torboxLink } from '../lib/torbox'
 import { btn, btnGhost, Chip, Pill, Sheet, Spinner } from './ui'
@@ -184,7 +185,7 @@ function TorrentInfo({ s }: { s: Source }) {
       </div>
       {s.seeders != null && s.seeders < 5 && <p className="flex gap-2 text-amber-500"><AlertTriangle size={14} className="mt-0.5 shrink-0" />Poucas pessoas compartilhando: pode demorar ou travar.</p>}
       {s.codec === 'HEVC' && <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />HEVC (H.265): celulares recentes tocam pelo hardware; nos antigos, prefira H.264.</p>}
-      <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />No 4G, usa os seus dados (o tamanho acima, mais um pouco de envio).</p>
+      {!isDesktop && <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />No 4G, usa os seus dados (o tamanho acima, mais um pouco de envio).</p>}
     </div>
   )
 }
@@ -193,7 +194,7 @@ function TorrentInfo({ s }: { s: Source }) {
  * Painel com as fontes dos addons para um episódio (ou filme). As de cada addon aparecem assim que ele responde.
  * {@code autoAddon}: ao vir do episódio anterior, toca sozinho a melhor fonte deste addon.
  */
-export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCtx; onClose: () => void; autoAddon?: string }) {
+export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }: { ctx: WatchCtx; onClose: () => void; autoAddon?: string; inline?: boolean }) {
   const settings = getSettings()
   const addons = useMemo(() => streamAddons(), [])
   const [results, setResults] = useState<Record<string, AddonResult>>({})
@@ -209,6 +210,8 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
   const [tb, setTb] = useState<Set<string>>(new Set())
   const tbOn = !!torboxKey()
   const openNow = useRef<() => void>()
+  // na página (computador), "fechar" só volta para a tabela
+  const onClose = () => { if (!inline) return close_(); setPicked(undefined); setCheck(undefined); setTbPhase(undefined); setTphase(undefined); setStarting(false) }
   const cancelled = useRef(false)
   /** torrent começando (ainda não entregue ao player): se o painel sumir, ele é cancelado */
   const torrentBusy = useRef<string | false>(false)
@@ -386,11 +389,12 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
       .finally(() => setChecking(false))
   }
 
+  let sheet: JSX.Element | null = null
   if (picked) {
     const isTb = instant(picked)
     const isT = picked.kind === 'TORRENT' && !isTb
     const close = () => { cancelled.current = true; if (tphase) cancelTorrent(); onClose() }
-    return (
+    sheet = (
       <Sheet title={ctx.title} subtitle={ctx.label} onClose={close}>
         <p className="mb-3 line-clamp-3 break-words text-xs text-muted"><b className="text-fg">{picked.addon}</b> · {picked.description || picked.name}</p>
         {picked.noPtbr && (
@@ -427,10 +431,10 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
       </Sheet>
     )
   }
+  if (sheet && !inline) return sheet
 
-  return (
-    <Sheet title={ctx.title} subtitle={ctx.label} onClose={onClose} tall>
-      {addons.length === 0 ? (
+  const list = (
+      addons.length === 0 ? (
         <div className="rounded-2xl border border-line/60 bg-surface p-4 text-sm">
           <p className="flex items-center gap-2 font-semibold"><Puzzle size={16} className="text-accent-400" />Nenhum addon de fontes instalado</p>
           <p className="mt-1 text-muted">Os vídeos vêm dos addons. Instale um na aba Addons (há sugestões prontas).</p>
@@ -450,7 +454,7 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
             <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
           )}
           {autoAddon && !autoDone.current && <Spinner label="Abrindo o próximo episódio…" />}
-          {shown.length > 0 ? <ul className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} onPick={() => pick(s)} />)}</ul>
+          {shown.length > 0 ? inline ? <SourceTable sources={shown} instant={instant} onPick={pick} /> : <ul className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} onPick={() => pick(s)} />)}</ul>
             : pending.length === 0 && (
               <div className="rounded-2xl border border-line/60 bg-surface p-4 text-sm text-muted">
                 {playable.length ? 'Nenhuma fonte com esse filtro.' : (ctx.episode != null ? 'Os addons não encontraram fontes para este episódio.' : 'Os addons não encontraram fontes para este filme.')}
@@ -466,8 +470,33 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
           )}
           <p className="mt-4 text-[11px] text-muted">Toque numa fonte: o app testa a velocidade e a resolução real antes de tocar.{tbOn ? ' ⚡ TorBox: torrent já pronto no TorBox, toca na hora por link direto.' : ''}</p>
         </>
-      )}
-    </Sheet>
+      )
+  )
+  if (inline) return <><h2 className="display mb-3 text-2xl">Fontes</h2>{list}{sheet}</>
+  return <Sheet title={ctx.title} subtitle={ctx.label} onClose={onClose} tall>{list}</Sheet>
+}
+
+/** As fontes em tabela, como no desenho do computador: qualidade, fonte, áudio, tamanho e estabilidade. */
+function SourceTable({ sources, instant, onPick }: { sources: Source[]; instant: (s: Source) => boolean; onPick: (s: Source) => void }) {
+  const cols = 'grid grid-cols-[64px_minmax(0,1fr)_130px_80px_120px_96px] items-center gap-3 px-3'
+  const state = { OK: ['Estável', 'bg-emerald-400'], ATENCAO: ['Com ressalvas', 'bg-amber-400'], INSTAVEL: ['Instável', 'bg-red-500'], OFFLINE: ['Fora do ar', 'bg-red-500'] } as Record<string, string[]>
+  return (
+    <ul className="space-y-2">
+      <li className={cols + ' text-[10px] uppercase tracking-wider text-muted'}><span>Qualidade</span><span>Fonte</span><span>Áudio / legenda</span><span>Tamanho</span><span>Estabilidade</span></li>
+      {sources.map((s, i) => {
+        const [label, dot] = state[cachedCheck(s.key)?.verdict ?? ''] ?? ['Não testada', 'bg-line']
+        return (
+          <li key={s.key} className={cols + ' rounded-lg border bg-surface py-2.5 text-xs ' + (i === 0 ? 'border-accent-500' : 'border-transparent')}>
+            <span className="justify-self-start rounded bg-surface2 px-2 py-1 font-bold">{s.resolution >= 2160 ? '4K' : s.resolution ? `${s.resolution}p` : '—'}</span>
+            <span className="min-w-0"><b className="block truncate text-[13px]">{s.addon}{instant(s) ? ' ⚡' : ''}</b><span className="block truncate text-muted">{s.description || s.name}</span></span>
+            <span className="text-muted">{s.dub ? 'Dublado' : s.ptbr ? 'Legenda PT-BR' : '—'}</span>
+            <span className="text-muted">{s.sizeBytes ? (s.sizeBytes / 1e9 >= 1 ? `${(s.sizeBytes / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.round(s.sizeBytes / 1e6)} MB`) : '—'}</span>
+            <span className="flex items-center gap-1.5 text-muted"><span className={'h-2 w-2 rounded-full ' + dot} />{label}</span>
+            <button className={(i === 0 ? btn : btnGhost) + ' py-2 text-xs'} onClick={() => onPick(s)}><Play size={13} className="fill-current" />Assistir</button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

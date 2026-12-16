@@ -1,3 +1,4 @@
+import { isDesktop } from '../lib/native'
 import { useState } from 'react'
 import { BookOpen, Check, Palette, PlayCircle, Puzzle } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
@@ -11,8 +12,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const steps = [
     <div key={0} className="animate-rise">
       <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-500 text-onaccent shadow-2xl shadow-accent-500/40"><PlayCircle size={42} /></div>
-      <h1 className="mt-6 text-center text-3xl font-black">Stream<span className="text-accent-400">Hub</span> Filmes</h1>
-      <p className="mt-3 text-center text-sm text-muted">Filmes e séries, dublados ou legendados, direto no celular.</p>
+      <h1 className="mt-6 text-center text-3xl font-black">Filmes e Séries</h1>
+      <p className="mt-3 text-center text-sm text-muted">Filmes e séries, dublados ou legendados, direto no {isDesktop ? 'computador' : 'celular'}.</p>
       <ul className="mt-8 space-y-4 text-sm">
         <li className="flex gap-3"><PlayCircle className="shrink-0 text-accent-400" size={20} /><span><b>Catálogo em português</b>: em alta, lançamentos, gêneros, temporadas e episódios.</span></li>
         <li className="flex gap-3"><Puzzle className="shrink-0 text-accent-400" size={20} /><span><b>Addons</b> encontram os vídeos. Já vêm instalados o Torrentio (com os sites brasileiros de dublados) e as legendas.</span></li>

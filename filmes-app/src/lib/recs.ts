@@ -66,3 +66,6 @@ export async function rows(): Promise<RecRow[]> {
   src.forEach((s, i) => { if (lists[i].length) out.push({ key: `rec:${s.type}|${s.id}`, title: `Porque você assistiu ${s.title}`, items: lists[i].slice(0, 20) }) })
   return out
 }
+
+/** Filmes ou séries parecidos com {@code src} (mesmos gêneros no catálogo do TMDB), sem o que já foi visto ou guardado. */
+export const similar = (src: RecSource) => forTitle(src, known()).then((l) => l.filter((x) => norm(x.name) !== norm(src.title)).slice(0, 20))

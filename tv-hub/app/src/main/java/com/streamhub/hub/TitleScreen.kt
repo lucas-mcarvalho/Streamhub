@@ -27,6 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -56,8 +59,11 @@ fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
 }
 
 @Composable
-fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: String?, rt: String? = null, buttons: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
+fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: String?, rt: String? = null, credits: String? = null, buttons: @Composable () -> Unit) {
+    // ao voltar o foco para os botões, rola até o topo: senão só o botão aparece e o título e a sinopse ficam cortados
+    val list = LocalEntry.current.list("detail")
+    val scope = rememberCoroutineScope()
+    Column(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { kotlinx.coroutines.delay(120); list.animateScrollToItem(0) } }.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
         if (logo != null) {
             Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false, alignStart = true)
         } else {
@@ -68,6 +74,10 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
         if (description != null) {
             Spacer(Modifier.height(12.dp))
             Text(description, style = MaterialTheme.typography.bodyMedium, color = C.fg.copy(alpha = 0.88f), maxLines = 5, overflow = TextOverflow.Ellipsis)
+        }
+        if (credits != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(credits, style = MaterialTheme.typography.bodyMedium, color = C.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
@@ -141,6 +151,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
             Ep(v.optString("id"), s, e, v.str("name") ?: v.str("title"), Images.still(v.str("thumbnail")), v.str("overview") ?: v.str("description"), v.str("released"))
         }.sortedWith(compareBy({ if (it.season == 0) 9999 else it.season }, { it.episode }))
     }
+    val cast = remember(m) { castOf(m) }
     val imdb = m?.str("imdb_id") ?: m?.str("id")?.takeIf { it.startsWith("tt") } ?: base.id.takeIf { it.startsWith("tt") }
     // nota do Rotten Tomatoes ao lado da do IMDb (precisa da chave do OMDb em Ajustes)
     var rt by remember(imdb) { mutableStateOf<String?>(null) }
@@ -194,7 +205,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
     DetailScaffold(item.backdrop) {
         item("header") {
             DetailHeader(item, Images.logo(m?.str("logo")), listOfNotNull(Fmt.minutes(runtimeMin(m?.opt("runtime"))), m?.str("ageRating")),
-                item.description, rt) {
+                item.description, rt, creditsLine(m)) {
                 when {
                     error != null && m == null -> Text("Não deu para abrir: $error", color = C.bad)
                     m == null -> Text("Carregando…", color = C.muted)
@@ -249,6 +260,8 @@ fun TitleScreen(base: Item, resume: Boolean) {
                 }
             }
         }
+        item("cast") { CastRow(cast) }
+        item("similar") { SimilarRow(item) }
         item("pad") { Spacer(Modifier.height(120.dp)) }
     }
 }

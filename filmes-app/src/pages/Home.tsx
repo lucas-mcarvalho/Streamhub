@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { BookOpen, Play, Plus, Check, X } from 'lucide-react'
 import { catalog, catalogs, type MetaPreview } from '../lib/addons'
-import { browseLink, findCatalog, ROWS, rowPage, type RowDef } from '../lib/catalog'
+import { browseLink, findCatalog, genres, ROWS, rowPage, type Kind, type RowDef } from '../lib/catalog'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { metaPoster, Row, titleLink } from '../components/cards'
-import { btn, btnGhost, Img, Notice } from '../components/ui'
+import { btn, btnGhost, Chip, Img, Notice } from '../components/ui'
 import { UpdateBanner } from '../components/Update'
 import { rows as recRows, type RecRow } from '../lib/recs'
 
@@ -29,7 +29,7 @@ function Hero({ items }: { items: MetaPreview[] }) {
       <Img key={a.id} src={a.background} className="absolute inset-0 h-full w-full scale-105" />
       <div className="fade-bottom absolute inset-0" />
       <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
-        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">Stream<span className="text-accent-400">Hub</span> Filmes</span>
+        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">Filmes e Séries</span>
         <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur"><BookOpen size={14} />Guia</Link>
       </div>
       <div className="absolute inset-x-0 bottom-0 animate-rise px-4 pb-4" key={'t' + a.id}>
@@ -90,6 +90,26 @@ function RecsRows() {
   ))}</>
 }
 
+/** Categorias para escolher o que assistir: abre todos os títulos do gênero (com a ordem). */
+function CategoryRow() {
+  const nav = useNavigate()
+  const [kind, setKind] = useState<Kind>('movie')
+  const list = genres(kind)
+  if (!list.length) return null
+  return (
+    <section className="mt-6">
+      <div className="mb-2 flex items-center gap-3 px-4">
+        <h2 className="text-[17px] font-bold">Explorar por categoria</h2>
+        <Chip on={kind === 'movie'} onClick={() => setKind('movie')}>Filmes</Chip>
+        <Chip on={kind === 'series'} onClick={() => setKind('series')}>Séries</Chip>
+      </div>
+      <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-1">
+        {list.map((g) => <Chip key={g} onClick={() => nav(browseLink({ type: kind, catalog: 'tmdb.top', genre: g, title: g }))}>{g}</Chip>)}
+      </div>
+    </section>
+  )
+}
+
 function CatalogRow({ r }: { r: RowDef }) {
   const [items, setItems] = useState<MetaPreview[]>()
   const [failed, setFailed] = useState(false)
@@ -133,6 +153,7 @@ export default function Home() {
       <UpdateBanner />
       <ContinueRow />
       <RecsRows />
+      {tmdb && <CategoryRow />}
       {tmdb && ROWS.map((r) => <CatalogRow key={r.key} r={r} />)}
       {others.slice(0, 8).map(({ i }) => <AddonRow key={i} i={i} />)}
       <p className="px-4 pb-4 pt-8 text-center text-[11px] text-muted">Catálogo: The Movie Database · Vídeos: seus addons</p>

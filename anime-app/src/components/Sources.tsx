@@ -1,3 +1,4 @@
+import { isDesktop } from '../lib/native'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, AlertTriangle, CheckCircle2, Clock, Gauge, HardDrive, Info, Loader2, Magnet, MonitorPlay, Move, Play, Puzzle, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, Users, WifiOff, Zap } from 'lucide-react'
@@ -186,7 +187,7 @@ function TorrentInfo({ s }: { s: Source }) {
       </div>
       {s.seeders != null && s.seeders < 5 && <p className="flex gap-2 text-amber-500"><AlertTriangle size={14} className="mt-0.5 shrink-0" />Poucas pessoas compartilhando: pode demorar ou travar.</p>}
       {s.codec === 'HEVC' && <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />HEVC (H.265): celulares recentes tocam pelo hardware; nos antigos, prefira H.264.</p>}
-      <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />No 4G, usa os seus dados (o tamanho acima, mais um pouco de envio).</p>
+      {!isDesktop && <p className="flex gap-2 text-xs text-muted"><Info size={13} className="mt-0.5 shrink-0" />No 4G, usa os seus dados (o tamanho acima, mais um pouco de envio).</p>}
     </div>
   )
 }

@@ -101,17 +101,16 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
                               (indexadores)   (downloads)   Sonarr / Radarr
 ```
 
-Monólito modular em Java 21 (`backend/src/main/java/com/streamhub`):
+Monólito modular em Java 21, dividido em módulos Maven (`backend/`):
 
-| Módulo | Responsabilidade |
-|---|---|
-| `config` | segurança, tratamento de erros, criptografia de credenciais, utilitários |
-| `integrations` | clientes de Prowlarr, qBittorrent, Sonarr/Radarr e Jellyfin; resolução das conexões |
-| `catalog` | TMDB e AniList, gêneros, elenco, correspondência de pastas com o catálogo |
-| `indexer` / `search` | gerenciamento de indexadores e busca de releases |
-| `storage` | raízes, locais registrados, validação de caminhos e espaço em disco |
-| `download` | envio ao qBittorrent, sincronização e fluxo em tempo real |
-| `library` | varredura de arquivos, streaming com `Range`, conversão, legendas e exclusão |
+| Módulo | Pacotes | Responsabilidade |
+|---|---|---|
+| `core` | `config`, `storage`, `release`, `integrations` (ajustes) | segurança, erros, criptografia, locais de armazenamento, interpretação de nomes de release e as interfaces `PartialFiles`, `DownloadedRefs` e `ServiceCheck` que ligam os módulos |
+| `streaming` | `addon`, `catalog`, `subtitle`, `library` | addons Stremio, catálogo (TMDB/AniList), legendas, biblioteca e streaming com `Range` (Jellyfin e TMDB também ficam aqui) |
+| `downloads` | `download`, `indexer`, `search` | indexadores (Prowlarr), busca de torrents, qBittorrent, Sonarr/Radarr e assistir enquanto baixa |
+| `app` | `StreamhubApplication` | junta tudo: aplicação, `application.yml` e migrações do banco |
+
+Dependências: `core` ← `streaming` ← `downloads` ← `app`. O `streaming` não conhece o `downloads`; ele usa as interfaces do `core`, então funciona (como catálogo de addons) mesmo sem o módulo de downloads.
 
 Frontend em `frontend/` (React, TypeScript, Vite, Tailwind, Framer Motion, Lucide).
 
@@ -357,18 +356,35 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 | `POST /api/addons/play` · `POST /api/addons/play/{id}/check` | sessão de reprodução · verificação de estabilidade e qualidade |
 | `GET /api/addons/stream/{id}[/transcode\|/subtitle/{n}]` | reprodução da fonte do addon (proxy/conversão, token assinado) |
 
+## Apps de computador (Linux e Windows)
+
+**Filmes e Séries** e **Animes** em janela nativa (Tauri), sem precisar do servidor. O programa é o mesmo (`desktop/`); a interface de computador de cada um está em `filmes-app/src/desktop/` e `anime-app/src/desktop/`. O player é do próprio app (vídeo na janela, com áudio e legendas), e os torrents tocam enquanto baixam (`librqbit`) e são apagados ao fechar.
+
+```bash
+./scripts/build-filmes-linux.sh     # compila com Docker → desktop/dist/filmes-e-series
+./scripts/build-animes-linux.sh     # → desktop/dist/animes
+./scripts/install-filmes-linux.sh   # põe no menu de aplicativos do seu usuário
+./scripts/install-animes-linux.sh
+./scripts/build-windows.sh          # os dois .exe → desktop/dist/
+```
+
+- **Linux:** precisa de `webkit2gtk-4.1`, `ffmpeg` e dos plugins do GStreamer (`gst-libav`, `gst-plugins-good` e `gst-plugins-bad`).
+- **Windows:** precisa do WebView2 (já vem no Windows 10/11 atualizado). O player usa os codecs do WebView2: fontes com áudio AC3, EAC3 ou DTS podem ficar sem som, e legendas dentro do vídeo podem não aparecer.
+
+Os apps de computador ainda não se atualizam sozinhos. Se existir `filmes-app/personal-addons.json`, as chaves ficam dentro do programa de Filmes e Séries.
+
 ## Desenvolvimento
 
 ```bash
 # backend (Java 21)
 cd backend && ./mvnw test
-./mvnw spring-boot:run            # precisa do PostgreSQL (suba só o `postgres` do compose)
+./mvnw -pl app -am spring-boot:run   # precisa do PostgreSQL (suba só o `postgres` do compose)
 
 # frontend (Node 22)
 cd frontend && npm install && npm run dev
 ```
 
-O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (variável `API_URL`). As migrações do banco ficam em `backend/src/main/resources/db/migration`.
+O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (variável `API_URL`). As migrações do banco ficam em `backend/app/src/main/resources/db/migration`.
 
 ## Solução de problemas
 

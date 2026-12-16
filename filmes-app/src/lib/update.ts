@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './http'
-import { appVersion, isNative, nativeCall } from './native'
+import { appVersion, isDesktop, isNative, nativeCall } from './native'
 import { load, save } from './store'
 
 /**
- * Atualização do app pelas releases do GitHub: acha a mais nova com o APK do StreamHub Filmes, compara com a versão
+ * Atualização do app pelas releases do GitHub: acha a mais nova com o APK do app Filmes e Séries, compara com a versão
  * instalada, baixa (conferindo o SHA-256 que o GitHub informa) e abre o instalador do Android.
  */
 
@@ -74,7 +74,7 @@ export const currentVersion = () => appVersion()
 
 /** Procura atualização. Sem {@code force}, no máximo a cada 12 h (a abertura do app chama assim). */
 export async function checkUpdate(force = false) {
-  if (!isNative) return
+  if (!isNative || isDesktop) return
   if (!force && Date.now() - load<number>(CHECKED, 0) < EVERY) return
   if (state.step === 'checking' || state.step === 'downloading') return
   set({ step: 'checking' })

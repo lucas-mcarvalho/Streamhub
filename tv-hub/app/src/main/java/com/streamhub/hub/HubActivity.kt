@@ -78,6 +78,8 @@ class HubActivity : ComponentActivity() {
                             is Screen.Title -> TitleScreen(s.item, s.resume)
                             is Screen.Anime -> AnimeScreen(s.item, s.resume)
                             is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon)
+                            is Screen.Category -> CategoryScreen(s.kind, s.genre)
+                            Screen.Guide -> GuideScreen()
                         }
                     }
                 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, X } from 'lucide-react'
 import { GENRES, genrePt, list, type Anime } from '../lib/anilist'
-import { catalog, catalogs, searchable, type MetaPreview } from '../lib/addons'
+import { catalog, searchCatalogs, type MetaPreview } from '../lib/addons'
 import { animePoster, Grid, metaPoster, PageHeader } from '../components/cards'
 import { Chip, input, Notice, Spinner } from '../components/ui'
 
@@ -11,6 +11,7 @@ export default function Search() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const genre = params.get('g') ?? ''
+  const sort = (['POPULARITY_DESC', 'SCORE_DESC', 'TRENDING_DESC'].includes(params.get('s') ?? '') ? params.get('s') : 'POPULARITY_DESC') as 'POPULARITY_DESC' | 'SCORE_DESC' | 'TRENDING_DESC'
   const [text, setText] = useState(q)
   const [anime, setAnime] = useState<Anime[]>()
   const [fromAddons, setFromAddons] = useState<MetaPreview[]>([])
@@ -26,10 +27,10 @@ export default function Search() {
     setError(undefined); setAnime(undefined); setFromAddons([])
     if (!q && !genre) { list({ sort: 'TRENDING_DESC', perPage: 30, page: 2 }).then(setAnime).catch((e) => setError((e as Error).message)); return }
     let alive = true
-    list({ sort: q ? 'SEARCH_MATCH' : 'POPULARITY_DESC', search: q || undefined, genre: genre || undefined, perPage: 30 })
+    list({ sort: q ? 'SEARCH_MATCH' : sort, search: q || undefined, genre: genre || undefined, perPage: 30 })
       .then((r) => alive && setAnime(r)).catch((e) => alive && setError((e as Error).message))
     if (q) {
-      for (const c of catalogs().filter((c) => searchable(c.catalog))) {
+      for (const c of searchCatalogs()) {
         catalog(c.addon, c.catalog, q).then((m) => alive && setFromAddons((prev) => {
           const seen = new Set(prev.map((x) => x.type + x.id))
           return [...prev, ...m.filter((x) => !seen.has(x.type + x.id)).slice(0, 18)]
@@ -37,7 +38,7 @@ export default function Search() {
       }
     }
     return () => { alive = false }
-  }, [q, genre])
+  }, [q, genre, sort])
 
   return (
     <div className="animate-fade">
@@ -56,7 +57,12 @@ export default function Search() {
           {GENRES.map((g) => <Chip key={g} on={genre === g} onClick={() => setParams({ g })}>{genrePt(g)}</Chip>)}
         </div>
       )}
-      <h2 className="px-4 pb-2 pt-5 text-sm font-bold text-muted">{q ? `Resultados para “${q}”` : genre ? `Populares em ${genrePt(genre)}` : 'Descubra'}</h2>
+      {!q && genre && (
+        <div className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto px-4">
+          {([['POPULARITY_DESC', 'Populares'], ['SCORE_DESC', 'Mais bem avaliados'], ['TRENDING_DESC', 'Em alta']] as const).map(([v, label]) => <Chip key={v} on={sort === v} onClick={() => setParams({ g: genre, s: v })}>{label}</Chip>)}
+        </div>
+      )}
+      <h2 className="px-4 pb-2 pt-5 text-sm font-bold text-muted">{q ? `Resultados para “${q}”` : genre ? `${{ POPULARITY_DESC: 'Populares', SCORE_DESC: 'Mais bem avaliados', TRENDING_DESC: 'Em alta' }[sort]} em ${genrePt(genre)}` : 'Descubra'}</h2>
       {error ? <div className="px-4"><Notice text={error} /></div>
         : !anime ? <Spinner />
         : anime.length ? <Grid>{anime.map((a) => animePoster(a, true))}</Grid>

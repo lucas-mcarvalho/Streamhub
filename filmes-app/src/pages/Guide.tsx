@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv, Zap } from 'lucide-react'
 import { PageHeader } from '../components/cards'
+import { isDesktop } from '../lib/native'
 import { card, Pill } from '../components/ui'
 
 type Topic = { id: string; icon: typeof Home; title: string; summary: string; body: ReactNode }
@@ -11,6 +12,16 @@ const Li = ({ children }: { children: ReactNode }) => <li className="ml-4 list-d
 const B = ({ children }: { children: ReactNode }) => <b className="font-semibold text-fg">{children}</b>
 
 const TOPICS: Topic[] = [
+  ...(isDesktop ? [{
+    id: 'computador', icon: Tv, title: 'No computador', summary: 'Player, teclado e o que muda em relação ao celular',
+    body: <ul className="mt-2 space-y-1">
+      <Li>O vídeo abre no <B>player do próprio app</B>. <B>Espaço</B> pausa, <B>← →</B> voltam e avançam 10 s, <B>↑ ↓</B> mudam o volume, <B>F</B> ou clique duplo põe em tela cheia e <B>M</B> tira o som.</Li>
+      <Li>Os botões de baixo trocam o <B>áudio</B> e a <B>legenda</B>; numa legenda baixada dá para ajustar o atraso.</Li>
+      <Li>Numa série, <B>N</B> vai para o próximo episódio. <B>Esc</B> sai da tela cheia e, depois, fecha o player.</Li>
+      <Li>No app, <B>Esc</B> ou <B>Alt + ←</B> volta para a tela anterior.</Li>
+      <Li>Onde o guia fala em celular ou em toque, vale o computador e o clique.</Li>
+    </ul>,
+  }] : []),
   {
     id: 'inicio', icon: Home, title: 'Início', summary: 'A vitrine: o que está em alta e de onde você parou',
     body: <>
@@ -18,6 +29,8 @@ const TOPICS: Topic[] = [
       <ul className="mt-2 space-y-1">
         <Li><B>Destaque do topo</B>: filmes e séries em alta, trocando sozinhos. “Assistir” abre a página do título.</Li>
         <Li><B>Continuar assistindo</B>: cada filme ou série que você começou, com a barra de progresso. Numa série, tocar já abre as fontes do episódio em que parou (ou do próximo). O “×” tira o título da fileira.</Li>
+        <Li><B>Recomendados</B>: sugestões a partir do que você assistiu e guardou na Minha lista.</Li>
+        <Li><B>Explorar por categoria</B>: escolha Filmes ou Séries e toque num gênero para ver o catálogo dele, com opções de ordem.</Li>
         <Li><B>Fileiras</B>: em alta, lançamentos, populares, filmes em português e alguns gêneros. “Ver tudo” abre a lista completa, que carrega mais ao rolar.</Li>
       </ul>
     </>,
@@ -37,6 +50,7 @@ const TOPICS: Topic[] = [
         <Li><B>“+”</B>: guarda o título na Minha lista.</Li>
         <Li><B>Temporadas e episódios</B>: com imagem, título, data e resumo. O ✓ verde marca os que você viu até o fim; a barrinha mostra onde parou. Episódios que ainda não estrearam aparecem apagados, com a data de estreia.</Li>
         <Li><B>Especiais</B> (temporada 0) ficam por último.</Li>
+        <Li><B>Parecidos</B>: no fim da página, outros filmes ou séries do mesmo tema.</Li>
       </ul>
     </>,
   },
@@ -82,8 +96,8 @@ const TOPICS: Topic[] = [
   {
     id: 'atualizacao', icon: Download, title: 'Atualização', summary: 'Instalar a versão nova sem perder nada',
     body: <>
-      <P>O app procura uma versão nova nas releases do StreamHub no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
-      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o StreamHub Filmes: permita, volte e toque em <B>Instalar</B>.</P>
+      <P>O app procura uma versão nova nas releases do projeto no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
+      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o app Filmes e Séries: permita, volte e toque em <B>Instalar</B>.</P>
       <P>A atualização instala por cima: a Minha lista, o progresso e os addons continuam.</P>
     </>,
   },
@@ -114,7 +128,7 @@ const TOPICS: Topic[] = [
         <Li><Pill tone="warn">torrent</Pill> <B>Torrentio</B>: filmes e séries em até 4K, inclusive os dublados dos sites brasileiros (Comando, BluDV, Mico-Leão). Tocam baixando no celular ou, com o TorBox, na hora.</Li>
         <Li><Pill tone="accent">legendas</Pill> <B>OpenSubtitles</B>: legendas em português para o player.</Li>
       </ul>
-      <P>Addons de links diretos com conta própria (como o FrostStream, que gera um link pessoal no site dele) também funcionam: cole o link do manifest em “Adicionar pelo link”.</P>
+      <P>Também já vêm configurados: <B>FrostStream, Torrentio TB, MediaFusion, Meteor, Comet e FenixFlix</B>.</P>
       <P>Para instalar outro, cole o link do manifest em “Adicionar pelo link”. O botão liga/desliga sem remover; as setas mudam a ordem; a lixeira remove.</P>
     </>,
   },
@@ -133,7 +147,7 @@ const TOPICS: Topic[] = [
       <Li><B>Tamanho da legenda</B>: pequena, média ou grande.</Li>
       <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes (os que estão prontos no TorBox aparecem sempre).</Li>
       <Li><B>TorBox</B>: a chave da sua assinatura, para os torrents prontos lá tocarem na hora.</Li>
-      <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>
+      {!isDesktop && <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>}
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
     </ul>,
   },
@@ -164,7 +178,7 @@ export default function Guide() {
           <p className="text-sm text-fg/85"><B>Em resumo:</B> o catálogo vem do The Movie Database; ao tocar em Assistir, o app pergunta aos seus addons onde o vídeo está, testa a fonte que você escolher e toca no player do celular, dublado ou com legenda em português.</p>
         </div>
         <ul className="mt-4 space-y-2 pb-6">
-          {TOPICS.map((t) => {
+          {TOPICS.filter((t) => !(isDesktop && t.id === 'atualizacao')).map((t) => {
             const isOpen = open === t.id
             return (
               <li key={t.id} id={t.id} className={card + ' scroll-mt-20 overflow-hidden'}>

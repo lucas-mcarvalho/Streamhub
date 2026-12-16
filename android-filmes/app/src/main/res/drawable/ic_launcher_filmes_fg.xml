@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Primeiro plano do ícone (área de 108dp, desenho dentro dos 66dp centrais): claquete com "play" -->
+<!-- Primeiro plano do ícone (área de 108dp, desenho dentro dos 66dp centrais): balde de pipoca -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- haste de cima, levemente aberta, com listras -->
-    <path android:fillColor="#2563EB"
-        android:pathData="M30.5,39 L77.5,30.8 L78.9,38.7 L31.9,46.9 Z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M40,37.34 L46,36.3 L42,45.14 L36,46.18 Z M53,35.07 L59,34.02 L55,42.87 L49,43.92 Z M66,32.8 L72,31.76 L68,40.6 L62,41.65 Z" />
-    <!-- corpo -->
-    <path android:fillColor="#2563EB"
-        android:pathData="M34,47 L74,47 C76.2,47 78,48.8 78,51 L78,72 C78,74.2 76.2,76 74,76 L34,76 C31.8,76 30,74.2 30,72 L30,51 C30,48.8 31.8,47 34,47 Z" />
-    <!-- play -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M49,54.6 C49,53.4 50.3,52.7 51.3,53.3 L62.2,60.2 C63.1,60.8 63.1,62.2 62.2,62.8 L51.3,69.7 C50.3,70.3 49,69.6 49,68.4 Z" />
+    <path android:fillColor="#FDE68A" android:pathData="M33,47 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 Z" />
+    <path android:fillColor="#FDE68A" android:pathData="M61,48 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 Z" />
+    <path android:fillColor="#FFF7CC" android:pathData="M39,41 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
+    <path android:fillColor="#FFF7CC" android:pathData="M53,41 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
+    <path android:fillColor="#FFFBE0" android:pathData="M46,46 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
+    <!-- balde listrado -->
+    <path android:fillColor="#FFFFFF" android:pathData="M37,52 L71,52 L67,85 L41,85 Z" />
+    <path android:fillColor="#E11D48"
+        android:pathData="M42,52 L48,52 L47,85 L43,85 Z M52,52 L58,52 L57.4,85 L52.6,85 Z M62,52 L68,52 L67.4,85 L63,85 Z" />
+    <path android:fillColor="#E11D48" android:pathData="M35,50 L73,50 Q74,50 74,51 L74,54 Q74,55 73,55 L35,55 Q34,55 34,54 L34,51 Q34,50 35,50 Z" />
 </vector>

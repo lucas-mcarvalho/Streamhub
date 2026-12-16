@@ -1,0 +1,13 @@
+{
+  "productName": "Animes",
+  "identifier": "com.streamhub.anime.desktop",
+  "build": {
+    "frontendDist": "../dist-web-anime"
+  },
+  "bundle": {
+    "icon": [
+      "icons/animes.png",
+      "icons/animes.ico"
+    ]
+  }
+}

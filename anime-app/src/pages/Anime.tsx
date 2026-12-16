@@ -8,7 +8,8 @@ import {
 import { HISTORY_KEY, LIST_KEY, POS_KEY, WATCHED_KEY, getSettings, load, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
-import { Row, Poster } from '../components/cards'
+import { animePoster, Row, Poster } from '../components/cards'
+import { similar } from '../lib/recs'
 import { btn, btnGhost, Chip, Img, Notice, Pill, Spinner } from '../components/ui'
 
 const PAGE = 50
@@ -54,6 +55,14 @@ function EpisodeRow({ n, info, watched, progress, onPlay }: { n: number; info?: 
       </button>
     </li>
   )
+}
+
+/** "Animes parecidos": as recomendações da comunidade da AniList para este título. */
+function Similar({ id }: { id: number }) {
+  const [items, setItems] = useState<Anime[]>()
+  useEffect(() => { setItems(undefined); similar(id).then(setItems).catch(() => setItems([])) }, [id])
+  if (!items?.length) return null
+  return <Row title="Animes parecidos">{items.map((x) => animePoster(x))}</Row>
 }
 
 export default function AnimePage() {
@@ -206,6 +215,7 @@ export default function AnimePage() {
           {a.relations.map((r) => <Poster key={r.anime.id} to={`/anime/${r.anime.id}`} title={r.anime.title} cover={r.anime.cover} sub={relationPt(r.type)} />)}
         </Row>
       )}
+      <Similar id={a.id} />
       <p className="px-4 pt-6 text-center text-[11px] text-muted">Não achou as fontes? <Link to="/guia" className="font-semibold text-accent-400">Veja o guia</Link></p>
       {ctx && <SourcesSheet key={(watch?.ep ?? 0) + (watch?.auto ?? '')} ctx={ctx} autoAddon={watch?.auto} onClose={() => setWatch(undefined)} />}
     </div>

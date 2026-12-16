@@ -29,6 +29,9 @@ object Recs {
         if (page > 0) emptyList() else load(src)
     }
 
+    /** Títulos parecidos com {@code src} (mesmo tema/gêneros), para a tela do título. */
+    suspend fun similar(src: Item): List<Item> = load(src).filter { !it.title.equals(src.title, ignoreCase = true) }.take(20)
+
     /** As sugestões para um título (já sem o que o perfil conhece). */
     private suspend fun load(src: Item): List<Item> {
         val skip = known() + src.ref

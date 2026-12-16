@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 6
-        versionName = (findProperty("appVersionName") as String?) ?: "1.4.0"
+        versionCode = 9
+        versionName = (findProperty("appVersionName") as String?) ?: "1.7.0"
     }
     sourceSets["main"].apply {
         java.srcDir(File(anime, "app/src/main/java"))

@@ -373,6 +373,13 @@ export function catalogs(): { addon: Addon; catalog: Catalog }[] {
 
 export const searchable = (c: Catalog) => (c.extra ?? []).some((e) => e.name === 'search') || (c.extraSupported ?? []).includes('search')
 
+/** Catálogos que fazem busca, inclusive os que só servem para isso (exigem o termo, como o "tmdb.search"). */
+export function searchCatalogs(): { addon: Addon; catalog: Catalog }[] {
+  return active().flatMap((addon) => (addon.manifest.catalogs ?? [])
+    .filter((c) => searchable(c) && (c.extra ?? []).every((e) => !e.isRequired || e.name === 'search'))
+    .map((c) => ({ addon, catalog: c })))
+}
+
 export async function catalog(a: Addon, c: Catalog, search?: string): Promise<MetaPreview[]> {
   const extra = search ? 'search=' + encodeURIComponent(search) : undefined
   const d = await getJson<{ metas?: MetaPreview[] }>(resourceUrl(a, 'catalog', c.type, c.id, extra), { ttl: 15 * 60_000, persist: !search, timeout: 20000 })

@@ -98,10 +98,13 @@ fun SettingsTab() {
             state = e.list("settings"), modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 48.dp, end = 160.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item { Section("Ajuda") }
+            item { SettingRow("Guia do aplicativo", null, "set:guide", "Para que serve cada parte do app e como usar com o controle", first = true) { Nav.push(Screen.Guide) } }
+
             item { Section("Reprodução") }
             item {
                 SettingRow("Áudio de filmes e séries", if (s.audioVideo == "dub") "Dublado" else "Legendado", "set:audioVideo",
-                    "Dublado: versões com áudio em português na frente, sem legenda. Legendado: áudio original com legenda PT-BR.", first = true) {
+                    "Dublado: versões com áudio em português na frente, sem legenda. Legendado: áudio original com legenda PT-BR.") {
                     Store.update { it.copy(audioVideo = if (it.audioVideo == "dub") "sub" else "dub") }
                 }
             }
