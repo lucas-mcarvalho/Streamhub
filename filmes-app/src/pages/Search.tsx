@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, X } from 'lucide-react'
-import { catalog, catalogs, searchable, type MetaPreview } from '../lib/addons'
+import { catalog, searchCatalogs, type MetaPreview } from '../lib/addons'
 import { browseLink, genres, rowPage, type Kind } from '../lib/catalog'
 import { Grid, metaPoster, PageHeader } from '../components/cards'
 import { Chip, input, Notice, Spinner } from '../components/ui'
@@ -26,7 +26,7 @@ export default function Search() {
     setError(undefined); setFound(undefined)
     if (!q) return
     let alive = true
-    const cats = catalogs().filter((c) => searchable(c.catalog) && (c.catalog.type === 'movie' || c.catalog.type === 'series'))
+    const cats = searchCatalogs().filter((c) => c.catalog.type === 'movie' || c.catalog.type === 'series')
     if (!cats.length) { setError('Nenhum addon instalado faz busca: reinstale o The Movie Database na aba Addons'); return }
     let left = cats.length
     for (const c of cats) {

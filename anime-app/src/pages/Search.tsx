@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, X } from 'lucide-react'
 import { GENRES, genrePt, list, type Anime } from '../lib/anilist'
-import { catalog, catalogs, searchable, type MetaPreview } from '../lib/addons'
+import { catalog, searchCatalogs, type MetaPreview } from '../lib/addons'
 import { animePoster, Grid, metaPoster, PageHeader } from '../components/cards'
 import { Chip, input, Notice, Spinner } from '../components/ui'
 
@@ -30,7 +30,7 @@ export default function Search() {
     list({ sort: q ? 'SEARCH_MATCH' : sort, search: q || undefined, genre: genre || undefined, perPage: 30 })
       .then((r) => alive && setAnime(r)).catch((e) => alive && setError((e as Error).message))
     if (q) {
-      for (const c of catalogs().filter((c) => searchable(c.catalog))) {
+      for (const c of searchCatalogs()) {
         catalog(c.addon, c.catalog, q).then((m) => alive && setFromAddons((prev) => {
           const seen = new Set(prev.map((x) => x.type + x.id))
           return [...prev, ...m.filter((x) => !seen.has(x.type + x.id)).slice(0, 18)]

@@ -18,5 +18,5 @@ docker run --rm -v "$ROOT/desktop":/app -v streamhub-cargo:/usr/local/cargo/regi
   sh -c "cargo test --release -q && cargo build --release -q; r=\$?; chown -R $UIDGID /app; exit \$r"
 
 mkdir -p desktop/dist
-cp desktop/src-tauri/target/release/filmes-e-series desktop/dist/
+install -m755 desktop/src-tauri/target/release/filmes-e-series desktop/dist/filmes-e-series   # troca o arquivo mesmo com o app aberto
 ls -lh desktop/dist/filmes-e-series
