@@ -356,16 +356,22 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 | `POST /api/addons/play` · `POST /api/addons/play/{id}/check` | sessão de reprodução · verificação de estabilidade e qualidade |
 | `GET /api/addons/stream/{id}[/transcode\|/subtitle/{n}]` | reprodução da fonte do addon (proxy/conversão, token assinado) |
 
-## App para Linux (Filmes e Séries)
+## Apps de computador (Linux e Windows)
 
-A interface do app de celular numa janela nativa (Tauri), sem precisar do servidor. O vídeo abre no `mpv`, os torrents tocam enquanto baixam (`librqbit`) e são apagados ao fechar. Precisa de `webkit2gtk-4.1`, `mpv` e `ffmpeg`.
+**Filmes e Séries** e **Animes** em janela nativa (Tauri), sem precisar do servidor. O programa é o mesmo (`desktop/`); a interface de computador de cada um está em `filmes-app/src/desktop/` e `anime-app/src/desktop/`. O player é do próprio app (vídeo na janela, com áudio e legendas), e os torrents tocam enquanto baixam (`librqbit`) e são apagados ao fechar.
 
 ```bash
 ./scripts/build-filmes-linux.sh     # compila com Docker → desktop/dist/filmes-e-series
+./scripts/build-animes-linux.sh     # → desktop/dist/animes
 ./scripts/install-filmes-linux.sh   # põe no menu de aplicativos do seu usuário
+./scripts/install-animes-linux.sh
+./scripts/build-windows.sh          # os dois .exe → desktop/dist/
 ```
 
-Esta versão ainda não se atualiza sozinha. Se existir `filmes-app/personal-addons.json`, as chaves ficam dentro do programa: não distribua esse binário.
+- **Linux:** precisa de `webkit2gtk-4.1`, `ffmpeg` e dos plugins do GStreamer (`gst-libav`, `gst-plugins-good` e `gst-plugins-bad`).
+- **Windows:** precisa do WebView2 (já vem no Windows 10/11 atualizado). O player usa os codecs do WebView2: fontes com áudio AC3, EAC3 ou DTS podem ficar sem som, e legendas dentro do vídeo podem não aparecer.
+
+Os apps de computador ainda não se atualizam sozinhos. Se existir `filmes-app/personal-addons.json`, as chaves ficam dentro do programa de Filmes e Séries.
 
 ## Desenvolvimento
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { BookOpen, Check, ChevronRight, Download, Moon, Palette, PlayCircle, Sparkles, Trash2, Zap } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, save, useSettings, type Settings } from '../lib/store'
-import { appVersion, toast } from '../lib/native'
+import { appVersion, isDesktop, toast } from '../lib/native'
 import { PageHeader } from '../components/cards'
 import { card } from '../components/ui'
 import { UpdateSection } from '../components/Update'
@@ -86,16 +86,16 @@ export default function More() {
               ))}
             </div>
           </div>
-          <Toggle label="Fontes de torrent" hint="Nyaa e afins: tocam baixando no próprio celular (no 4G, usa os seus dados). O arquivo é apagado ao fechar o player" on={s.torrents} onChange={(v) => set({ torrents: v })} />
+          <Toggle label="Fontes de torrent" hint={isDesktop ? 'Nyaa e afins: tocam baixando no próprio computador. O arquivo é apagado ao fechar o player' : 'Nyaa e afins: tocam baixando no próprio celular (no 4G, usa os seus dados). O arquivo é apagado ao fechar o player'} on={s.torrents} onChange={(v) => set({ torrents: v })} />
         </Section>
 
         <Section icon={Zap} title="TorBox">
           <TorboxSection />
         </Section>
 
-        <Section icon={Download} title="Atualização do app">
+        {!isDesktop && <Section icon={Download} title="Atualização do app">
           <UpdateSection />
-        </Section>
+        </Section>}
 
         <Section icon={Sparkles} title="Conteúdo">
           <Toggle label="Traduzir sinopses para português" hint="As sinopses do catálogo vêm em inglês" on={s.translate} onChange={(v) => set({ translate: v })} />

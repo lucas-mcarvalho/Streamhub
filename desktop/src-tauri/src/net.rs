@@ -127,6 +127,8 @@ async fn probe(url: String, h: HashMap<String, String>) -> Option<Map<String, Va
         return None;
     }
     let mut cmd = tokio::process::Command::new("ffprobe");
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // sem janela de terminal piscando
     cmd.args(["-v", "error", "-user_agent", USER_AGENT]);
     if !h.is_empty() {
         cmd.arg("-headers").arg(h.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect::<String>());

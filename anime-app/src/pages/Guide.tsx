@@ -1,3 +1,4 @@
+import { isDesktop } from '../lib/native'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv, Zap } from 'lucide-react'
@@ -11,6 +12,15 @@ const Li = ({ children }: { children: ReactNode }) => <li className="ml-4 list-d
 const B = ({ children }: { children: ReactNode }) => <b className="font-semibold text-fg">{children}</b>
 
 const TOPICS: Topic[] = [
+  ...(isDesktop ? [{
+    id: 'computador', icon: Tv, title: 'No computador', summary: 'Player, teclado e o que muda em relação ao celular',
+    body: <ul className="space-y-2">
+      <Li>O vídeo abre no <B>player do próprio app</B>. <B>Espaço</B> pausa, <B>← →</B> voltam e avançam 10 s, <B>↑ ↓</B> mudam o volume, <B>F</B> ou clique duplo põe em tela cheia e <B>M</B> tira o som.</Li>
+      <Li>Os botões de baixo trocam o <B>áudio</B> e a <B>legenda</B>; <B>Pular abertura</B> aparece quando os tempos são conhecidos.</Li>
+      <Li><B>N</B> vai para o próximo episódio. <B>Esc</B> sai da tela cheia e, depois, fecha o player.</Li>
+      <Li><B>Ctrl+K</B> abre a busca e <B>Alt+←</B> volta uma tela. O app de computador ainda não se atualiza sozinho.</Li>
+    </ul>,
+  }] : []),
   {
     id: 'inicio', icon: Home, title: 'Início', summary: 'A vitrine: o que está em alta e de onde você parou',
     body: <>
@@ -139,7 +149,7 @@ const TOPICS: Topic[] = [
       <Li><B>Tamanho da legenda</B>: pequena, média ou grande.</Li>
       <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes (os que estão prontos no TorBox aparecem sempre).</Li>
       <Li><B>TorBox</B>: a chave da sua assinatura, para os torrents prontos lá tocarem na hora.</Li>
-      <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>
+      {!isDesktop && <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>}
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
     </ul>,
   },
@@ -169,7 +179,7 @@ export default function Guide() {
           <p className="text-sm text-fg/85"><B>Em resumo:</B> o catálogo vem do AniList; ao tocar num episódio, o app pergunta aos seus addons onde ele está, testa a fonte que você escolher e toca no player do celular, com legenda em português quando houver.</p>
         </div>
         <ul className="mt-4 space-y-2 pb-6">
-          {TOPICS.map((t) => {
+          {TOPICS.filter((t) => !(isDesktop && t.id === 'atualizacao')).map((t) => {
             const isOpen = open === t.id
             return (
               <li key={t.id} id={t.id} className={card + ' scroll-mt-20 overflow-hidden'}>

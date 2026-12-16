@@ -1,3 +1,5 @@
+import DesktopPlayer from './components/DesktopPlayer'
+import { isDesktop } from './lib/native'
 import { useEffect, useState } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Bookmark, Home as HomeIcon, Menu, Puzzle, Search as SearchIcon } from 'lucide-react'
@@ -103,5 +105,5 @@ function Shell() {
 }
 
 export default function App() {
-  return <HashRouter><Shell /></HashRouter>
+  return <HashRouter><Shell />{isDesktop && <DesktopPlayer />}</HashRouter>
 }

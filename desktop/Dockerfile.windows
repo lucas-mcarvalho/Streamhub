@@ -1,0 +1,4 @@
+# Compila os apps para Windows a partir do Linux (cargo-xwin baixa o SDK e o CRT da Microsoft, sob a licença deles).
+FROM rust:bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends clang lld llvm nasm cmake ninja-build && rm -rf /var/lib/apt/lists/*
+RUN rustup target add x86_64-pc-windows-msvc && cargo install --locked cargo-xwin

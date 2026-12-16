@@ -13,7 +13,7 @@ if [ "${1:-}" = "--remover" ]; then
   exit 0
 fi
 
-command -v mpv >/dev/null || { echo "Instale o mpv (e o ffmpeg) antes." >&2; exit 1; }
+{ command -v ffprobe && gst-inspect-1.0 avdec_h264; } >/dev/null 2>&1 || { echo "Instale o ffmpeg, gst-libav, gst-plugins-good e gst-plugins-bad antes." >&2; exit 1; }
 install -Dm755 desktop/dist/filmes-e-series "$BIN"
 install -Dm644 desktop/src-tauri/icons/icon.png "$ICON"
 mkdir -p "$(dirname "$ENTRY")"

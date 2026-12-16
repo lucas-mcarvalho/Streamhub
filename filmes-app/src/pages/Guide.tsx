@@ -15,8 +15,9 @@ const TOPICS: Topic[] = [
   ...(isDesktop ? [{
     id: 'computador', icon: Tv, title: 'No computador', summary: 'Player, teclado e o que muda em relação ao celular',
     body: <ul className="mt-2 space-y-1">
-      <Li>O vídeo abre no <B>mpv</B>, em tela cheia. <B>Espaço</B> pausa, as <B>setas</B> avançam e voltam, <B>f</B> sai da tela cheia, <B>j</B> troca a legenda, <B>#</B> troca o áudio e <B>q</B> ou <B>Esc</B> fecha.</Li>
-      <Li>Numa série, <B>N</B> no player vai para o próximo episódio.</Li>
+      <Li>O vídeo abre no <B>player do próprio app</B>. <B>Espaço</B> pausa, <B>← →</B> voltam e avançam 10 s, <B>↑ ↓</B> mudam o volume, <B>F</B> ou clique duplo põe em tela cheia e <B>M</B> tira o som.</Li>
+      <Li>Os botões de baixo trocam o <B>áudio</B> e a <B>legenda</B>; numa legenda baixada dá para ajustar o atraso.</Li>
+      <Li>Numa série, <B>N</B> vai para o próximo episódio. <B>Esc</B> sai da tela cheia e, depois, fecha o player.</Li>
       <Li>No app, <B>Esc</B> ou <B>Alt + ←</B> volta para a tela anterior.</Li>
       <Li>Onde o guia fala em celular ou em toque, vale o computador e o clique.</Li>
     </ul>,

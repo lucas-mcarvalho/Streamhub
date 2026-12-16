@@ -1,0 +1,22 @@
+/* Computador: o desenho da TV (as cores são as do tema, de lib/theme.ts). */
+body { overflow-x: hidden; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.tv-card { position: relative; overflow: hidden; border-radius: 12px; background: rgb(var(--surface2)); transition: transform .12s ease, box-shadow .12s ease; }
+a:hover > .tv-card, a:focus-visible > .tv-card, button:enabled:hover > .tv-card, button:focus-visible > .tv-card { transform: scale(1.06); box-shadow: 0 0 0 3px #fff; z-index: 1; }
+
+body { font-family: 'Inter Variable', sans-serif; }
+.display { font-family: 'Bebas Neue', 'Inter', sans-serif; font-weight: 400; letter-spacing: .01em; line-height: 1.05; }
+
+/* destaque do Início: um cartão com a arte e o texto à esquerda */
+.hero { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: min(42vh, 380px); margin: 4px 32px 12px; padding: 0 32px; border-radius: 14px; background-color: rgb(var(--surface)); }
+.hero > h1, .hero > div:not(.hero-shade), .hero > p { max-width: 520px; }
+.hero-shade { background: linear-gradient(to right, rgb(var(--base)) 0%, rgb(var(--base) / .92) 35%, rgb(var(--base) / .4) 65%, transparent 100%); }
+@media (max-height: 700px) { .hero { height: 260px; } .hero-text { display: none; } }
+
+/* os painéis que no celular sobem de baixo (fontes, teste) abrem como painel à direita */
+.tv .fixed.inset-0:has(> [role='dialog']) { justify-content: flex-end; align-items: stretch; }
+.tv [role='dialog'] { width: 560px; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; border-top: 0; border-left: 1px solid rgb(var(--line)); animation: none; }
+.tv [role='dialog'] > .mx-auto:first-child { display: none; }

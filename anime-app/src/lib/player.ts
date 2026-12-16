@@ -1,6 +1,15 @@
 import type { Skip } from './anilist'
 import type { Source, Subtitle } from './addons'
+import { isDesktop } from './native'
 import { getSettings, load, POS_KEY, save, saveProgress, type Progress } from './store'
+
+export type DesktopPayload = {
+  ref: string; episode?: number
+  url: string; headers: Record<string, string>; torrent: boolean; torrentHash?: string; title: string; subtitle: string; ptbr: boolean
+  subtitles: Subtitle[]; skips: Skip[]; startMs: number; hasNext: boolean; dubFirst: boolean; autoSkip: boolean; subtitleSize: 'p' | 'm' | 'g'
+}
+let openDesktop: ((p: DesktopPayload) => void) | null = null
+export function setDesktopPlayer(fn: typeof openDesktop) { openDesktop = fn }
 
 /** Abre o player nativo (ExoPlayer) e acompanha o que acontece nele (posição, fim do episódio). */
 
@@ -51,6 +60,8 @@ export function play(r: PlayRequest) {
     advertised: r.source.resolution || 0, ptbr: hardsub(r.source), hls: !r.torrent && /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(url ?? ''), subtitles: r.subtitles, skips: r.skips, startMs: Math.max(0, Math.round(start * 1000)),
     hasNext: r.hasNext, autoSkip: s.autoSkip, subtitleSize: s.subtitleSize, addon: r.source.addon,
   }
+  // no computador o player é uma tela do próprio app
+  if (isDesktop) { openDesktop?.({ ...payload, ref: r.ref, episode: r.episode, url: url ?? '', headers: payload.headers ?? {}, dubFirst: false }); return }
   if (window.Native) { window.Native.play(JSON.stringify(payload)); return }
   // navegador (desenvolvimento): abre o vídeo numa aba
   window.open(url, '_blank', 'noopener')

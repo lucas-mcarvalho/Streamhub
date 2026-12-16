@@ -1,4 +1,4 @@
-//! Torrent com streaming: baixa só o arquivo do filme ou episódio e o entrega ao mpv por um endereço local, enquanto
+//! Torrent com streaming: baixa só o arquivo do filme ou episódio e o entrega ao player por um endereço local, enquanto
 //! baixa. Ao fechar o player, o torrent sai e os arquivos são apagados.
 use std::collections::HashSet;
 use std::io::SeekFrom;
@@ -331,7 +331,12 @@ async fn serve(State(()): State<()>, Path((hash, _name)): Path<(String, String)>
         .status(if range.is_some() { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK })
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_LENGTH, len)
-        .header(header::CONTENT_TYPE, "application/octet-stream");
+        .header(header::CONTENT_TYPE, match a.name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+            "mp4" | "m4v" | "mov" => "video/mp4",
+            "webm" => "video/webm",
+            "mkv" => "video/x-matroska",
+            _ => "application/octet-stream",
+        });
     if range.is_some() {
         r = r.header(header::CONTENT_RANGE, format!("bytes {from}-{to}/{}", a.size));
     }

@@ -410,7 +410,7 @@ export function score(s: Source, verdict?: string, instant = false, preferDub = 
 
 export type MetaPreview = { id: string; type: string; name: string; poster?: string; background?: string; description?: string; releaseInfo?: string; imdbRating?: string; genres?: string[]; genre?: string[] }
 export type MetaVideo = { id: string; title?: string; name?: string; season?: number; episode?: number; released?: string; thumbnail?: string; overview?: string }
-export type Meta = MetaPreview & { videos?: MetaVideo[]; runtime?: string; logo?: string; imdb_id?: string; ageRating?: string; status?: string }
+export type Meta = MetaPreview & { director?: string[]; cast?: string[]; videos?: MetaVideo[]; runtime?: string; logo?: string; imdb_id?: string; ageRating?: string; status?: string }
 
 export function catalogs(): { addon: Addon; catalog: Catalog }[] {
   const out: { addon: Addon; catalog: Catalog }[] = []

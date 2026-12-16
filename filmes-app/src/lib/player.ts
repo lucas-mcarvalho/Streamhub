@@ -2,7 +2,16 @@ import type { Source, Subtitle } from './addons'
 
 /** Trecho para pular (abertura, recapitulação): os filmes e séries ainda não têm de onde tirar. */
 export type Skip = { kind: 'op' | 'ed' | 'recap'; start: number; end: number }
+import { isDesktop } from './native'
 import { getSettings, load, POS_KEY, save, saveProgress, type Progress } from './store'
+
+export type DesktopPayload = {
+  ref: string; episode?: number
+  url: string; headers: Record<string, string>; torrent: boolean; torrentHash?: string; title: string; subtitle: string; ptbr: boolean
+  subtitles: Subtitle[]; startMs: number; hasNext: boolean; dubFirst: boolean; subtitleSize: 'p' | 'm' | 'g'
+}
+let openDesktop: ((p: DesktopPayload) => void) | null = null
+export function setDesktopPlayer(fn: typeof openDesktop) { openDesktop = fn }
 
 /** Abre o player nativo (ExoPlayer) e acompanha o que acontece nele (posição, fim do episódio). */
 
@@ -55,6 +64,8 @@ export function play(r: PlayRequest) {
     // dublado: áudio em português primeiro e, tocando dublado, sem legenda automática; legendado: áudio original
     audioLangs: s.audio === 'dub' ? ['pt-BR', 'pt'] : [], dubFirst: s.audio === 'dub', subtitleSize: s.subtitleSize, addon: r.source.addon,
   }
+  // no computador o player é uma tela do próprio app
+  if (isDesktop) { openDesktop?.({ ...payload, ref: r.ref, episode: r.episode, url: url ?? '', headers: payload.headers ?? {} }); return }
   if (window.Native) { window.Native.play(JSON.stringify(payload)); return }
   // navegador (desenvolvimento): abre o vídeo numa aba
   window.open(url, '_blank', 'noopener')

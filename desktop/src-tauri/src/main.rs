@@ -1,7 +1,9 @@
-// Filmes e Séries para Linux: a mesma interface (React) do app de celular numa janela nativa. O que no Android é feito
-// por window.Native (requisições, teste da fonte, torrent e player) é feito aqui: reqwest, ffprobe, librqbit e mpv.
+// no Windows, não abre um terminal junto com a janela
+#![cfg_attr(windows, windows_subsystem = "windows")]
+// Filmes e Séries e Animes para Linux (o nome, o ícone e a interface vêm de TAURI_CONFIG): a mesma interface (React) do app de celular numa janela nativa. O que no Android é feito
+// por window.Native (requisições, teste da fonte e torrent) é feito aqui: reqwest, ffprobe e librqbit. O player é da própria janela.
 mod net;
-mod player;
+mod media;
 mod torrent;
 
 use serde_json::{json, Value};
@@ -19,15 +21,15 @@ const BRIDGE: &str = r#"
     setTimeout(() => el.remove(), 2600)
   }
   window.Native = {
-    platform: 'linux',
+    platform: '__PLATFORM__',
     request: (id, json) => call('native_request', { id, payload: json }),
-    play: (json) => call('play', { payload: json }).catch((e) => toast(String(e))),
+    play: () => {},
     setTheme: () => {},
     toast,
     openUrl: (url) => call('open_url', { url }),
     version: () => '__VERSION__',
   }
-  const back = (e) => { if (window.__nativeBack) window.__nativeBack(); e.preventDefault() }
+  const back = (e) => { if (!window.__playerOpen && window.__nativeBack) window.__nativeBack(); e.preventDefault() }
   window.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')
     if ((e.altKey && e.key === 'ArrowLeft') || (e.key === 'Escape' && !typing)) back(e)
@@ -49,6 +51,12 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
                 torrent::stop(args["hash"].as_str()).await;
                 Ok(json!({}))
             }
+            "media.url" => media::url(&args).await,
+            "subtitle" => media::subtitle(&args).await,
+            "fullscreen" => {
+                window.set_fullscreen(args["on"].as_bool().unwrap_or(false)).map_err(|e| e.to_string())?;
+                Ok(json!({}))
+            }
             _ => Err("Operação desconhecida".into()),
         }
     }
@@ -66,43 +74,46 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
 }
 
 #[tauri::command]
-async fn play(window: WebviewWindow, payload: String) -> Result<(), String> {
-    let args: Value = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
-    player::play(window, args).await
-}
-
-#[tauri::command]
 fn open_url(url: String) {
     if url.starts_with("http://") || url.starts_with("https://") {
+        #[cfg(not(windows))]
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        #[cfg(windows)]
+        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
     }
 }
 
 fn main() {
+    // o WebKitGTK vem com o leitor de HLS desligado; sem isso as fontes .m3u8 não tocam no player
+    std::env::set_var("WEBKIT_GST_ENABLE_HLS_SUPPORT", "1");
     // alguns drivers de vídeo deixam a janela do WebKitGTK em branco com o renderizador DMA-BUF
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![native_request, play, open_url])
+        .invoke_handler(tauri::generate_handler![native_request, open_url])
         .setup(|app| {
             torrent::init(app.path().app_cache_dir()?.join("torrents"));
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Filmes e Séries")
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title(app.package_info().name.clone())
                 .inner_size(1100.0, 780.0)
                 .min_inner_size(400.0, 560.0)
-                .initialization_script(BRIDGE.replace("__VERSION__", env!("CARGO_PKG_VERSION")))
+                .initialization_script(BRIDGE.replace("__VERSION__", env!("CARGO_PKG_VERSION")).replace("__PLATFORM__", std::env::consts::OS))
                 // a janela só mostra o app; links de fora abrem no navegador (openUrl)
-                .on_navigation(|url| url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost"))
-                .build()?;
+                .on_navigation(|url| url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost"));
+            // o WebView2 esconde a troca de áudio de um vídeo sem esta opção
+            #[cfg(windows)]
+            let window = window.additional_browser_args(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-blink-features=AudioVideoTracks --autoplay-policy=no-user-gesture-required",
+            );
+            window.build()?;
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("erro ao abrir o app")
         .run(|_, event| {
-            // fechar a janela fecha o player e apaga o que o torrent baixou
+            // fechar a janela apaga o que o torrent baixou
             if let RunEvent::Exit = event {
-                player::kill();
                 torrent::cleanup();
             }
         });

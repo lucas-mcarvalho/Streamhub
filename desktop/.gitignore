@@ -2,3 +2,4 @@ dist-web/
 dist/
 src-tauri/target/
 src-tauri/gen/
+dist-web-anime/
