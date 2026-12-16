@@ -109,7 +109,7 @@ export default function More() {
           </button>
         </Section>
 
-        <p className="pb-4 text-center text-[11px] text-muted">Sakura {appVersion()} · catálogo AniList · episódios via addons<br />Tudo fica salvo só neste aparelho.</p>
+        <p className="pb-4 text-center text-[11px] text-muted">Animes {appVersion()} · catálogo AniList · episódios via addons<br />Tudo fica salvo só neste aparelho.</p>
       </div>
     </div>
   )

@@ -4,7 +4,7 @@ import { appVersion, isNative, nativeCall } from './native'
 import { load, save } from './store'
 
 /**
- * Atualização do app pelas releases do GitHub: acha a mais nova com o APK do app Cinéfilo, compara com a versão
+ * Atualização do app pelas releases do GitHub: acha a mais nova com o APK do app Filmes e Séries, compara com a versão
  * instalada, baixa (conferindo o SHA-256 que o GitHub informa) e abre o instalador do Android.
  */
 

@@ -117,7 +117,7 @@ export default function More() {
           </button>
         </Section>
 
-        <p className="pb-4 text-center text-[11px] text-muted">Cinéfilo {appVersion()} · catálogo The Movie Database · vídeos via addons<br />Tudo fica salvo só neste aparelho.</p>
+        <p className="pb-4 text-center text-[11px] text-muted">Filmes e Séries {appVersion()} · catálogo The Movie Database · vídeos via addons<br />Tudo fica salvo só neste aparelho.</p>
       </div>
     </div>
   )

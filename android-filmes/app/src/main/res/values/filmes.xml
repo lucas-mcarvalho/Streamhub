@@ -1,6 +1,6 @@
 <resources>
     <!-- nomes próprios do app de filmes (o resto dos recursos vem do app de anime) -->
-    <string name="filmes_app_name">Cinéfilo</string>
+    <string name="filmes_app_name">Filmes e Séries</string>
     <color name="filmes_accent">#2563EB</color>
     <color name="icon_bg_filmes">#1E1B4B</color>
 </resources>

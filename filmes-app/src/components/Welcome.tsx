@@ -11,7 +11,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const steps = [
     <div key={0} className="animate-rise">
       <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-500 text-onaccent shadow-2xl shadow-accent-500/40"><PlayCircle size={42} /></div>
-      <h1 className="mt-6 text-center text-3xl font-black">Cinéfilo</h1>
+      <h1 className="mt-6 text-center text-3xl font-black">Filmes e Séries</h1>
       <p className="mt-3 text-center text-sm text-muted">Filmes e séries, dublados ou legendados, direto no celular.</p>
       <ul className="mt-8 space-y-4 text-sm">
         <li className="flex gap-3"><PlayCircle className="shrink-0 text-accent-400" size={20} /><span><b>Catálogo em português</b>: em alta, lançamentos, gêneros, temporadas e episódios.</span></li>

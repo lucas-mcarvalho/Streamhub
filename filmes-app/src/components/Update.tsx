@@ -31,7 +31,7 @@ function Action({ s }: { s: UpdateState }) {
     const r = s.release!
     return (
       <>
-        {s.step === 'permission' && <p className="mt-2 text-xs text-amber-500">Permita “instalar apps desconhecidos” para o Cinéfilo na tela que abriu, volte e toque em Instalar.</p>}
+        {s.step === 'permission' && <p className="mt-2 text-xs text-amber-500">Permita “instalar apps desconhecidos” para o app Filmes e Séries na tela que abriu, volte e toque em Instalar.</p>}
         {s.step === 'error' && <p className="mt-2 text-xs text-red-500">{s.error}</p>}
         <button className={btn + ' mt-3 w-full'} onClick={() => installUpdate(r)}>
           <Download size={16} />{s.step === 'ready' || s.step === 'permission' ? 'Instalar' : s.step === 'error' ? 'Tentar de novo' : `Baixar e instalar (${mb(r.size)})`}
