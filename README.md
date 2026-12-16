@@ -101,17 +101,16 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
                               (indexadores)   (downloads)   Sonarr / Radarr
 ```
 
-Monólito modular em Java 21 (`backend/src/main/java/com/streamhub`):
+Monólito modular em Java 21, dividido em módulos Maven (`backend/`):
 
-| Módulo | Responsabilidade |
-|---|---|
-| `config` | segurança, tratamento de erros, criptografia de credenciais, utilitários |
-| `integrations` | clientes de Prowlarr, qBittorrent, Sonarr/Radarr e Jellyfin; resolução das conexões |
-| `catalog` | TMDB e AniList, gêneros, elenco, correspondência de pastas com o catálogo |
-| `indexer` / `search` | gerenciamento de indexadores e busca de releases |
-| `storage` | raízes, locais registrados, validação de caminhos e espaço em disco |
-| `download` | envio ao qBittorrent, sincronização e fluxo em tempo real |
-| `library` | varredura de arquivos, streaming com `Range`, conversão, legendas e exclusão |
+| Módulo | Pacotes | Responsabilidade |
+|---|---|---|
+| `core` | `config`, `storage`, `release`, `integrations` (ajustes) | segurança, erros, criptografia, locais de armazenamento, interpretação de nomes de release e as interfaces `PartialFiles`, `DownloadedRefs` e `ServiceCheck` que ligam os módulos |
+| `streaming` | `addon`, `catalog`, `subtitle`, `library` | addons Stremio, catálogo (TMDB/AniList), legendas, biblioteca e streaming com `Range` (Jellyfin e TMDB também ficam aqui) |
+| `downloads` | `download`, `indexer`, `search` | indexadores (Prowlarr), busca de torrents, qBittorrent, Sonarr/Radarr e assistir enquanto baixa |
+| `app` | `StreamhubApplication` | junta tudo: aplicação, `application.yml` e migrações do banco |
+
+Dependências: `core` ← `streaming` ← `downloads` ← `app`. O `streaming` não conhece o `downloads`; ele usa as interfaces do `core`, então funciona (como catálogo de addons) mesmo sem o módulo de downloads.
 
 Frontend em `frontend/` (React, TypeScript, Vite, Tailwind, Framer Motion, Lucide).
 
@@ -362,13 +361,13 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 ```bash
 # backend (Java 21)
 cd backend && ./mvnw test
-./mvnw spring-boot:run            # precisa do PostgreSQL (suba só o `postgres` do compose)
+./mvnw -pl app -am spring-boot:run   # precisa do PostgreSQL (suba só o `postgres` do compose)
 
 # frontend (Node 22)
 cd frontend && npm install && npm run dev
 ```
 
-O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (variável `API_URL`). As migrações do banco ficam em `backend/src/main/resources/db/migration`.
+O frontend em desenvolvimento encaminha `/api` para `http://localhost:8080` (variável `API_URL`). As migrações do banco ficam em `backend/app/src/main/resources/db/migration`.
 
 ## Solução de problemas
 
