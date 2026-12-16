@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Filmes e Séries",
+  "version": "0.1.0",
+  "identifier": "com.streamhub.filmes.desktop",
+  "build": { "frontendDist": "../dist-web" },
+  "app": { "windows": [], "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

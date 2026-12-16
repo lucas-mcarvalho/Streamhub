@@ -5,6 +5,8 @@
  */
 
 type Bridge = {
+  /** 'linux' no app de computador; ausente no Android */
+  platform?: string
   request(id: string, json: string): void
   play(json: string): void
   setTheme(dark: boolean, accent: string, background: string): void
@@ -23,6 +25,8 @@ declare global {
 }
 
 export const isNative = typeof window !== 'undefined' && !!window.Native
+/** App de computador (Linux): sem APK para atualizar e com o mpv como player. */
+export const isDesktop = isNative && window.Native?.platform === 'linux'
 
 const waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let seq = 0

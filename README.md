@@ -356,6 +356,17 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 | `POST /api/addons/play` · `POST /api/addons/play/{id}/check` | sessão de reprodução · verificação de estabilidade e qualidade |
 | `GET /api/addons/stream/{id}[/transcode\|/subtitle/{n}]` | reprodução da fonte do addon (proxy/conversão, token assinado) |
 
+## App para Linux (Filmes e Séries)
+
+A interface do app de celular numa janela nativa (Tauri), sem precisar do servidor. O vídeo abre no `mpv`, os torrents tocam enquanto baixam (`librqbit`) e são apagados ao fechar. Precisa de `webkit2gtk-4.1`, `mpv` e `ffmpeg`.
+
+```bash
+./scripts/build-filmes-linux.sh     # compila com Docker → desktop/dist/filmes-e-series
+./scripts/install-filmes-linux.sh   # põe no menu de aplicativos do seu usuário
+```
+
+Esta versão ainda não se atualiza sozinha. Se existir `filmes-app/personal-addons.json`, as chaves ficam dentro do programa: não distribua esse binário.
+
 ## Desenvolvimento
 
 ```bash

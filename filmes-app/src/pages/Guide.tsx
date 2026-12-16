@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv, Zap } from 'lucide-react'
 import { PageHeader } from '../components/cards'
+import { isDesktop } from '../lib/native'
 import { card, Pill } from '../components/ui'
 
 type Topic = { id: string; icon: typeof Home; title: string; summary: string; body: ReactNode }
@@ -11,6 +12,15 @@ const Li = ({ children }: { children: ReactNode }) => <li className="ml-4 list-d
 const B = ({ children }: { children: ReactNode }) => <b className="font-semibold text-fg">{children}</b>
 
 const TOPICS: Topic[] = [
+  ...(isDesktop ? [{
+    id: 'computador', icon: Tv, title: 'No computador', summary: 'Player, teclado e o que muda em relação ao celular',
+    body: <ul className="mt-2 space-y-1">
+      <Li>O vídeo abre no <B>mpv</B>, em tela cheia. <B>Espaço</B> pausa, as <B>setas</B> avançam e voltam, <B>f</B> sai da tela cheia, <B>j</B> troca a legenda, <B>#</B> troca o áudio e <B>q</B> ou <B>Esc</B> fecha.</Li>
+      <Li>Numa série, <B>N</B> no player vai para o próximo episódio.</Li>
+      <Li>No app, <B>Esc</B> ou <B>Alt + ←</B> volta para a tela anterior.</Li>
+      <Li>Onde o guia fala em celular ou em toque, vale o computador e o clique.</Li>
+    </ul>,
+  }] : []),
   {
     id: 'inicio', icon: Home, title: 'Início', summary: 'A vitrine: o que está em alta e de onde você parou',
     body: <>
@@ -136,7 +146,7 @@ const TOPICS: Topic[] = [
       <Li><B>Tamanho da legenda</B>: pequena, média ou grande.</Li>
       <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes (os que estão prontos no TorBox aparecem sempre).</Li>
       <Li><B>TorBox</B>: a chave da sua assinatura, para os torrents prontos lá tocarem na hora.</Li>
-      <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>
+      {!isDesktop && <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>}
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
     </ul>,
   },
@@ -167,7 +177,7 @@ export default function Guide() {
           <p className="text-sm text-fg/85"><B>Em resumo:</B> o catálogo vem do The Movie Database; ao tocar em Assistir, o app pergunta aos seus addons onde o vídeo está, testa a fonte que você escolher e toca no player do celular, dublado ou com legenda em português.</p>
         </div>
         <ul className="mt-4 space-y-2 pb-6">
-          {TOPICS.map((t) => {
+          {TOPICS.filter((t) => !(isDesktop && t.id === 'atualizacao')).map((t) => {
             const isOpen = open === t.id
             return (
               <li key={t.id} id={t.id} className={card + ' scroll-mt-20 overflow-hidden'}>
