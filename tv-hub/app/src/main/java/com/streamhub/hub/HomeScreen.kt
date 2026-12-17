@@ -298,8 +298,8 @@ private fun CatalogTab(tab: Int, c: Boolean) {
     val recs = remember(recKeys) { if (tab == 0) Recs.rows() else emptyList() }
     Column(Modifier.fillMaxSize()) {
         if (c) HeroInfo(e.hero, Modifier.padding(top = 14.dp).height(276.dp), actions = true, lines = 2)
-        else HeroInfo(e.hero, Modifier.padding(top = 24.dp).height(304.dp), actions = true)
-        ProvidePivot(52.dp) {
+        else HeroInfo(e.hero, Modifier.padding(top = 12.dp).height(262.dp), actions = true, lines = 2)
+        ProvidePivot(if (c) 52.dp else 44.dp) {
             LazyColumn(state = e.list("tab:$tab"), contentPadding = PaddingValues(top = if (c) 18.dp else 4.dp, bottom = 200.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (tab == 0) {
                     item("continue") { ContinueRow() }

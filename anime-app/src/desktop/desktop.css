@@ -7,8 +7,8 @@ body { overflow-x: hidden; }
 .tv-card { position: relative; overflow: hidden; border-radius: 12px; background: rgb(var(--surface2)); transition: transform .12s ease, box-shadow .12s ease; }
 a:hover > .tv-card, a:focus-visible > .tv-card, button:enabled:hover > .tv-card, button:focus-visible > .tv-card { transform: scale(1.06); box-shadow: 0 0 0 3px #fff; z-index: 1; }
 
-body { font-family: 'Inter Variable', sans-serif; }
-.display { font-family: 'Bebas Neue', 'Inter', sans-serif; font-weight: 400; letter-spacing: .01em; line-height: 1.05; }
+body { font-family: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+.display { font-family: Roboto, system-ui, sans-serif; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
 
 /* destaque do Início: um cartão com a arte e o texto à esquerda */
 .hero { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: min(42vh, 380px); margin: 4px 32px 12px; padding: 0 32px; border-radius: 14px; background-color: rgb(var(--surface)); }

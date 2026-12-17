@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CheckCircle2, Download, ExternalLink, Loader2, RefreshCw, Sparkles, X } from 'lucide-react'
 import { checkUpdate, currentVersion, dismiss, dismissed, installUpdate, useUpdate, type Release, type UpdateState } from '../lib/update'
-import { openExternal } from '../lib/native'
+import { isDesktop, openExternal } from '../lib/native'
 import { btn, btnGhost, card } from './ui'
 
 const mb = (b: number) => (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB'
@@ -34,7 +34,7 @@ function Action({ s }: { s: UpdateState }) {
         {s.step === 'permission' && <p className="mt-2 text-xs text-amber-500">Permita “instalar apps desconhecidos” para o app Animes na tela que abriu, volte e toque em Instalar.</p>}
         {s.step === 'error' && <p className="mt-2 text-xs text-red-500">{s.error}</p>}
         <button className={btn + ' mt-3 w-full'} onClick={() => installUpdate(r)}>
-          <Download size={16} />{s.step === 'ready' || s.step === 'permission' ? 'Instalar' : s.step === 'error' ? 'Tentar de novo' : `Baixar e instalar (${mb(r.size)})`}
+          <Download size={16} />{s.step === 'ready' || s.step === 'permission' ? (isDesktop ? 'Instalar e reabrir' : 'Instalar') : s.step === 'error' ? 'Tentar de novo' : (isDesktop ? `Baixar e atualizar (${mb(r.size)})` : `Baixar e instalar (${mb(r.size)})`)}
         </button>
       </>
     )

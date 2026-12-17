@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,7 +48,20 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 
-private enum class Filter(val label: String) { ALL("Todas"), DUB("Dublado"), PT("Português"), TB("⚡ TorBox"), HD("1080p ou mais") }
+private enum class Filter(val label: String) {
+    ALL("Todas"), DUB("Dublado"), PT("Português"), TB("⚡ TorBox"),
+    K4("4K"), FHD("Full HD"), HD("HD 720p"), SD("SD"), HDR("HDR / Dolby Vision"), DIRECT("Assiste direto"), TORRENT("Baixa o arquivo"),
+}
+
+/** Link direto ou TorBox: toca na hora. Torrent comum: o aparelho baixa o arquivo enquanto toca. */
+private fun direct(s: Source, instant: Boolean) = !s.torrent || instant
+
+private fun Filter.matches(s: Source, instant: Boolean): Boolean = when (this) {
+    Filter.ALL -> true; Filter.DUB -> s.dub; Filter.PT -> s.ptbr; Filter.TB -> instant
+    Filter.K4 -> s.resolution >= 2160; Filter.FHD -> s.resolution in 1080..2159; Filter.HD -> s.resolution in 720..1079
+    Filter.SD -> s.resolution in 1..719; Filter.HDR -> s.hdr != null
+    Filter.DIRECT -> direct(s, instant); Filter.TORRENT -> !direct(s, instant)
+}
 
 @Composable
 fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
@@ -77,7 +92,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
     val wanted = remember { if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet() }
     val playable = all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
     val shown = playable.filter {
-        when (filter) { Filter.ALL -> true; Filter.DUB -> it.dub; Filter.PT -> it.ptbr; Filter.TB -> instant(it); Filter.HD -> it.resolution >= 1080 }
+        filter.matches(it, instant(it))
     }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
     val pending = addons.filter { it.url !in results }
     val errors = results.values.filter { it.error != null }
@@ -99,13 +114,16 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
         Backdrop(ctx.item.backdrop ?: ctx.thumb)
         Row(Modifier.fillMaxSize().padding(top = 36.dp)) {
             // informações e filtros
-            Column(Modifier.width(300.dp).fillMaxHeight().padding(start = 48.dp, end = 16.dp)) {
+            Column(Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 48.dp, end = 16.dp)) {
                 Text(ctx.item.title, style = MaterialTheme.typography.headlineSmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(ctx.label, style = MaterialTheme.typography.bodyMedium, color = C.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(18.dp))
                 for (f in Filter.entries) {
                     if (f == Filter.TB && tb.isEmpty()) continue
-                    val n = when (f) { Filter.ALL -> playable.size; Filter.DUB -> playable.count { it.dub }; Filter.PT -> playable.count { it.ptbr }; Filter.TB -> playable.count { instant(it) }; Filter.HD -> playable.count { it.resolution >= 1080 } }
+                    val n = playable.count { f.matches(it, instant(it)) }
+                    // resolução, HDR e entrega só aparecem quando há fonte assim (o filtro escolhido fica sempre)
+                    if (f.ordinal >= Filter.K4.ordinal && n == 0 && filter != f) continue
+                    if (f == Filter.TORRENT && !settings.torrents) continue
                     FilterChip(selected = filter == f, onClick = { filter = f }, modifier = Modifier.padding(bottom = 8.dp).focusMemory("filter:${f.name}")) {
                         Text("${f.label} ($n)")
                     }
@@ -132,7 +150,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(shown, key = { it.key }, contentType = { "source" }) { s ->
-                                SourceRow(s, instant(s), first = s.key == shown.first().key) { starter.start(s, instant(s)) }
+                                SourceRow(s, instant(s), wantEpisode = ctx.episode != null, first = s.key == shown.first().key) { starter.start(s, instant(s)) }
                             }
                         }
                     }
@@ -144,7 +162,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
 }
 
 @Composable
-private fun SourceRow(s: Source, instant: Boolean, first: Boolean, onClick: () -> Unit) {
+private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().focusMemory("src:" + s.key, first),
@@ -174,6 +192,7 @@ private fun SourceRow(s: Source, instant: Boolean, first: Boolean, onClick: () -
                     Pill(s.addon, bg = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                     if (s.dub) Pill("Dublado", bg = C.good.copy(alpha = 0.25f)) else if (s.ptbr) Pill("Legenda PT", bg = C.good.copy(alpha = 0.25f))
                     if (s.noPtbr) Pill("Sem PT-BR", bg = C.warn.copy(alpha = 0.3f))
+                    Pill(if (direct(s, instant)) "Assiste direto" else if (wantEpisode) "Baixa o episódio" else "Baixa o filme", bg = if (direct(s, instant)) C.good.copy(alpha = 0.25f) else C.surface2)
                     if (instant) Pill("⚡ TorBox", bg = C.good.copy(alpha = 0.25f))
                     else if (s.torrent) Pill("Torrent" + (s.seeders?.let { " · $it" } ?: ""), bg = if ((s.seeders ?: 99) < 5) C.warn.copy(alpha = 0.3f) else C.surface2)
                     Fmt.size(s.sizeBytes).takeIf { it.isNotEmpty() }?.let { Pill(it) }

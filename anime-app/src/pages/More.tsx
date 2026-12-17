@@ -93,7 +93,7 @@ export default function More() {
           <TorboxSection />
         </Section>
 
-        {!isDesktop && <Section icon={Download} title="Atualização do app">
+        {<Section icon={Download} title="Atualização do app">
           <UpdateSection />
         </Section>}
 

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { BookOpen, Check, ChevronRight, Download, Moon, Palette, PlayCircle, Sparkles, Trash2, Zap } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, save, useSettings, type Settings } from '../lib/store'
-import { appVersion, isDesktop, toast } from '../lib/native'
+import { appVersion, toast } from '../lib/native'
 import { PageHeader } from '../components/cards'
 import { card } from '../components/ui'
 import { UpdateSection } from '../components/Update'
@@ -102,7 +102,7 @@ export default function More() {
           <TorboxSection />
         </Section>
 
-        {!isDesktop && <Section icon={Download} title="Atualização do app">
+        {<Section icon={Download} title="Atualização do app">
           <UpdateSection />
         </Section>}
 

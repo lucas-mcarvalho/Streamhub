@@ -9,7 +9,9 @@ import { load, save } from './store'
  */
 
 export const REPO = 'lucas-mcarvalho/Streamhub'
-const APK = /^StreamHub-Anime.*\.apk$/i
+const MOBILE_APK = /^StreamHub-Anime.*\.apk$/i
+// computador: o arquivo do programa na release `desktop-vX.Y.Z` (um por sistema)
+const APK = isDesktop ? (window.Native?.platform === 'windows' ? /^Animes-windows-x64\.exe$/i : /^Animes-linux-x86_64$/i) : MOBILE_APK
 const CHECKED = 'anime.update.checked'
 const DISMISSED = 'anime.update.dismissed'
 const EVERY = 12 * 3600_000
@@ -74,7 +76,7 @@ export const currentVersion = () => appVersion()
 
 /** Procura atualização. Sem {@code force}, no máximo a cada 12 h (a abertura do app chama assim). */
 export async function checkUpdate(force = false) {
-  if (!isNative || isDesktop) return
+  if (!isNative) return
   if (!force && Date.now() - load<number>(CHECKED, 0) < EVERY) return
   if (state.step === 'checking' || state.step === 'downloading') return
   set({ step: 'checking' })

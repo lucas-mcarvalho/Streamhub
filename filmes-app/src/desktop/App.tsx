@@ -13,6 +13,8 @@ import Browse from '../pages/Browse'
 import { backStack } from '../components/ui'
 import DesktopPlayer from '../components/DesktopPlayer'
 import { installDefaults } from '../lib/addons'
+import { checkUpdate } from '../lib/update'
+import { UpdateBanner } from '../components/Update'
 import { applyTheme } from '../lib/theme'
 import { getSettings, useSettings } from '../lib/store'
 
@@ -119,12 +121,13 @@ function Shell() {
     mq?.addEventListener('change', on)
     return () => mq?.removeEventListener('change', on)
   }, [])
-  useEffect(() => { installDefaults() }, [])
+  useEffect(() => { installDefaults(); checkUpdate() }, [])
   return (
     <div className="tv min-h-screen pl-[220px] pt-14">
       <Keys />
       <Sidebar />
       <TopBar />
+      <UpdateBanner />
       <Routes>
         <Route path="/" element={<Catalog key="home" />} />
         <Route path="/filmes" element={<Catalog key="movie" kind="movie" />} />
