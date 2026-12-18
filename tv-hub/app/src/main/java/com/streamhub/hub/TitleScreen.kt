@@ -166,12 +166,14 @@ fun TitleScreen(base: Item, resume: Boolean) {
         }
         val ids = listOfNotNull(ep.id.takeIf { it.isNotBlank() }, imdb?.let { "$it:${ep.season}:${ep.episode}" }, "${base.id}:${ep.season}:${ep.episode}").distinct()
         val aired = episodes.filter { it.aired && it.season > 0 }
+        val briefs = aired.map { EpBrief(it.key, "T${it.season} · E${it.episode}", it.title, it.overview, it.thumb, dateBr(it.released)) }
         val idx = aired.indexOfFirst { it.key == ep.key }
         val nextEp = if (idx >= 0) aired.getOrNull(idx + 1) else null
         return WatchCtx(
             item, Lookup(Kind.SERIES, listOf("series"), ids, listOf(item.title), item.year?.toIntOrNull(), ep.episode, ep.season, ep.episode),
             "T${ep.season} · E${ep.episode}" + (ep.title?.let { " · $it" } ?: ""), ep.key, ep.season, ep.episode, listOf(ep.episode), ep.season,
             ep.thumb ?: item.backdrop, hasNext = nextEp != null, next = { nextEp?.let { ctxFor(it) } },
+            episodes = briefs, forEpisode = { k -> aired.firstOrNull { it.key == k }?.let { ctxFor(it) } },
         )
     }
 
@@ -240,21 +242,30 @@ fun TitleScreen(base: Item, resume: Boolean) {
                 Spacer(Modifier.height(14.dp))
             }
             item("episodes:$season") {
-                val list = episodes.filter { it.season == season }
-                val start = list.indexOfFirst { it.key == nextUp?.key }.coerceAtLeast(0)
-                val state = e.list("eps:$season")
-                LaunchedEffect(season) { if (state.firstVisibleItemIndex == 0 && start > 0) state.scrollToItem(start) }
-                ProvidePivot(48.dp) {
-                    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        itemsIndexed(list, key = { _, it -> it.key }, contentType = { _, _ -> "ep" }) { _, ep ->
-                            val pos = Store.position(base.ref, ep.key)
-                            val frac = if (progress?.epKey == ep.key && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
-                            WideCard(
-                                ep.thumb, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
-                                if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else listOfNotNull(dateBr(ep.released), ep.overview).joinToString(" · ").ifBlank { null },
-                                "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
-                                onFocus = { focusedEp = ep },
-                            ) { if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep))) }
+                Column {
+                    val list = episodes.filter { it.season == season }
+                    // sinopse do episódio em foco (ou do próximo a ver), inteira, acima da fileira
+                    val shown = focusedEp?.takeIf { it.season == season } ?: list.firstOrNull { it.key == nextUp?.key } ?: list.firstOrNull()
+                    if (shown != null) EpisodeInfo(
+                        "${shown.episode}. ${shown.title ?: "Episódio ${shown.episode}"}",
+                        listOfNotNull(if (!shown.aired) "Estreia em ${dateBr(shown.released) ?: "breve"}" else dateBr(shown.released), if (shown.key in watched) "✓ Visto" else null).joinToString(" · "),
+                        shown.overview,
+                    )
+                    val start = list.indexOfFirst { it.key == nextUp?.key }.coerceAtLeast(0)
+                    val state = e.list("eps:$season")
+                    LaunchedEffect(season) { if (state.firstVisibleItemIndex == 0 && start > 0) state.scrollToItem(start) }
+                    ProvidePivot(48.dp) {
+                        LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            itemsIndexed(list, key = { _, it -> it.key }, contentType = { _, _ -> "ep" }) { _, ep ->
+                                val pos = Store.position(base.ref, ep.key)
+                                val frac = if (progress?.epKey == ep.key && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
+                                WideCard(
+                                    ep.thumb, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
+                                    if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else dateBr(ep.released),
+                                    "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
+                                    onFocus = { focusedEp = ep },
+                                ) { if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep))) }
+                            }
                         }
                     }
                 }
@@ -263,5 +274,17 @@ fun TitleScreen(base: Item, resume: Boolean) {
         item("cast") { CastRow(cast) }
         item("similar") { SimilarRow(item) }
         item("pad") { Spacer(Modifier.height(120.dp)) }
+    }
+}
+
+/** Nome, data e sinopse inteira do episódio em foco (altura fixa: a fileira de baixo não pula ao trocar o foco). */
+@Composable
+fun EpisodeInfo(title: String, meta: String, overview: String?) {
+    Column(Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.7f).height(112.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Text(overview?.takeIf { it.isNotBlank() } ?: "Sem descrição para este episódio.", style = MaterialTheme.typography.bodyMedium,
+            color = C.fg.copy(alpha = if (overview.isNullOrBlank()) 0.5f else 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
     }
 }

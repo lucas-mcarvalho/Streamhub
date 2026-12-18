@@ -67,9 +67,24 @@ class PlayerActivity : ComponentActivity() {
         const val ARGS = "args"
         const val RESULT = "result"
         private const val SEEK_MS = 10_000L
+
+        /** Registrado pelo app de TV; os apps de celular não usam (o player fecha e volta ao app, como antes). */
+        @JvmStatic var switcher: EpisodeSwitcher? = null
+    }
+
+    /**
+     * Troca de episódio sem sair do player: recebe o episódio ({@code key}; -1 = o próximo) e onde parou no atual, avisa o
+     * andamento em {@code report} e devolve os dados do outro episódio (ou o erro) em {@code done}.
+     */
+    fun interface EpisodeSwitcher {
+        fun switchTo(key: Int, state: JSONObject, report: (String) -> Unit, done: (String?, String?) -> Unit)
     }
 
     private data class Skip(val kind: String, val start: Double, val end: Double)
+
+    /** Episódio da lista do player (Voltar abre a lista, como nos apps de IPTV). */
+    private data class Ep(val key: Int, val label: String, val title: String?, val overview: String?, val thumb: String?, val date: String?,
+                          val watched: Boolean, val position: Double)
 
     private lateinit var args: JSONObject
     private lateinit var exo: ExoPlayer
@@ -99,6 +114,10 @@ class PlayerActivity : ComponentActivity() {
     private var seekAccum = 0L
     private var torrent = false
     private var subsChecked = false
+    private var episodes = emptyList<Ep>()
+    private var currentKey = 0
+    private var switching = false
+    private var panel: EpisodePanel? = null
     /** na TV (controle remoto): setas avançam e voltam, OK pausa, sem imagem em imagem */
     private val tv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
 
@@ -120,8 +139,7 @@ class PlayerActivity : ComponentActivity() {
         notice = findViewById(R.id.notice)
         skipBtn = findViewById(R.id.skip)
         nextBtn = findViewById(R.id.next)
-        findViewById<TextView>(R.id.title).text = args.optString("title")
-        findViewById<TextView>(R.id.subtitle).text = listOf(args.optString("subtitle"), args.optString("addon")).filter { it.isNotBlank() }.joinToString(" · ")
+        showTitle()
         findViewById<ImageButton>(R.id.back).setOnClickListener { finishWithResult() }
         findViewById<ImageButton>(R.id.fit).setOnClickListener {
             val zoom = view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -133,14 +151,9 @@ class PlayerActivity : ComponentActivity() {
             b.elevation = 8f
         }
         skipBtn.setOnClickListener { currentSkip()?.let { seekTo((it.end * 1000).toLong()) } }
-        nextBtn.setOnClickListener { wantNext = true; finishWithResult() }
+        nextBtn.setOnClickListener { if (switcher != null) switchEpisode(-1) else { wantNext = true; finishWithResult() } }
 
-        hasNext = args.optBoolean("hasNext")
-        autoSkip = args.optBoolean("autoSkip")
-        skips = args.optJSONArray("skips")?.let { a ->
-            (0 until a.length()).map { a.getJSONObject(it) }.map { Skip(it.optString("kind"), it.optDouble("start"), it.optDouble("end")) }
-        } ?: emptyList()
-
+        readArgs()
         setupPlayer()
         setupGestures()
         styleControls()
@@ -150,10 +163,105 @@ class PlayerActivity : ComponentActivity() {
             if (v == View.VISIBLE) immersive()
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            // na TV, o primeiro Voltar esconde os controles; o seguinte fecha o player
-            override fun handleOnBackPressed() = if (tv && view.isControllerFullyVisible) view.hideController() else finishWithResult()
+            // na TV, o primeiro Voltar esconde os controles; com a lista de episódios, o seguinte a abre e o outro fecha o player
+            override fun handleOnBackPressed() = when {
+                panel?.visible == true -> finishWithResult()
+                tv && view.isControllerFullyVisible -> view.hideController()
+                episodes.isNotEmpty() && switcher != null && !switching -> showPanel()
+                else -> finishWithResult()
+            }
         })
         ui.post(ticker)
+    }
+
+    private fun showTitle() {
+        findViewById<TextView>(R.id.title).text = args.optString("title")
+        findViewById<TextView>(R.id.subtitle).text = listOf(args.optString("subtitle"), args.optString("addon")).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    /** O que vem do app além da fonte: pular abertura, próximo episódio e a lista de episódios. */
+    private fun readArgs() {
+        hasNext = args.optBoolean("hasNext")
+        autoSkip = args.optBoolean("autoSkip")
+        skips = args.optJSONArray("skips")?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Skip(it.optString("kind"), it.optDouble("start"), it.optDouble("end")) }
+        } ?: emptyList()
+        currentKey = args.optInt("current")
+        episodes = args.optJSONArray("episodes")?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map {
+                Ep(it.optInt("key"), it.optString("label"), it.optString("title").takeIf { t -> t.isNotBlank() && t != "null" },
+                    it.optString("overview").takeIf { t -> t.isNotBlank() && t != "null" }, it.optString("thumb").takeIf { t -> t.isNotBlank() && t != "null" },
+                    it.optString("date").takeIf { t -> t.isNotBlank() && t != "null" }, it.optBoolean("watched"), it.optDouble("position", 0.0))
+            }
+        } ?: emptyList()
+        panel?.let { (it.root.parent as? android.view.ViewGroup)?.removeView(it.root) }
+        panel = null
+    }
+
+    // ------------------------------------------------------------------ lista de episódios e troca sem sair
+
+    private fun showPanel() {
+        val p = panel ?: EpisodePanel(this, accent, Net.client, { key -> onPickEpisode(key) }).also {
+            panel = it
+            (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as FrameLayout).addView(it.root,
+                FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+            it.fill(episodes.map { e -> EpisodePanel.Item(e.key, e.label, e.title, e.overview, e.thumb, e.date, e.watched, e.position) }, currentKey)
+        }
+        view.hideController()
+        view.useController = false
+        p.show(currentKey)
+    }
+
+    private fun hidePanel() {
+        panel?.hide()
+        view.useController = !inPip
+    }
+
+    private fun onPickEpisode(key: Int) {
+        if (key == currentKey) hidePanel() else switchEpisode(key)
+    }
+
+    /** Pede ao app o outro episódio e troca o vídeo aqui mesmo; enquanto isso, o atual fica pausado. */
+    private fun switchEpisode(key: Int) {
+        val sw = switcher
+        if (sw == null) { wantNext = true; finishWithResult(); return }
+        if (switching || done) return
+        switching = true
+        hidePanel()
+        exo.pause()
+        val label = episodes.firstOrNull { it.key == key }?.label ?: "o próximo episódio"
+        showNotice("Abrindo $label…", "switch", 0)
+        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        val state = JSONObject().put("position", exo.currentPosition / 1000.0).put("duration", dur / 1000.0).put("ended", ended)
+        sw.switchTo(key, state, { text -> runOnUiThread { if (switching && !done) showNotice(text, "switch", 0) } }) { next, error ->
+            runOnUiThread {
+                if (done) return@runOnUiThread
+                switching = false
+                if (next != null) {
+                    reload(JSONObject(next))
+                } else {
+                    showNotice("Não deu para abrir: ${error ?: "sem fonte"}.\nVolte e escolha a fonte na tela do título.", "error", 9000)
+                    if (ended) finishWithResult() else exo.play()
+                }
+            }
+        }
+    }
+
+    /** Outro episódio no mesmo player: solta o vídeo atual (e o torrent dele, se for outro) e abre o novo. */
+    private fun reload(next: JSONObject) {
+        val oldHash = if (torrent) args.optString("torrentHash") else null
+        exo.release()
+        args = next
+        if (!oldHash.isNullOrBlank() && oldHash != args.optString("torrentHash")) Torrents.stopHash(oldHash)
+        ended = false; wantNext = false; videoW = 0; videoH = 0; readyOnce = false; rebuffers = 0; warnedSlow = false; subsChecked = false
+        autoSkipped.clear()
+        quality.visibility = View.GONE
+        notice.visibility = View.GONE
+        showTitle()
+        readArgs()
+        setupPlayer()
+        styleControls()
+        flash(args.optString("subtitle").ifBlank { "▶" })
     }
 
     private fun setupPlayer() {
@@ -226,7 +334,11 @@ class PlayerActivity : ComponentActivity() {
                             showNotice("A fonte está lenta e o vídeo está parando.\nSe continuar, volte e escolha outra (de preferência uma \"Estável\").", "slow", 9000)
                         }
                     }
-                    Player.STATE_ENDED -> { ended = true; finishWithResult() }
+                    Player.STATE_ENDED -> {
+                        ended = true
+                        // próximo episódio automático: troca aqui mesmo, sem voltar ao app
+                        if (switcher != null && hasNext && args.optBoolean("autoNext")) switchEpisode(-1) else finishWithResult()
+                    }
                     else -> {}
                 }
             }
@@ -333,7 +445,7 @@ class PlayerActivity : ComponentActivity() {
             val pos = exo.currentPosition
             val ed = skips.firstOrNull { it.kind == "ed" }
             val nearEnd = dur > 0 && (if (ed != null) pos >= ed.start * 1000 else dur - pos <= 100_000)
-            val showNext = hasNext && nearEnd && !inPip
+            val showNext = hasNext && nearEnd && !inPip && !switching
             if (s != null && autoSkip && s.kind != "ed" && s !in autoSkipped) {
                 autoSkipped += s
                 seekTo((s.end * 1000).toLong())
@@ -375,6 +487,12 @@ class PlayerActivity : ComponentActivity() {
      * entre os botões, como de costume. As teclas de mídia do controle funcionam sempre.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // lista de episódios aberta: as setas andam nela; ↑ fecha e volta ao vídeo
+        if (panel?.visible == true) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) { if (event.action == KeyEvent.ACTION_DOWN) hidePanel(); return true }
+            return super.dispatchKeyEvent(event)
+        }
+        if (switching) return super.dispatchKeyEvent(event)
         if (inPip || view.isControllerFullyVisible) return super.dispatchKeyEvent(event)
         val k = event.keyCode
         val center = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -512,7 +630,7 @@ class PlayerActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
         view.useController = !inPip
-        if (inPip) { top.visibility = View.GONE; skipBtn.visibility = View.GONE; nextBtn.visibility = View.GONE; notice.visibility = View.GONE }
+        if (inPip) { top.visibility = View.GONE; skipBtn.visibility = View.GONE; nextBtn.visibility = View.GONE; notice.visibility = View.GONE; panel?.hide() }
     }
 
     override fun onStop() {
@@ -541,6 +659,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
+        panel?.release()
         exo.release()
         // assistido (ou desistiu): o torrent sai e o arquivo é apagado
         if (torrent) Torrents.stopHash(args.optString("torrentHash"))

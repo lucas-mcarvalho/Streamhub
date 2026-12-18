@@ -56,6 +56,8 @@ class HubActivity : ComponentActivity() {
         // abre em "Quem está assistindo?" (como nos streamings)
         if (savedInstanceState == null) { Nav.stack.clear(); Nav.stack.add(Entry(Screen.Profiles)) }
         Playback.launcher = { json -> player.launch(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.ARGS, json)) }
+        // lista de episódios no player: trocar de episódio sem sair dele (a fonte é escolhida aqui, sem a tela de fontes)
+        PlayerActivity.switcher = PlayerActivity.EpisodeSwitcher { key, state, report, done -> Playback.switchTo(key, state, report, done) }
         lifecycleScope.launch { runCatching { Addons.installDefaults() } }
         lifecycleScope.launch { Updates.check() }
         // tela cheia: sem barra de status nem de navegação (as TVs não têm; algumas TV boxes genéricas mostram)
@@ -90,6 +92,7 @@ class HubActivity : ComponentActivity() {
     override fun onDestroy() {
         if (isFinishing) Torrents.cancel()
         Playback.launcher = null
+        PlayerActivity.switcher = null
         super.onDestroy()
     }
 }

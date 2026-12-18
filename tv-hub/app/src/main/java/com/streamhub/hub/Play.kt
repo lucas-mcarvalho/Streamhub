@@ -39,8 +39,28 @@ class WatchCtx(
     val hasNext: Boolean = false,
     /** o próximo episódio (calculado só quando for usado) */
     val next: () -> WatchCtx? = { null },
+    /** episódios em volta deste, para a lista do player (Voltar abre a lista) */
+    val episodes: List<EpBrief> = emptyList(),
+    /** o contexto de outro episódio do mesmo título, pelo epKey */
+    val forEpisode: (Int) -> WatchCtx? = { null },
 ) {
     val kind get() = item.kind
+}
+
+/** Episódio na lista do player: imagem, nome e sinopse. */
+@Immutable
+class EpBrief(val key: Int, val label: String, val title: String?, val overview: String?, val thumb: String?, val date: String?) {
+    fun toJson(watched: Boolean, pos: Double): JSONObject = JSONObject().put("key", key).put("label", label).put("title", title ?: JSONObject.NULL)
+        .put("overview", overview ?: JSONObject.NULL).put("thumb", thumb ?: JSONObject.NULL).put("date", date ?: JSONObject.NULL)
+        .put("watched", watched).put("position", pos)
+
+    companion object {
+        /** Só os episódios em volta do atual (séries enormes teriam mil itens: o player abre com a lista leve). */
+        fun around(list: List<EpBrief>, key: Int): List<EpBrief> {
+            val i = list.indexOfFirst { it.key == key }.coerceAtLeast(0)
+            return list.subList((i - 40).coerceAtLeast(0), (i + 80).coerceAtMost(list.size))
+        }
+    }
 }
 
 @Stable
@@ -51,7 +71,7 @@ class Phase(val step: String, val error: String? = null, val peers: Int = 0, val
  * própria TV (espera o começo do vídeo). O andamento sai em {@code phase}.
  */
 @Stable
-class Starter(private val ctx: WatchCtx) {
+class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject) -> Unit = Playback::launch) {
     var phase by mutableStateOf<Phase?>(null)
         private set
     private var job: Job? = null
@@ -180,9 +200,15 @@ class Starter(private val ctx: WatchCtx) {
             .put("skips", skips).put("startMs", (Store.position(ctx.item.ref, ctx.epKey) * 1000).toLong())
             .put("hasNext", ctx.hasNext).put("autoSkip", ctx.kind == Kind.ANIME && st.autoSkip)
             .put("audioLangs", JSONArray(audio)).put("dubFirst", dub).put("subtitleSize", st.subtitleSize).put("addon", s.addon)
+            .put("autoNext", st.autoNext).put("current", ctx.epKey)
+        // lista de episódios do player (Voltar abre): os em volta deste, com o que já foi visto e onde parou
+        val watched = Store.watched[ctx.item.ref] ?: emptySet()
+        if (ctx.episodes.isNotEmpty()) args.put("episodes", JSONArray(EpBrief.around(ctx.episodes, ctx.epKey).map {
+            it.toJson(it.key in watched, Store.position(ctx.item.ref, it.key))
+        }))
         Store.putString("lastAddon:${ctx.item.ref}", s.addonUrl)
         phase = null
-        Playback.launch(ctx, args)
+        sink(ctx, args)
     }
 }
 
@@ -209,10 +235,14 @@ object Prefetch {
     }
 }
 
-/** Abre o player e trata a volta: guarda o progresso e, se for o caso, abre as fontes do próximo episódio. */
+/**
+ * Abre o player e trata a volta: guarda o progresso e, se for o caso, abre as fontes do próximo episódio. Com o player
+ * aberto, troca de episódio sem sair dele ({@link #switchTo}): a fonte do outro episódio é escolhida sozinha.
+ */
 object Playback {
     var launcher: ((String) -> Unit)? = null
     private var current: WatchCtx? = null
+    private var switching: Job? = null
 
     fun launch(ctx: WatchCtx, args: JSONObject) {
         current = ctx
@@ -221,19 +251,91 @@ object Playback {
         launcher?.invoke(args.toString())
     }
 
-    fun closed(json: String?) {
-        val ctx = current ?: return
-        current = null
-        val r = runCatching { JSONObject(json ?: return) }.getOrNull() ?: return
+    private fun save(ctx: WatchCtx, r: JSONObject) {
         val pos = r.optDouble("position")
         val dur = r.optDouble("duration")
-        val ended = r.optBoolean("ended")
-        val finished = ended || (dur > 0 && pos / dur > 0.9)
+        val finished = r.optBoolean("ended") || (dur > 0 && pos / dur > 0.9)
         if (dur > 0 || finished) {
             Store.saveProgress(Progress(ctx.item, ctx.epKey, ctx.season, ctx.episode, ctx.label, ctx.thumb, if (finished) 0.0 else pos, dur, System.currentTimeMillis(), finished))
         }
-        if (ctx.hasNext && (r.optBoolean("next") || (ended && Store.settings.autoNext))) {
+    }
+
+    fun closed(json: String?) {
+        switching?.cancel()
+        val ctx = current ?: return
+        current = null
+        val r = runCatching { JSONObject(json ?: return) }.getOrNull() ?: return
+        save(ctx, r)
+        if (ctx.hasNext && (r.optBoolean("next") || (r.optBoolean("ended") && Store.settings.autoNext))) {
             ctx.next()?.let { Nav.push(Screen.Sources(it, Store.string("lastAddon:${ctx.item.ref}"))) }
         }
+    }
+
+    /**
+     * Pedido do player: tocar outro episódio ({@code key}, ou -1 para o próximo) sem sair dele. Guarda onde parou neste,
+     * escolhe a fonte do outro (o mesmo addon primeiro) e devolve os dados para o player trocar o vídeo.
+     */
+    fun switchTo(key: Int, state: JSONObject, report: (String) -> Unit, done: (String?, String?) -> Unit) {
+        val ctx = current ?: return done(null, "O episódio atual não está mais aberto.")
+        val target = (if (key < 0) ctx.next() else ctx.forEpisode(key)) ?: return done(null, "Esse episódio ainda não está disponível.")
+        save(ctx, state)
+        switching?.cancel()
+        switching = RowCache.scope.launch {
+            val r = runCatching { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report) }
+            r.onSuccess { args -> current = target; done(args.toString(), null) }
+                .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) done(null, Http.friendly(e)) }
+        }
+    }
+
+    fun cancelSwitch() { switching?.cancel(); switching = null }
+}
+
+/**
+ * Escolhe e abre sozinho a melhor fonte de um episódio, sem a tela de fontes: o addon usado no episódio anterior
+ * primeiro (o mesmo grupo e a mesma qualidade costumam continuar), depois os outros. Tenta até 3 fontes.
+ */
+object AutoPlay {
+    suspend fun resolve(ctx: WatchCtx, preferAddon: String?, report: (String) -> Unit): JSONObject {
+        val settings = Store.settings
+        val preferDub = settings.dub(ctx.kind)
+        val addons = Addons.active(ctx.kind).filter { it.has("stream") }
+        if (addons.isEmpty()) throw IllegalStateException("Nenhum addon de fontes ativo.")
+        val wanted = if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet()
+        report("Procurando fontes de ${ctx.label}…")
+        val ordered = addons.sortedBy { if (it.url == preferAddon) 0 else 1 }
+        var lastError: String? = null
+        // primeiro só o addon de antes (responde rápido, ainda mais com a busca de antemão); se não servir, todos
+        for (group in listOf(ordered.take(1), ordered.drop(1))) {
+            if (group.isEmpty()) continue
+            val sources = coroutineScope { group.map { a -> async(Dispatchers.IO) { runCatching { Addons.streamsFor(a, ctx.lookup) }.getOrNull() } }.awaitAll() }
+                .filterNotNull().flatMap { it.sources }
+            val tb = if (TorBox.on) runCatching { TorBox.cached(sources.mapNotNull { if (it.torrent) it.hash else null }) }.getOrDefault(emptySet()) else emptySet()
+            fun instant(s: Source) = s.torrent && s.hash in tb
+            val best = sources.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
+                .sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
+                .take(3)
+            for (s in best) {
+                val args = kotlinx.coroutines.CompletableDeferred<JSONObject>()
+                val starter = Starter(ctx) { _, a -> args.complete(a) }
+                report("Abrindo ${ctx.label} · ${s.addon}…")
+                starter.start(s, instant(s))
+                while (!args.isCompleted) {
+                    val p = starter.phase
+                    if (p?.step == "error") { lastError = p.error; break }
+                    p?.let { report(stepText(it, ctx)) }
+                    delay(300)
+                }
+                if (args.isCompleted) return args.await()
+            }
+        }
+        throw IllegalStateException(lastError ?: "Nenhuma fonte de ${ctx.label} abriu.")
+    }
+
+    private fun stepText(p: Phase, ctx: WatchCtx) = when (p.step) {
+        "link" -> "Pedindo o link ao TorBox · ${ctx.label}…"
+        "connecting" -> "Procurando quem compartilha · ${p.peers} conexões…"
+        "buffering" -> "Carregando o começo · ${(p.buffer * 100).toInt()}%…"
+        "subtitles" -> "Procurando legenda em português…"
+        else -> "Abrindo ${ctx.label}…"
     }
 }
