@@ -49,7 +49,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 
 private enum class Filter(val label: String) {
-    ALL("Todas"), DUB("Dublado"), PT("Português"), TB("⚡ TorBox"),
+    ALL("Todas"), DUB("Dublado"), SYNC("🎙 Dublado sincronizado"), PT("Português"), TB("⚡ TorBox"),
     K4("4K"), FHD("Full HD"), HD("HD 720p"), SD("SD"), HDR("HDR / Dolby Vision"), DIRECT("Assiste direto"), TORRENT("Baixa o arquivo"),
 }
 
@@ -57,7 +57,7 @@ private enum class Filter(val label: String) {
 private fun direct(s: Source, instant: Boolean) = !s.torrent || instant
 
 private fun Filter.matches(s: Source, instant: Boolean): Boolean = when (this) {
-    Filter.ALL -> true; Filter.DUB -> s.dub; Filter.PT -> s.ptbr; Filter.TB -> instant
+    Filter.ALL -> true; Filter.DUB -> s.dub; Filter.SYNC -> DubAnalyzer.syncable(s, instant); Filter.PT -> s.ptbr; Filter.TB -> instant
     Filter.K4 -> s.resolution >= 2160; Filter.FHD -> s.resolution in 1080..2159; Filter.HD -> s.resolution in 720..1079
     Filter.SD -> s.resolution in 1..719; Filter.HDR -> s.hdr != null
     Filter.DIRECT -> direct(s, instant); Filter.TORRENT -> !direct(s, instant)
@@ -94,6 +94,8 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
     val shown = playable.filter {
         filter.matches(it, instant(it))
     }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
+    // dublado sincronizado: a imagem de uma fonte boa sem dublagem com o áudio de uma dublada (link direto)
+    val dubs = DubAnalyzer.candidates(playable)
     val pending = addons.filter { it.url !in results }
     val errors = results.values.filter { it.error != null }
 
@@ -120,6 +122,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
                 Spacer(Modifier.height(18.dp))
                 for (f in Filter.entries) {
                     if (f == Filter.TB && tb.isEmpty()) continue
+                    if (f == Filter.SYNC && dubs.isEmpty() && filter != f) continue
                     val n = playable.count { f.matches(it, instant(it)) }
                     // resolução, HDR e entrega só aparecem quando há fonte assim (o filtro escolhido fica sempre)
                     if (f.ordinal >= Filter.K4.ordinal && n == 0 && filter != f) continue
@@ -131,6 +134,8 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
                 Spacer(Modifier.height(12.dp))
                 if (pending.isNotEmpty()) Text("Consultando: ${pending.joinToString(", ") { it.name }}", style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 4)
                 if (errors.isNotEmpty()) Text("Fora do ar agora: ${errors.joinToString(", ") { it.addon.name }}", style = MaterialTheme.typography.bodySmall, color = C.warn, maxLines = 3)
+                if (filter == Filter.SYNC) Text("A imagem da fonte escolhida com o áudio dublado de ${dubs.firstOrNull()?.addon ?: "uma fonte dublada"}, sincronizados na TV (leva 1 a 3 minutos).",
+                    style = MaterialTheme.typography.bodySmall, color = C.muted, modifier = Modifier.padding(bottom = 8.dp))
                 if (preferDub) Text(if (ctx.kind == Kind.ANIME) "Animes: dublado primeiro (Ajustes)" else "Dublado primeiro (Ajustes)", style = MaterialTheme.typography.bodySmall, color = C.muted)
                 if (pending.isEmpty()) {
                     Spacer(Modifier.height(10.dp))
@@ -150,7 +155,10 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(shown, key = { it.key }, contentType = { "source" }) { s ->
-                                SourceRow(s, instant(s), wantEpisode = ctx.episode != null, first = s.key == shown.first().key) { starter.start(s, instant(s)) }
+                                val sync = filter == Filter.SYNC
+                                SourceRow(s, instant(s), wantEpisode = ctx.episode != null, first = s.key == shown.first().key, sync = sync) {
+                                    starter.start(s, instant(s), dubs = if (sync) dubs else emptyList())
+                                }
                             }
                         }
                     }
@@ -162,7 +170,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
 }
 
 @Composable
-private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: Boolean, onClick: () -> Unit) {
+private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: Boolean, sync: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().focusMemory("src:" + s.key, first),
@@ -190,6 +198,7 @@ private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: 
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill(s.addon, bg = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    if (sync) Pill("🎙 + áudio dublado", bg = C.good.copy(alpha = 0.25f))
                     if (s.dub) Pill("Dublado", bg = C.good.copy(alpha = 0.25f)) else if (s.ptbr) Pill("Legenda PT", bg = C.good.copy(alpha = 0.25f))
                     if (s.noPtbr) Pill("Sem PT-BR", bg = C.warn.copy(alpha = 0.3f))
                     Pill(if (direct(s, instant)) "Assiste direto" else if (wantEpisode) "Baixa o episódio" else "Baixa o filme", bg = if (direct(s, instant)) C.good.copy(alpha = 0.25f) else C.surface2)
@@ -214,6 +223,7 @@ private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
                 "connecting" -> "Procurando quem compartilha…"
                 "buffering" -> "Carregando o começo do vídeo…"
                 "subtitles" -> "Procurando legenda em português…"
+                "dubsync" -> "Sincronizando a dublagem…"
                 else -> "Não deu para abrir"
             }
             Text(title, style = MaterialTheme.typography.headlineSmall, color = if (p.step == "error") C.bad else C.fg)
@@ -232,6 +242,15 @@ private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
                     Text(if (p.step == "connecting") "Com poucos participantes isso pode levar até um minuto." else "O vídeo baixa enquanto você assiste; ao fechar o player, o arquivo é apagado.",
                         style = MaterialTheme.typography.bodySmall, color = C.muted, modifier = Modifier.padding(top = 8.dp))
                 }
+                "dubsync" -> {
+                    Text(p.name ?: "", style = MaterialTheme.typography.bodyMedium, color = C.fg, maxLines = 2)
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(C.surface2)) {
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(p.buffer.coerceIn(0.03f, 1f)).background(MaterialTheme.colorScheme.primary))
+                    }
+                    Text("A TV compara o som das duas versões para acertar o tempo da dublagem. Leva de 1 a 3 minutos.",
+                        style = MaterialTheme.typography.bodySmall, color = C.muted, modifier = Modifier.padding(top = 8.dp))
+                }
                 else -> Text(ctx.label, style = MaterialTheme.typography.bodyMedium, color = C.muted)
             }
             Spacer(Modifier.height(20.dp))
@@ -240,7 +259,9 @@ private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
                 if (p.step == "error") {
                     // o TorBox falhou: o mesmo torrent ainda toca pela própria TV
                     if (starter.canRetryAsTorrent) Button(onClick = { starter.retryAsTorrent() }, modifier = Modifier.focusRequester(focus)) { Text("Tocar pela TV") }
-                    Button(onClick = { starter.clearError() }, modifier = if (starter.canRetryAsTorrent) Modifier else Modifier.focusRequester(focus)) { Text("Escolher outra fonte") }
+                    // a sincronização falhou: a fonte ainda toca no áudio original
+                    if (starter.canPlayOriginal) Button(onClick = { starter.playOriginal() }, modifier = Modifier.focusRequester(focus)) { Text("Assistir sem a dublagem") }
+                    Button(onClick = { starter.clearError() }, modifier = if (starter.canRetryAsTorrent || starter.canPlayOriginal) Modifier else Modifier.focusRequester(focus)) { Text("Escolher outra fonte") }
                 } else {
                     OutlinedButton(onClick = { starter.cancel() }, modifier = if (p.step == "buffering") Modifier else Modifier.focusRequester(focus)) { Text("Cancelar") }
                 }

@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 13
-        versionName = (findProperty("appVersionName") as String?) ?: "1.9.0"
+        versionCode = 14
+        versionName = (findProperty("appVersionName") as String?) ?: "1.10.0"
     }
     sourceSets["main"].apply {
         assets.srcDirs("src/main/assets", File(anime, "common-assets"))

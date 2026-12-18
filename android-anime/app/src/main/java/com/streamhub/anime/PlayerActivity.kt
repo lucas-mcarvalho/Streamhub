@@ -118,6 +118,9 @@ class PlayerActivity : ComponentActivity() {
     private var currentKey = 0
     private var switching = false
     private var panel: EpisodePanel? = null
+    /** dublagem de outra fonte tocando junto (dublado sincronizado do app de TV) */
+    private var dub: DubAudio? = null
+    private var selector: DefaultTrackSelector? = null
     /** na TV (controle remoto): setas avançam e voltam, OK pausa, sem imagem em imagem */
     private val tv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
 
@@ -250,6 +253,8 @@ class PlayerActivity : ComponentActivity() {
     /** Outro episódio no mesmo player: solta o vídeo atual (e o torrent dele, se for outro) e abre o novo. */
     private fun reload(next: JSONObject) {
         val oldHash = if (torrent) args.optString("torrentHash") else null
+        dub?.release()
+        dub = null
         exo.release()
         args = next
         if (!oldHash.isNullOrBlank() && oldHash != args.optString("torrentHash")) Torrents.stopHash(oldHash)
@@ -282,9 +287,12 @@ class PlayerActivity : ComponentActivity() {
         // áudio preferido: anime em japonês; o app de filmes manda o dele (português, para quem prefere dublado)
         val audioLangs = args.optJSONArray("audioLangs")?.let { a -> Array(a.length()) { a.getString(it) } } ?: arrayOf("ja", "pt-BR", "pt")
         val dubFirst = args.optBoolean("dubFirst")
+        val dubSpec = args.optJSONObject("dub")
         val selector = DefaultTrackSelector(this).apply {
             parameters = buildUponParameters()
                 .setPreferredAudioLanguages(*audioLangs)
+                // dublado sincronizado: o som vem do outro player; este só mostra a imagem
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, dubSpec != null)
                 // fonte já legendada em PT-BR (legenda na imagem): nenhuma legenda extra por cima; senão, PT-BR
                 .apply { if (!ptbrSource) setPreferredTextLanguages("pt-BR", "pt") }
                 .build()
@@ -297,10 +305,11 @@ class PlayerActivity : ComponentActivity() {
             .setTrackSelector(selector)
             .setSeekBackIncrementMs(SEEK_MS)
             .setSeekForwardIncrementMs(SEEK_MS)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), dubSpec == null)
             .setHandleAudioBecomingNoisy(true)
             .build()
         view.player = exo
+        this.selector = selector
 
         val url = args.optString("url")
         val subs = ArrayList<MediaItem.SubtitleConfiguration>()
@@ -350,7 +359,7 @@ class PlayerActivity : ComponentActivity() {
                 subsChecked = true
                 // tocando dublado (áudio em português escolhido): sem legenda automática, só as forçadas (placas, letreiros)
                 val ptAudio = tracks.groups.any { g -> g.type == C.TRACK_TYPE_AUDIO && (0 until g.length).any { g.isTrackSelected(it) && g.getTrackFormat(it).language?.lowercase()?.startsWith("pt") == true } }
-                if (dubFirst && ptAudio) {
+                if (dubFirst && ptAudio || dubSpec != null) {
                     selector.parameters = selector.buildUponParameters().setPreferredTextLanguages().setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
                     return
                 }
@@ -386,6 +395,15 @@ class PlayerActivity : ComponentActivity() {
         exo.setMediaItem(item.build(), args.optLong("startMs", 0))
         exo.prepare()
         exo.playWhenReady = true
+        if (dubSpec != null) {
+            dub = DubAudio(this, exo, dubSpec, Net.client) { msg ->
+                dub = null
+                // a dublagem caiu: o vídeo volta a tocar o próprio áudio
+                this.selector?.let { it.parameters = it.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build() }
+                showNotice(msg, "dub", 8000)
+            }
+            flash("Dublado sincronizado · ${dub?.name}")
+        }
     }
 
     /** Legenda de anime: branca com contorno preto, sem caixa, no tamanho escolhido no app; barra de progresso na cor do app. */
@@ -653,6 +671,7 @@ class PlayerActivity : ComponentActivity() {
             .put("height", videoH)
         setResult(RESULT_OK, Intent().putExtra(RESULT, result.toString()))
         exo.pause()
+        dub?.player?.pause()
         if (torrent) { exo.stop(); Torrents.stopHash(args.optString("torrentHash")) }
         finish()
     }
@@ -660,6 +679,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
         panel?.release()
+        dub?.release()
         exo.release()
         // assistido (ou desistiu): o torrent sai e o arquivo é apagado
         if (torrent) Torrents.stopHash(args.optString("torrentHash"))

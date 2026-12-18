@@ -99,8 +99,23 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
         start(s, instant = true, forceTorrent = true)
     }
 
-    fun start(s: Source, instant: Boolean, forceTorrent: Boolean = false) {
+    /** Fontes dubladas para sincronizar com a escolhida (vazio: tocar a fonte como ela é). */
+    private var dubs = emptyList<Source>()
+    /** A sincronização falhou: dá para assistir a fonte no áudio original. */
+    private var original: JSONObject? = null
+    val canPlayOriginal get() = phase?.step == "error" && original != null
+
+    fun playOriginal() {
+        val a = original ?: return
+        original = null
+        phase = null
+        sink(ctx, a)
+    }
+
+    fun start(s: Source, instant: Boolean, forceTorrent: Boolean = false, dubs: List<Source> = emptyList()) {
         if (busy) return
+        this.dubs = dubs
+        original = null
         last = s to (instant && !forceTorrent)
         job = RowCache.scope.launch {
             try {
@@ -207,6 +222,22 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
             it.toJson(it.key in watched, Store.position(ctx.item.ref, it.key))
         }))
         Store.putString("lastAddon:${ctx.item.ref}", s.addonUrl)
+        if (dubs.isNotEmpty() && torrent == null) {
+            // dublado sincronizado: a imagem desta fonte com o áudio em português de uma fonte dublada
+            phase = Phase("dubsync", name = "Preparando…")
+            var lastUi = 0L
+            try {
+                val res = DubAnalyzer.run(DubAnalyzer.Input(url, headers, s.addon), dubs.map { DubAnalyzer.Input(it.url!!, it.headers, it.addon) }) { text, p ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastUi > 400) { lastUi = now; RowCache.scope.launch { if (phase?.step == "dubsync") phase = Phase("dubsync", buffer = p, name = text) } }
+                }
+                args.put("dub", res.toJson()).put("dubFirst", true)
+            } catch (e: DubAnalyzer.Failed) {
+                original = args
+                phase = Phase("error", e.message)
+                return
+            }
+        }
         phase = null
         sink(ctx, args)
     }
@@ -243,9 +274,12 @@ object Playback {
     var launcher: ((String) -> Unit)? = null
     private var current: WatchCtx? = null
     private var switching: Job? = null
+    /** o episódio aberto está com o dublado sincronizado: o próximo também tenta */
+    private var synced = false
 
     fun launch(ctx: WatchCtx, args: JSONObject) {
         current = ctx
+        synced = args.has("dub")
         // a tela de fontes sai da pilha: ao fechar o player, volta para o título
         if (Nav.top.screen is Screen.Sources) Nav.pop()
         launcher?.invoke(args.toString())
@@ -281,8 +315,8 @@ object Playback {
         save(ctx, state)
         switching?.cancel()
         switching = RowCache.scope.launch {
-            val r = runCatching { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report) }
-            r.onSuccess { args -> current = target; done(args.toString(), null) }
+            val r = runCatching { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report, synced) }
+            r.onSuccess { args -> current = target; synced = args.has("dub"); done(args.toString(), null) }
                 .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) done(null, Http.friendly(e)) }
         }
     }
@@ -295,9 +329,12 @@ object Playback {
  * primeiro (o mesmo grupo e a mesma qualidade costumam continuar), depois os outros. Tenta até 3 fontes.
  */
 object AutoPlay {
-    suspend fun resolve(ctx: WatchCtx, preferAddon: String?, report: (String) -> Unit): JSONObject {
+    suspend fun resolve(ctx: WatchCtx, preferAddon: String?, report: (String) -> Unit, sync: Boolean = false): JSONObject {
         val settings = Store.settings
-        val preferDub = settings.dub(ctx.kind)
+        // sem conseguir sincronizar, o dublado vem de uma fonte dublada
+        val preferDub = settings.dub(ctx.kind) || sync
+        if (sync) runCatching { synced(ctx, preferAddon, report) }.onSuccess { return it }
+            .onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e; report("Sem sincronizar (${e.message}); procurando fonte dublada…") }
         val addons = Addons.active(ctx.kind).filter { it.has("stream") }
         if (addons.isEmpty()) throw IllegalStateException("Nenhum addon de fontes ativo.")
         val wanted = if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet()
@@ -331,7 +368,35 @@ object AutoPlay {
         throw IllegalStateException(lastError ?: "Nenhuma fonte de ${ctx.label} abriu.")
     }
 
+    /** Próximo episódio com o dublado sincronizado: a melhor fonte sem dublagem (o mesmo addon antes) com uma dublada. */
+    private suspend fun synced(ctx: WatchCtx, preferAddon: String?, report: (String) -> Unit): JSONObject {
+        report("Procurando fontes de ${ctx.label}…")
+        val addons = Addons.active(ctx.kind).filter { it.has("stream") }
+        val all = coroutineScope { addons.map { a -> async(Dispatchers.IO) { runCatching { Addons.streamsFor(a, ctx.lookup) }.getOrNull() } }.awaitAll() }
+            .filterNotNull().flatMap { it.sources }
+        val wanted = if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet()
+        val mine = all.filter { !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
+        val dubs = DubAnalyzer.candidates(mine)
+        if (dubs.isEmpty()) throw IllegalStateException("nenhuma fonte dublada com link direto")
+        val tb = if (TorBox.on) runCatching { TorBox.cached(mine.mapNotNull { if (it.torrent) it.hash else null }) }.getOrDefault(emptySet()) else emptySet()
+        val s = mine.filter { DubAnalyzer.syncable(it, it.torrent && it.hash in tb) }
+            .sortedWith(compareBy<Source> { if (it.addonUrl == preferAddon) 0 else 1 }
+                .thenByDescending { Streams.score(it, it.torrent && it.hash in tb, false, ctx.kind == Kind.ANIME) })
+            .firstOrNull() ?: throw IllegalStateException("nenhuma fonte boa sem dublagem")
+        val args = kotlinx.coroutines.CompletableDeferred<JSONObject>()
+        val starter = Starter(ctx) { _, a -> args.complete(a) }
+        starter.start(s, s.torrent && s.hash in tb, dubs = dubs)
+        while (!args.isCompleted) {
+            val p = starter.phase
+            if (p?.step == "error") throw IllegalStateException(p.error)
+            p?.let { report(stepText(it, ctx)) }
+            delay(300)
+        }
+        return args.await()
+    }
+
     private fun stepText(p: Phase, ctx: WatchCtx) = when (p.step) {
+        "dubsync" -> "Sincronizando a dublagem de ${ctx.label} · ${p.name ?: ""}"
         "link" -> "Pedindo o link ao TorBox · ${ctx.label}…"
         "connecting" -> "Procurando quem compartilha · ${p.peers} conexões…"
         "buffering" -> "Carregando o começo · ${(p.buffer * 100).toInt()}%…"
