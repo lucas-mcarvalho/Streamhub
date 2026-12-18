@@ -3,7 +3,8 @@ package com.streamhub.hub
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,8 +17,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,18 +37,18 @@ enum class Pose { WAVE, POINT, POPCORN, CLAP }
 @Composable
 fun Lume(pose: Pose, size: Dp) {
     val assets = LocalContext.current.assets
-    val sheet by produceState<ImageBitmap?>(null, assets) {
+    // a folha tem as 4 poses (2×2); cada uma vira uma imagem própria, sem recorte na hora de desenhar
+    val poses by produceState<List<ImageBitmap>?>(null, assets) {
         value = withContext(Dispatchers.IO) {
-            assets.open("lume/poses.webp").use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()
-            }
+            runCatching {
+                assets.open("lume/poses.webp").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }?.let { sheet ->
+                    val cell = sheet.width / 2
+                    List(4) { i -> android.graphics.Bitmap.createBitmap(sheet, i % 2 * cell, i / 2 * cell, cell, cell).asImageBitmap() }
+                }
+            }.getOrNull()
         }
     }
-    Canvas(Modifier.size(size).arrive(pose, 16.dp)) {
-        val image = sheet ?: return@Canvas
-        val cell = image.width / 2
-        val edge = this.size.minDimension.toInt()
-        drawImage(image, srcOffset = IntOffset(pose.ordinal % 2 * cell, pose.ordinal / 2 * cell),
-            srcSize = IntSize(cell, cell), dstSize = IntSize(edge, edge))
-    }
+    val image = poses?.getOrNull(pose.ordinal)
+    if (image == null) Spacer(Modifier.size(size))
+    else Image(image, contentDescription = null, modifier = Modifier.size(size).arrive(pose, 16.dp))
 }
