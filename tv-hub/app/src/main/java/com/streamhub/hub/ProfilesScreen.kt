@@ -3,6 +3,8 @@ package com.streamhub.hub
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,9 +98,15 @@ fun ProfilesScreen() {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = MaterialTheme.typography.displaySmall, color = C.fg)
-            Spacer(Modifier.height(44.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.Top) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Lume(if (managing) Pose.POINT else Pose.WAVE, 86.dp)
+                Column {
+                    Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = MaterialTheme.typography.displaySmall, color = C.fg)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(30.dp), verticalAlignment = Alignment.Top) {
                 for (p in Store.profiles) {
                     ProfileTile(p.name, p.avatar, "profile:${p.id}", first = p.id == Store.profile.id, managing = managing) {
                         if (managing) editing = p else enter(p)
@@ -109,10 +117,12 @@ fun ProfilesScreen() {
                     editing = Profile(Store.newProfileId(), "", AVATARS.indices.firstOrNull { it !in used } ?: 0)
                 }
             }
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(20.dp))
             OutlinedButton(onClick = { managing = !managing }, modifier = Modifier.focusMemory("manage")) {
                 Text(if (managing) "Pronto" else "Gerenciar perfis")
             }
+            Spacer(Modifier.height(12.dp))
+            Text("Para conhecer os atalhos, abra Ajustes → Guia do Lume", style = MaterialTheme.typography.bodySmall, color = C.muted)
         }
     }
     editing?.let { p -> ProfileEditor(p, isNew = Store.profiles.none { it.id == p.id }) { saved -> editing = null; if (saved != null && !managing) enter(saved) } }
@@ -128,7 +138,7 @@ private fun ProfileTile(name: String, avatar: Int, key: String, first: Boolean, 
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(32.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, Color.White), shape = RoundedCornerShape(32.dp))),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(32.dp))),
         ) {
             Box(Modifier.fillMaxSize()) {
                 AvatarView(avatar, 130.dp)
@@ -155,7 +165,7 @@ private fun AddTile(onClick: () -> Unit) {
             colors = ClickableSurfaceDefaults.colors(containerColor = C.surface2, focusedContainerColor = C.surface2),
             border = ClickableSurfaceDefaults.border(
                 border = Border(BorderStroke(2.dp, C.line), shape = RoundedCornerShape(32.dp)),
-                focusedBorder = Border(BorderStroke(4.dp, Color.White), shape = RoundedCornerShape(32.dp)),
+                focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(32.dp)),
             ),
         ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("+", color = C.fg, fontSize = 56.sp, fontWeight = FontWeight.Light) } }
         Spacer(Modifier.height(14.dp))

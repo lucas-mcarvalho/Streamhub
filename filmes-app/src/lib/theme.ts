@@ -1,3 +1,4 @@
+import { isAndroid } from './native'
 import type { Settings, ThemeMode } from './store'
 
 /**
@@ -31,6 +32,11 @@ export const THEMES: { id: ThemeMode; name: string; hint: string }[] = [
   { id: 'light', name: 'Claro', hint: 'Fundo branco, bom de dia' },
   { id: 'system', name: 'Automático', hint: 'Segue o tema do celular' },
 ]
+
+if (isAndroid) {
+  PALETTES.dark = { base: [8, 17, 24], surface: [15, 30, 40], surface2: [26, 45, 57], line: [51, 74, 86], fg: [242, 249, 248], muted: [165, 186, 194], dark: true }
+  ACCENTS.push({ id: 'menta', name: 'Menta', rgb: [58, 225, 193] }, { id: 'ouro', name: 'Ouro', rgb: [255, 193, 76] })
+}
 
 const mix = (c: RGB, to: RGB, t: number): RGB => c.map((v, i) => Math.round(v + (to[i] - v) * t)) as RGB
 const css = (c: RGB) => c.join(' ')

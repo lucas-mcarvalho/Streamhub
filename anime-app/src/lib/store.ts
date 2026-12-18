@@ -1,3 +1,4 @@
+import { isAndroid } from './native'
 import { useEffect, useState } from 'react'
 
 /** Dados guardados no aparelho (localStorage do app): preferências, Minha lista e o progresso de cada anime. */
@@ -36,7 +37,7 @@ export type Settings = {
   torrents: boolean
 }
 export const SETTINGS_KEY = 'anime.settings'
-export const DEFAULT_SETTINGS: Settings = { theme: 'dark', accent: 'vermelho', translate: true, autoNext: true, subtitleSize: 'm', autoSkip: false, torrents: true }
+export const DEFAULT_SETTINGS: Settings = { theme: 'dark', accent: isAndroid ? 'menta' : 'vermelho', translate: true, autoNext: true, subtitleSize: 'm', autoSkip: false, torrents: true }
 export const getSettings = () => ({ ...DEFAULT_SETTINGS, ...load<Partial<Settings>>(SETTINGS_KEY, {}) })
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
   const [s, set] = useStored<Partial<Settings>>(SETTINGS_KEY, {})

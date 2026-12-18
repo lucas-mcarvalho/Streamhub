@@ -24,10 +24,11 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag filmes-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 8
-        versionName = (findProperty("appVersionName") as String?) ?: "1.3.2"
+        versionCode = 9
+        versionName = (findProperty("appVersionName") as String?) ?: "1.4.0"
     }
     sourceSets["main"].apply {
+        assets.srcDirs("src/main/assets", File(anime, "common-assets"), File(anime, "mobile-assets"))
         java.srcDir(File(anime, "app/src/main/java"))
         res.srcDirs(File(anime, "app/src/main/res"), "src/main/res")
     }

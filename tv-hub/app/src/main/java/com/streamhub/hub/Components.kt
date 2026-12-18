@@ -123,8 +123,8 @@ val WIDE_W = 232.dp
 val WIDE_H = 130.dp
 
 @Composable
-private fun cardBorder() = CardDefaults.border(
-    focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+private fun cardBorder(radius: Dp = 12.dp) = CardDefaults.border(
+    focusedBorder = Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(radius)),
 )
 
 /** Cartaz (2:3). O nome aparece por cima só quando não há imagem. */
@@ -158,7 +158,7 @@ fun TileCard(item: Item, focusKey: String, first: Boolean = false, onFocus: () -
         modifier = Modifier.size(TILE_W, TILE_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
         shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
         scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = cardBorder(),
+        border = cardBorder(10.dp),
         colors = CardDefaults.colors(containerColor = C.surface2),
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -215,6 +215,8 @@ fun Pill(text: String, modifier: Modifier = Modifier, bg: Color = C.surface2, fg
 @Composable
 fun RowTitle(text: String, subtitle: String? = null) {
     Row(Modifier.padding(start = 48.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(4.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
+        Spacer(Modifier.width(9.dp))
         Text(text, style = MaterialTheme.typography.titleMedium, color = C.fg)
         if (subtitle != null) {
             Spacer(Modifier.width(10.dp))
@@ -302,10 +304,11 @@ fun HeroInfo(item: Item?, modifier: Modifier = Modifier, actions: Boolean = fals
     Column(modifier.padding(start = 48.dp, end = 48.dp).fillMaxWidth(0.52f), verticalArrangement = Arrangement.Bottom) {
         if (item == null) return@Column
         val logo = rememberLogo(item)
+        val heading = Modifier.arrive(item.ref, 6.dp)
         if (logo != null) {
-            Img(logo, 300.dp, 104.dp, Modifier.size(300.dp, 104.dp), crop = false, alignStart = true)
+            Img(logo, 300.dp, 104.dp, heading.size(300.dp, 104.dp), crop = false, alignStart = true)
         } else {
-            Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.title, modifier = heading, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
         // nota do Rotten Tomatoes ao lado da do IMDb (só com a chave do OMDb em Ajustes)

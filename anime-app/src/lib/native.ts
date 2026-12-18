@@ -28,6 +28,7 @@ declare global {
 
 export const isNative = typeof window !== 'undefined' && !!window.Native
 export const isDesktop = typeof window !== 'undefined' && !!window.Native?.platform
+export const isAndroid = isNative && !isDesktop
 
 const waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let seq = 0

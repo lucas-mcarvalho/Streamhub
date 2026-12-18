@@ -27,12 +27,12 @@ import kotlinx.coroutines.delay
 
 /** Cores do app (as mesmas do tema escuro dos apps de celular). */
 object C {
-    val base = Color(0xFF101013)
-    val surface = Color(0xFF1C1C21)
-    val surface2 = Color(0xFF28282F)
-    val line = Color(0xFF3A3A44)
-    val fg = Color(0xFFF4F4F6)
-    val muted = Color(0xFFA0A0AC)
+    val base = Color(0xFF081118)
+    val surface = Color(0xFF0F1E28)
+    val surface2 = Color(0xFF1A2D39)
+    val line = Color(0xFF334A56)
+    val fg = Color(0xFFF2F9F8)
+    val muted = Color(0xFFA5BAC2)
     val good = Color(0xFF22C55E)
     val warn = Color(0xFFF59E0B)
     val bad = Color(0xFFEF4444)
@@ -42,6 +42,7 @@ object C {
 data class Accent(val id: String, val name: String, val color: Color)
 
 val ACCENTS = listOf(
+    Accent("menta", "Menta", Color(0xFF3AE1C1)), Accent("ouro", "Ouro", Color(0xFFFFC14C)),
     Accent("vermelho", "Vermelho", Color(0xFFE50914)), Accent("laranja", "Laranja", Color(0xFFF47521)),
     Accent("amarelo", "Amarelo", Color(0xFFEAB308)), Accent("verde", "Verde", Color(0xFF16A34A)),
     Accent("ciano", "Ciano", Color(0xFF06B6D4)), Accent("azul", "Azul", Color(0xFF2563EB)),

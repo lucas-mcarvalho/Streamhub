@@ -21,7 +21,7 @@ data class Settings(
     val autoSkip: Boolean = false,
     val torrents: Boolean = true,
     val subtitleSize: String = "m",
-    val accent: String = "vermelho",
+    val accent: String = "menta",
     val translate: Boolean = true,
     /** Interface da tela inicial: "b" (menu lateral) ou "c" (abas no topo, estilo Netflix). */
     val ui: String = "b",

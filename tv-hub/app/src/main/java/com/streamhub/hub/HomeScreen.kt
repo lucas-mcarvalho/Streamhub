@@ -117,7 +117,7 @@ fun HomeScreen() {
             LaunchedEffect(e.hero) { delay(220); shown = e.hero }
             Backdrop(shown?.backdrop)
         }
-        Box(Modifier.fillMaxSize().padding(start = if (c) 0.dp else RAIL, top = if (c) TOP else 0.dp).onFocusChanged { inContent = it.hasFocus }) {
+        Box(Modifier.fillMaxSize().arrive(e.tab).padding(start = if (c) 0.dp else RAIL, top = if (c) TOP else 0.dp).onFocusChanged { inContent = it.hasFocus }) {
             when (e.tab) {
                 0, 1, 2, 3 -> CatalogTab(e.tab, c)
                 4 -> Column { TabHeader("Buscar"); SearchTab() }
@@ -167,11 +167,12 @@ private fun TopTab(on: Boolean, label: String, fr: FocusRequester, key: String, 
         modifier = Modifier.height(42.dp).focusRequester(fr).focusMemory(key),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(21.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.primary, contentColor = if (on) C.fg else C.muted, focusedContentColor = MaterialTheme.colorScheme.onPrimary),
     ) {
         Column(Modifier.padding(horizontal = 12.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-            if (on) Box(Modifier.padding(top = 3.dp).width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
+            val marker by animateDpAsState(if (on) 24.dp else 0.dp, tween(180), label = "Aba")
+            Box(Modifier.padding(top = 3.dp).width(marker).height(3.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
         }
     }
 }
@@ -183,7 +184,7 @@ private fun TopIcon(icon: ImageVector, label: String, on: Boolean, fr: FocusRequ
         modifier = Modifier.requiredSize(42.dp).focusRequester(fr).focusMemory(key),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.primary, contentColor = if (on) C.fg else C.muted, focusedContentColor = MaterialTheme.colorScheme.onPrimary),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp)) }
     }
@@ -265,8 +266,8 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(23.dp)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.Transparent, focusedContainerColor = C.fg,
-                    contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base,
+                    containerColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = if (on) C.fg else C.muted, focusedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {

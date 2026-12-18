@@ -99,7 +99,7 @@ fun SettingsTab() {
             contentPadding = PaddingValues(start = 48.dp, end = 160.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { Section("Ajuda") }
-            item { SettingRow("Guia do aplicativo", null, "set:guide", "Para que serve cada parte do app e como usar com o controle", first = true) { Nav.push(Screen.Guide) } }
+            item { SettingRow("Guia do Lume", null, "set:guide", "Conheça as telas e os atalhos do controle remoto", first = true) { Nav.push(Screen.Guide) } }
 
             item { Section("Reprodução") }
             item {
@@ -132,7 +132,7 @@ fun SettingsTab() {
                 }
             }
             item {
-                SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Vermelho", "set:accent") {
+                SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Menta", "set:accent") {
                     val i = ACCENTS.indexOfFirst { it.id == s.accent }
                     Store.update { it.copy(accent = ACCENTS[(i + 1) % ACCENTS.size].id) }
                 }

@@ -1,3 +1,4 @@
+import { isAndroid } from '../lib/native'
 import { useState } from 'react'
 import { BookOpen, Check, Palette, PlayCircle, Puzzle } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
@@ -10,8 +11,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const [s, set] = useSettings()
   const steps = [
     <div key={0} className="animate-rise">
-      <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-500 text-onaccent shadow-2xl shadow-accent-500/40"><PlayCircle size={42} /></div>
-      <h1 className="mt-6 text-center text-3xl font-black">Animes</h1>
+      {isAndroid ? <span className="lume lume-wave" aria-hidden="true" /> : <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-500 text-onaccent shadow-2xl shadow-accent-500/40"><PlayCircle size={42} /></div>}
+      <h1 className="mt-6 text-center text-3xl font-black">{isAndroid ? 'Oi, eu sou o Lume!' : 'Animes'}</h1>
       <p className="mt-3 text-center text-sm text-muted">Seus animes, com legenda em português, direto no celular.</p>
       <ul className="mt-8 space-y-4 text-sm">
         <li className="flex gap-3"><PlayCircle className="shrink-0 text-accent-400" size={20} /><span><b>Catálogo completo</b>: em alta, temporada atual, populares, com episódios e temporadas.</span></li>
@@ -20,8 +21,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </ul>
     </div>,
     <div key={1} className="animate-rise">
-      <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><Palette size={32} /></div>
-      <h2 className="mt-5 text-center text-2xl font-black">Do seu jeito</h2>
+      {isAndroid ? <span className="lume lume-point" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><Palette size={32} /></div>}
+      <h2 className="mt-5 text-center text-2xl font-black">{isAndroid ? 'Qual é a sua cor?' : 'Do seu jeito'}</h2>
       <p className="mt-2 text-center text-sm text-muted">Dá para mudar depois em Mais.</p>
       <div className="mt-6 grid grid-cols-2 gap-2">
         {THEMES.map((t) => (
@@ -38,16 +39,16 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </div>
     </div>,
     <div key={2} className="animate-rise text-center">
-      <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><BookOpen size={32} /></div>
-      <h2 className="mt-5 text-2xl font-black">Tudo pronto</h2>
+      {isAndroid ? <span className="lume lume-popcorn" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><BookOpen size={32} /></div>}
+      <h2 className="mt-5 text-2xl font-black">{isAndroid ? 'Hora da sessão!' : 'Tudo pronto'}</h2>
       <p className="mt-3 text-sm text-muted">Escolha um anime, toque num episódio e escolha a fonte. Ficou com dúvida? O <b className="text-fg">Guia</b> (no topo do Início e em Mais) explica cada parte do app.</p>
     </div>,
   ]
   const last = step === steps.length - 1
   return (
-    <div className="safe-top safe-bottom fixed inset-0 z-[60] flex flex-col bg-canvas px-6 animate-fade">
+    <div className="premiere safe-top safe-bottom fixed inset-0 z-[60] flex flex-col bg-canvas px-6 animate-fade">
       <div className="flex justify-end pt-3"><button className="text-sm font-semibold text-muted" onClick={onDone}>Pular</button></div>
-      <div className="flex flex-1 flex-col justify-center">{steps[step]}</div>
+      <div className="premiere-content flex flex-1 flex-col justify-center">{steps[step]}</div>
       <div className="flex justify-center gap-1.5 pb-4">{steps.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i === step ? 'w-6 bg-accent-500' : 'w-1.5 bg-line'}`} />)}</div>
       <button className={btn + ' mb-6 w-full py-3.5 text-base'} onClick={() => (last ? onDone() : setStep(step + 1))}>{last ? 'Começar' : 'Continuar'}</button>
     </div>

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { isAndroid } from '../lib/native'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BookOpen, Play, Plus, Check, X } from 'lucide-react'
+import { BookOpen, Pause, Play, Plus, Check, X } from 'lucide-react'
 import { catalog, catalogs, type MetaPreview } from '../lib/addons'
 import { browseLink, findCatalog, genres, ROWS, rowPage, type Kind, type RowDef } from '../lib/catalog'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
@@ -14,23 +15,36 @@ const refOf = (m: Pick<MetaPreview, 'type' | 'id'>) => `${m.type}|${m.id}`
 /** Destaque do topo: filmes e séries em alta, trocando sozinho a cada 7 segundos. */
 function Hero({ items }: { items: MetaPreview[] }) {
   const [i, setI] = useState(0)
+  const [paused, setPaused] = useState(() => isAndroid && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const start = useRef<React.Touch | null>(null)
   const [mylist] = useStored<Saved[]>(LIST_KEY, [])
   const withArt = items.filter((a) => a.background).slice(0, 7)
   useEffect(() => {
-    if (withArt.length < 2) return
+    if (withArt.length < 2 || paused) return
     const t = setInterval(() => setI((v) => (v + 1) % withArt.length), 7000)
     return () => clearInterval(t)
-  }, [withArt.length])
+  }, [withArt.length, paused])
   const a = withArt[i % Math.max(1, withArt.length)]
   if (!a) return <div className="shimmer h-[56vh] max-h-[460px]" />
   const saved = mylist.some((x) => x.ref === refOf(a))
   return (
-    <div className="relative h-[56vh] max-h-[460px] overflow-hidden">
+    <div className="cinema relative h-[56vh] max-h-[460px] overflow-hidden"
+      onTouchStart={e => { if (isAndroid) start.current = e.touches.length === 1 ? e.touches[0] : null }}
+      onTouchEnd={e => {
+        if (!start.current || withArt.length < 2) return
+        const dx = e.changedTouches[0].clientX - start.current.clientX
+        const dy = e.changedTouches[0].clientY - start.current.clientY
+        start.current = null
+        if (Math.abs(dx) > Math.max(46, Math.abs(dy) * 1.5)) {
+          setPaused(true)
+          setI((i + withArt.length + (dx < 0 ? 1 : -1)) % withArt.length)
+        }
+      }}>
       <Img key={a.id} src={a.background} className="absolute inset-0 h-full w-full scale-105" />
       <div className="fade-bottom absolute inset-0" />
       <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
-        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">Filmes e Séries</span>
-        <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur"><BookOpen size={14} />Guia</Link>
+        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">{isAndroid && <b className="hub-mark">StreamHub</b>}Filmes e Séries</span>
+        <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">{isAndroid ? <span className="lume" aria-hidden="true" /> : <BookOpen size={14} />}Guia</Link>
       </div>
       <div className="absolute inset-x-0 bottom-0 animate-rise px-4 pb-4" key={'t' + a.id}>
         <p className="text-[11px] font-bold uppercase tracking-widest text-accent-400">{a.type === 'movie' ? 'Filme em alta' : 'Série em alta'}</p>
@@ -38,12 +52,15 @@ function Hero({ items }: { items: MetaPreview[] }) {
         <p className="mt-1 line-clamp-2 text-xs text-muted">{[a.releaseInfo, a.imdbRating ? `★ ${a.imdbRating}` : ''].filter(Boolean).join(' · ')}{a.description ? ' · ' + a.description : ''}</p>
         <div className="mt-3 flex gap-2">
           <Link to={titleLink(a)} className={btn + ' flex-1'}><Play size={17} className="fill-current" />Assistir</Link>
-          <button className={btnGhost} onClick={() => toggleList({ ref: refOf(a), title: a.name, cover: a.poster, banner: a.background })}>
+          <button aria-pressed={saved} className={btnGhost} onClick={() => toggleList({ ref: refOf(a), title: a.name, cover: a.poster, banner: a.background })}>
             {saved ? <Check size={17} /> : <Plus size={17} />}Minha lista
           </button>
         </div>
-        <div className="mt-3 flex justify-center gap-1.5">
-          {withArt.map((x, j) => <button key={x.id} aria-label={x.name} onClick={() => setI(j)} className={`h-1.5 rounded-full transition-all ${j === i ? 'w-5 bg-accent-500' : 'w-1.5 bg-fg/30'}`} />)}
+        <div className="reel-controls mt-3 flex justify-center gap-1.5">
+          {withArt.map((x, j) => <button key={x.id} aria-label={x.name} onClick={() => { setI(j); if (isAndroid) setPaused(true) }} aria-current={j === i % withArt.length} className={`h-1.5 rounded-full transition-all ${j === i % withArt.length ? 'w-5 bg-accent-500' : 'w-1.5 bg-fg/30'}`} />)}
+          {isAndroid && withArt.length > 1 && <button className="play-reel" onClick={() => setPaused(!paused)} aria-label={paused ? 'Reproduzir destaques' : 'Pausar destaques'}>
+            {paused ? <Play size={15} /> : <Pause size={15} />}
+          </button>}
         </div>
       </div>
     </div>

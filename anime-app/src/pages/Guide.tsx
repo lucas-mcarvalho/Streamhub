@@ -1,4 +1,4 @@
-import { isDesktop } from '../lib/native'
+import { isAndroid, isDesktop } from '../lib/native'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv, Zap } from 'lucide-react'
@@ -174,21 +174,30 @@ export default function Guide() {
     <div className="animate-fade">
       <PageHeader title="Guia" sub="Como funciona cada parte do app" />
       <div className="px-4 pt-4">
-        <div className={card + ' flex items-start gap-3 p-4'}>
-          <Gauge size={22} className="mt-0.5 shrink-0 text-accent-400" />
-          <p className="text-sm text-fg/85"><B>Em resumo:</B> o catálogo vem do AniList; ao tocar num episódio, o app pergunta aos seus addons onde ele está, testa a fonte que você escolher e toca no player do celular, com legenda em português quando houver.</p>
-        </div>
+        {isAndroid ? (
+          <div className="lume-tip">
+            <span aria-hidden="true" className="lume lume-point" />
+            <div><b>Guia do Lume</b><p>Escolha um anime, toque no episódio e compare as fontes. Posso te ajudar com cada etapa abaixo.</p></div>
+          </div>
+        ) : (
+          <div className={card + ' flex items-start gap-3 p-4'}>
+            <Gauge size={22} className="mt-0.5 shrink-0 text-accent-400" />
+            <p className="text-sm text-fg/85"><B>Em resumo:</B> o catálogo vem do AniList; ao tocar num episódio, o app pergunta aos seus addons onde ele está, testa a fonte que você escolher e toca no player do celular, com legenda em português quando houver.</p>
+          </div>
+        )}
         <ul className="mt-4 space-y-2 pb-6">
           {TOPICS.filter((t) => !(isDesktop && t.id === 'atualizacao')).map((t) => {
             const isOpen = open === t.id
             return (
               <li key={t.id} id={t.id} className={card + ' scroll-mt-20 overflow-hidden'}>
-                <button onClick={() => setOpen(isOpen ? null : t.id)} className="flex w-full items-center gap-3 p-4 text-left">
+                <button aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : t.id)} className="flex w-full items-center gap-3 p-4 text-left">
                   <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${isOpen ? 'bg-accent-500 text-onaccent' : 'bg-accent-500/15 text-accent-400'}`}><t.icon size={20} /></span>
                   <div className="min-w-0 flex-1"><p className="font-bold">{t.title}</p><p className="text-xs text-muted">{t.summary}</p></div>
                   <ChevronDown size={18} className={`shrink-0 text-muted transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {isOpen && <div className="animate-fade border-t border-line/50 px-4 pb-4 pt-1">{t.body}</div>}
+                {isOpen && <div className="animate-fade border-t border-line/50 px-4 pb-4 pt-1">
+                  {isAndroid && <span aria-hidden="true" className={`lume topic-lume ${t.id === 'inicio' ? 'lume-popcorn' : t.id === 'fontes' ? 'lume-clap' : 'lume-point'}`} />}
+                  {t.body}</div>}
               </li>
             )
           })}

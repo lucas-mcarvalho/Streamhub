@@ -2,6 +2,20 @@ package com.streamhub.hub
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +50,7 @@ import androidx.tv.material3.Text
 private class Topic(val title: String, val summary: String, val points: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
-    Topic("Controle e menu", "Como andar pelo app", listOf(
+    Topic("Controle e menu", "Oi, eu sou o Lume! Use ↑ e ↓ para escolher um assunto. Com → você pode rolar a explicação.", listOf(
         "Setas e OK" to "as setas movem o destaque (a borda no item) e OK abre ou aciona.",
         "Voltar" to "volta para a tela anterior. Na tela inicial, leva do conteúdo ao menu, do menu ao Início e, no Início, sai do app.",
         "Menu" to "Buscar, Início, Filmes, Séries, Animes, Minha lista, Histórico e Ajustes. Fica na lateral (interface B) ou no topo (interface C).",
@@ -112,7 +126,7 @@ fun GuideScreen() {
     val e = LocalEntry.current
     Row(Modifier.fillMaxSize().background(C.base).padding(start = 48.dp, end = 48.dp, top = 28.dp)) {
         Column(Modifier.width(300.dp).fillMaxHeight()) {
-            Text("Guia do aplicativo", style = MaterialTheme.typography.headlineSmall, color = C.fg)
+            Text("Guia do Lume", style = MaterialTheme.typography.headlineSmall, color = C.fg)
             Spacer(Modifier.height(14.dp))
             LazyColumn(state = e.list("guide"), contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(TOPICS.size, key = { it }) { i ->
@@ -134,14 +148,53 @@ fun GuideScreen() {
         }
         Spacer(Modifier.width(32.dp))
         val t = TOPICS[selected]
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.surface).padding(24.dp)) {
-            Text(t.title, style = MaterialTheme.typography.headlineSmall, color = C.fg)
-            Text(t.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            for ((name, text) in t.points) {
-                Spacer(Modifier.height(14.dp))
-                Text(name, style = MaterialTheme.typography.titleSmall, color = C.fg, fontWeight = FontWeight.Bold)
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = C.muted)
+        var reading by remember { mutableStateOf(false) }
+        val scroll = key(selected) { rememberScrollState() }
+        val scope = rememberCoroutineScope()
+        val shape = RoundedCornerShape(16.dp)
+        Column(
+            Modifier.weight(1f).padding(bottom = 28.dp).clip(shape).background(C.surface)
+                .border(2.dp, if (reading) MaterialTheme.colorScheme.primary else C.line, shape)
+                .onFocusChanged { reading = it.hasFocus }
+                .onPreviewKeyEvent { event ->
+                    val direction = when (event.key) {
+                        Key.DirectionUp -> -1
+                        Key.DirectionDown -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) {
+                        scope.launch { scroll.animateScrollBy(direction * scroll.viewportSize * .65f) }
+                    }
+                    true
+                }.focusable(),
+        ) {
+            Row(Modifier.fillMaxWidth().background(C.surface2).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Lume(when (selected) {
+                    0 -> Pose.WAVE
+                    2, 3 -> Pose.POPCORN
+                    5, 6, 7 -> Pose.CLAP
+                    else -> Pose.POINT
+                }, 78.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f).arrive(selected)) {
+                    Text("LUME   /   ${selected + 1} de ${TOPICS.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(t.title, style = MaterialTheme.typography.headlineSmall, color = C.fg)
+                    Text(t.summary, style = MaterialTheme.typography.bodyMedium, color = C.fg)
+                }
             }
+            key(selected) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(18.dp).arrive(selected),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((name, text) in t.points) {
+                        Column {
+                            Text(name, style = MaterialTheme.typography.titleSmall, color = C.fg, fontWeight = FontWeight.Bold)
+                            Text(text, style = MaterialTheme.typography.bodyMedium, color = C.muted)
+                        }
+                    }
+                }
+            }
+            Text(if (reading) "↑ ↓  Rolar     ←  Assuntos" else "→  Ler explicação", Modifier.padding(14.dp),
+                style = MaterialTheme.typography.labelMedium, color = C.muted)
         }
     }
 }

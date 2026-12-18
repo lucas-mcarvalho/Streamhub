@@ -1,3 +1,4 @@
+import { isAndroid } from './lib/native'
 import { useEffect, useState } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Bookmark, Home as HomeIcon, Menu, Puzzle, Search as SearchIcon } from 'lucide-react'
@@ -40,10 +41,13 @@ function useKeyboardOpen() {
 }
 
 function TabBar() {
+  const { pathname } = useLocation()
+  const index = TABS.findIndex(tab => tab.to === pathname)
   if (useKeyboardOpen()) return null
   return (
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line/50 bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex max-w-2xl">
+        {isAndroid && <span aria-hidden="true" className="tab-beam" style={{ width: `${100 / TABS.length}%`, transform: `translateX(${Math.max(0, index) * 100}%)`, opacity: index < 0 ? 0 : 1 }} />}
         {TABS.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} end={to === '/'}
             className={({ isActive }) => `press flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${isActive ? 'text-accent-400' : 'text-muted'}`}>
