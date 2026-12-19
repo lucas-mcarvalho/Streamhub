@@ -93,20 +93,21 @@ fun ProfilesScreen() {
             else -> activity.finish()
         }
     }
+    val compact = panelEnabled
     Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(C.surface, C.base), radius = 1400f)),
+        if (compact) Modifier.fillMaxSize().nightSky(Store.settings.panelMist) else Modifier.fillMaxSize().background(Brush.radialGradient(listOf(C.surface, C.base), radius = 1400f)),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Lume(if (managing) Pose.POINT else Pose.WAVE, 86.dp)
+                if (!compact) Lume(if (managing) Pose.POINT else Pose.WAVE, 86.dp)
                 Column {
-                    Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                    Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = MaterialTheme.typography.displaySmall, color = C.fg)
+                    if (!compact) Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall, color = C.fg)
                 }
             }
             Spacer(Modifier.height(24.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(30.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 30.dp), verticalAlignment = Alignment.Top) {
                 for (p in Store.profiles) {
                     ProfileTile(p.name, p.avatar, "profile:${p.id}", first = p.id == Store.profile.id, managing = managing) {
                         if (managing) editing = p else enter(p)
@@ -122,7 +123,7 @@ fun ProfilesScreen() {
                 Text(if (managing) "Pronto" else "Gerenciar perfis")
             }
             Spacer(Modifier.height(12.dp))
-            Text("Para conhecer os atalhos, abra Ajustes → Guia do Lume", style = MaterialTheme.typography.bodySmall, color = C.muted)
+            if (!compact) Text("Para conhecer os atalhos, abra Ajustes → Guia do Lume", style = MaterialTheme.typography.bodySmall, color = C.muted)
         }
     }
     editing?.let { p -> ProfileEditor(p, isNew = Store.profiles.none { it.id == p.id }) { saved -> editing = null; if (saved != null && !managing) enter(saved) } }
@@ -130,46 +131,48 @@ fun ProfilesScreen() {
 
 @Composable
 private fun ProfileTile(name: String, avatar: Int, key: String, first: Boolean, managing: Boolean, onClick: () -> Unit) {
+    val size = if (panelEnabled) 82.dp else 130.dp
     var focused by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(140.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (panelEnabled) 104.dp else 140.dp)) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(130.dp).focusMemory(key, first).onFocusChanged { focused = it.isFocused },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(32.dp)),
+            modifier = Modifier.size(size).focusMemory(key, first).onFocusChanged { focused = it.isFocused },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(size * .24f)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(32.dp))),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f))),
         ) {
             Box(Modifier.fillMaxSize()) {
-                AvatarView(avatar, 130.dp)
+                AvatarView(avatar, size)
                 if (managing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                     Text("✎", color = Color.White, fontSize = 40.sp)
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text(name, color = if (focused) C.fg else C.muted, fontSize = 18.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+        Text(name, color = if (focused) C.fg else C.muted, fontSize = if (panelEnabled) 13.sp else 18.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 private fun AddTile(onClick: () -> Unit) {
+    val size = if (panelEnabled) 82.dp else 130.dp
     var focused by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(140.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (panelEnabled) 104.dp else 140.dp)) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(130.dp).focusMemory("profile:add").onFocusChanged { focused = it.isFocused },
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(32.dp)),
+            modifier = Modifier.size(size).focusMemory("profile:add").onFocusChanged { focused = it.isFocused },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(size * .24f)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = C.surface2, focusedContainerColor = C.surface2),
             border = ClickableSurfaceDefaults.border(
-                border = Border(BorderStroke(2.dp, C.line), shape = RoundedCornerShape(32.dp)),
-                focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(32.dp)),
+                border = Border(BorderStroke(2.dp, C.line), shape = RoundedCornerShape(size * .24f)),
+                focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f)),
             ),
         ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("+", color = C.fg, fontSize = 56.sp, fontWeight = FontWeight.Light) } }
         Spacer(Modifier.height(14.dp))
-        Text("Adicionar perfil", color = if (focused) C.fg else C.muted, fontSize = 18.sp, maxLines = 1)
+        Text("Adicionar perfil", color = if (focused) C.fg else C.muted, fontSize = if (panelEnabled) 13.sp else 18.sp, maxLines = 1)
     }
 }
 

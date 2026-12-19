@@ -75,10 +75,10 @@ import java.util.Locale
 /** Largura do menu lateral fechado (só os ícones); aberto, ele passa por cima do conteúdo. */
 val RAIL = 76.dp
 
-private class MenuItem(val tab: Int, val icon: ImageVector, val label: String)
+internal class MenuItem(val tab: Int, val icon: ImageVector, val label: String)
 
 // índices das abas: 0 Início, 1 Filmes, 2 Séries, 3 Animes, 4 Buscar, 5 Minha lista, 6 Histórico, 7 Ajustes
-private val NAV = listOf(
+internal val NAV = listOf(
     MenuItem(4, Icons.Default.Search, "Buscar"),
     MenuItem(0, Icons.Default.Home, "Início"),
     MenuItem(1, Icons.Default.PlayArrow, "Filmes"),
@@ -98,15 +98,21 @@ fun HomeScreen() {
     val navFocus = remember { NAV.associate { it.tab to FocusRequester() } }
     var inContent by remember { mutableStateOf(false) }
     val activity = LocalContext.current as Activity
-    val c = Store.settings.ui == "c"
+    val layout = HomeLayout.from(Store.settings.ui)
+    val c = layout == HomeLayout.TOP
 
     // Voltar: do conteúdo para o menu (na aba atual); do menu para o Início; do Início, sai
-    BackHandler {
+    BackHandler(enabled = Nav.top === e) {
         when {
             inContent -> runCatching { navFocus[e.tab]?.requestFocus() }
             e.tab != 0 -> { e.tab = 0; runCatching { navFocus[0]?.requestFocus() } }
             else -> activity.finish()
         }
+    }
+
+    if (layout == HomeLayout.PANEL) {
+        PanelHome(navFocus) { inContent = it }
+        return
     }
 
     Box(Modifier.fillMaxSize().background(C.base)) {
@@ -178,7 +184,7 @@ private fun TopTab(on: Boolean, label: String, fr: FocusRequester, key: String, 
 }
 
 @Composable
-private fun TopIcon(icon: ImageVector, label: String, on: Boolean, fr: FocusRequester, key: String, onClick: () -> Unit) {
+internal fun TopIcon(icon: ImageVector, label: String, on: Boolean, fr: FocusRequester, key: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.requiredSize(42.dp).focusRequester(fr).focusMemory(key),
@@ -388,7 +394,7 @@ private fun watchedText(p: Progress): String = when {
 }
 
 @Composable
-private fun HistoryTab() {
+internal fun HistoryTab() {
     var filter by remember { mutableStateOf(HistFilter.ALL) }
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -401,8 +407,8 @@ private fun HistoryTab() {
     fun remove(refs: Collection<String>) { Store.removeTitles(refs.toSet()); selected = emptySet(); editing = false }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Histórico", style = MaterialTheme.typography.headlineSmall, color = C.fg)
+        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = if (panelEnabled) 6.dp else 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!panelEnabled) Text("Histórico", style = MaterialTheme.typography.headlineSmall, color = C.fg)
             Spacer(Modifier.width(24.dp))
             for (f in HistFilter.entries) {
                 androidx.tv.material3.FilterChip(selected = filter == f, onClick = { filter = f }, modifier = Modifier.padding(end = 8.dp).focusMemory("hf:${f.name}")) {

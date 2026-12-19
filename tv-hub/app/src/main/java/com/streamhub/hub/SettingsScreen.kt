@@ -57,8 +57,8 @@ fun SettingRow(label: String, value: String?, key: String, hint: String? = null,
         modifier = Modifier.fillMaxWidth().focusMemory(key, first),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = C.surface, focusedContainerColor = C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (panelEnabled) PanelSurface else C.surface, focusedContainerColor = if (panelEnabled) PanelSelected else C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, if (panelEnabled) C.fg else MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -71,6 +71,7 @@ fun SettingRow(label: String, value: String?, key: String, hint: String? = null,
 }
 
 private sealed interface Dlg {
+    data object Layout : Dlg
     data object TorBoxKey : Dlg
     data object OmdbKey : Dlg
     data object AddAddon : Dlg
@@ -79,7 +80,7 @@ private sealed interface Dlg {
 }
 
 @Composable
-fun SettingsTab() {
+fun SettingsTab(section: String? = null) {
     val e = LocalEntry.current
     val s = Store.settings
     val activity = LocalContext.current as Activity
@@ -95,116 +96,139 @@ fun SettingsTab() {
 
     ProvidePivot(120.dp) {
         LazyColumn(
-            state = e.list("settings"), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 48.dp, end = 160.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            state = e.list(section?.let { "settings:$it" } ?: "settings"), modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = if (section == null) 48.dp else 16.dp, end = if (section == null) 160.dp else 20.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { Section("Ajuda") }
-            item { SettingRow("Guia do Lume", null, "set:guide", "Conheça as telas e os atalhos do controle remoto", first = true) { Nav.push(Screen.Guide) } }
+            if (section == null || section == "Ajuda") {
+                item { Section("Ajuda") }
+                item { SettingRow("Guia do Lume", null, "set:guide", "Conheça as telas e os atalhos do controle remoto", first = true) { Nav.push(Screen.Guide) } }
+            }
+            if (section == null || section == "Reprodução") {
+                item { Section("Reprodução") }
+                item {
+                    SettingRow("Áudio de filmes e séries", if (s.audioVideo == "dub") "Dublado" else "Legendado", "set:audioVideo",
+                        "Dublado: versões com áudio em português na frente, sem legenda. Legendado: áudio original com legenda PT-BR.") {
+                        Store.update { it.copy(audioVideo = if (it.audioVideo == "dub") "sub" else "dub") }
+                    }
+                }
+                item {
+                    SettingRow("Áudio de animes", if (s.audioAnime == "dub") "Dublado" else "Legendado (japonês)", "set:audioAnime") {
+                        Store.update { it.copy(audioAnime = if (it.audioAnime == "dub") "sub" else "dub") }
+                    }
+                }
+                item { SettingRow("Próximo episódio automático", yn(s.autoNext), "set:autoNext", "Ao terminar, abre o seguinte com o mesmo addon") { Store.update { it.copy(autoNext = !it.autoNext) } } }
+                item { SettingRow("Pular abertura dos animes sozinho", yn(s.autoSkip), "set:autoSkip", "Com os tempos do AniSkip; sem isso aparece o botão \"Pular abertura\"") { Store.update { it.copy(autoSkip = !it.autoSkip) } } }
+                item { SettingRow("Fontes de torrent", if (s.torrents) "Ligadas" else "Desligadas", "set:torrents", "Torrents tocam pela própria TV, baixando enquanto você assiste (os do TorBox tocam sempre)") { Store.update { it.copy(torrents = !it.torrents) } } }
+                item {
+                    SettingRow("Tamanho da legenda", when (s.subtitleSize) { "p" -> "Pequena"; "g" -> "Grande"; else -> "Média" }, "set:subs") {
+                        Store.update { it.copy(subtitleSize = when (it.subtitleSize) { "p" -> "m"; "m" -> "g"; else -> "p" }) }
+                    }
+                }
+                item { SettingRow("Traduzir as sinopses dos animes", yn(s.translate), "set:translate") { Store.update { it.copy(translate = !it.translate) } } }
+            }
+            if (section == null || section == "Aparência") {
+                item { Section("Aparência") }
+                item {
+                    SettingRow("Interface da tela inicial", HomeLayout.from(s.ui).title, "set:ui",
+                        "Escolha o visual deste perfil. Use as setas para comparar e OK para aplicar.") {
+                        dialog = Dlg.Layout
+                    }
+                }
+                item {
+                    SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Menta", "set:accent") {
+                        val i = ACCENTS.indexOfFirst { it.id == s.accent }
+                        Store.update { it.copy(accent = ACCENTS[(i + 1) % ACCENTS.size].id) }
+                    }
+                }
 
-            item { Section("Reprodução") }
-            item {
-                SettingRow("Áudio de filmes e séries", if (s.audioVideo == "dub") "Dublado" else "Legendado", "set:audioVideo",
-                    "Dublado: versões com áudio em português na frente, sem legenda. Legendado: áudio original com legenda PT-BR.") {
-                    Store.update { it.copy(audioVideo = if (it.audioVideo == "dub") "sub" else "dub") }
+                if (section == "Aparência") {
+                    item { SettingRow("Cartazes por linha", s.panelColumns.toString(), "set:columns", "Escolha de 5 a 8 cartazes por linha.") {
+                        Store.update { it.copy(panelColumns = if (it.panelColumns >= 8) 5 else it.panelColumns + 1) }
+                    } }
+                    item { SettingRow("Relógio", yn(s.panelClock), "set:clock") { Store.update { it.copy(panelClock = !it.panelClock) } } }
+                    item { SettingRow("Fundo", if (s.panelMist) "Nebulosa" else "Liso", "set:mist") { Store.update { it.copy(panelMist = !it.panelMist) } } }
                 }
             }
-            item {
-                SettingRow("Áudio de animes", if (s.audioAnime == "dub") "Dublado" else "Legendado (japonês)", "set:audioAnime") {
-                    Store.update { it.copy(audioAnime = if (it.audioAnime == "dub") "sub" else "dub") }
+            if (section == null || section == "TorBox") {
+                item { Section("TorBox") }
+                item {
+                    SettingRow("Chave do TorBox", if (Store.torboxKey.isBlank()) "Não configurada" else account ?: "Conferindo…", "set:torbox",
+                        "Os torrents que já estão no TorBox (⚡) tocam na hora, por link direto. A chave fica só nesta TV.") { dialog = Dlg.TorBoxKey }
                 }
-            }
-            item { SettingRow("Próximo episódio automático", yn(s.autoNext), "set:autoNext", "Ao terminar, abre o seguinte com o mesmo addon") { Store.update { it.copy(autoNext = !it.autoNext) } } }
-            item { SettingRow("Pular abertura dos animes sozinho", yn(s.autoSkip), "set:autoSkip", "Com os tempos do AniSkip; sem isso aparece o botão \"Pular abertura\"") { Store.update { it.copy(autoSkip = !it.autoSkip) } } }
-            item { SettingRow("Fontes de torrent", if (s.torrents) "Ligadas" else "Desligadas", "set:torrents", "Torrents tocam pela própria TV, baixando enquanto você assiste (os do TorBox tocam sempre)") { Store.update { it.copy(torrents = !it.torrents) } } }
-            item {
-                SettingRow("Tamanho da legenda", when (s.subtitleSize) { "p" -> "Pequena"; "g" -> "Grande"; else -> "Média" }, "set:subs") {
-                    Store.update { it.copy(subtitleSize = when (it.subtitleSize) { "p" -> "m"; "m" -> "g"; else -> "p" }) }
-                }
-            }
-            item { SettingRow("Traduzir as sinopses dos animes", yn(s.translate), "set:translate") { Store.update { it.copy(translate = !it.translate) } } }
 
-            item { Section("Aparência") }
-            item {
-                SettingRow("Interface da tela inicial", if (s.ui == "c") "C — Abas no topo (estilo Netflix)" else "B — Menu lateral", "set:ui",
-                    "B: menu lateral, destaque com botões e cartazes. C: abas no topo, destaque em tela cheia e cartões 16:9.") {
-                    e.restore = true   // o foco volta para esta linha depois que o visual troca
-                    Store.update { it.copy(ui = if (it.ui == "c") "b" else "c") }
+                item {
+                    SettingRow("Rotten Tomatoes (chave do OMDb)", if (Store.omdbKey.isBlank()) "Não configurada" else "Ligada", "set:omdb",
+                        "Mostra a nota do Rotten Tomatoes ao lado da do IMDb nos filmes e séries. Chave grátis em omdbapi.com/apikey.aspx; fica só nesta TV.") { dialog = Dlg.OmdbKey }
                 }
             }
-            item {
-                SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Menta", "set:accent") {
-                    val i = ACCENTS.indexOfFirst { it.id == s.accent }
-                    Store.update { it.copy(accent = ACCENTS[(i + 1) % ACCENTS.size].id) }
+            if (section == null || section == "Addons") {
+                item { Section("Addons") }
+                item {
+                    SettingRow("Importar do StreamHub do PC", null, "set:import",
+                        "Copia os addons do site (FrostStream, Torrentio TB, Comet…) pela rede de casa, com o seu login") { dialog = Dlg.Import }
+                }
+                item { SettingRow("Adicionar addon pelo link", null, "set:addaddon", "Link do manifest (https://…/manifest.json ou stremio://…)") { dialog = Dlg.AddAddon } }
+                items(Addons.list, key = { it.url }) { a ->
+                    val where = when (a.scope) { Scope.ANIME -> "animes"; Scope.VIDEO -> "filmes e séries"; Scope.ALL -> "tudo" }
+                    val what = listOfNotNull(if (a.has("stream")) "fontes" else null, if (a.catalogs.isNotEmpty()) "catálogos" else null, if (a.has("subtitles")) "legendas" else null).joinToString(", ")
+                    SettingRow(a.name, if (a.enabled) "Ligado" else "Desligado", "addon:${a.url}", "$what · usado em $where") { dialog = Dlg.AddonMenu(a) }
                 }
             }
-
-            item { Section("TorBox") }
-            item {
-                SettingRow("Chave do TorBox", if (Store.torboxKey.isBlank()) "Não configurada" else account ?: "Conferindo…", "set:torbox",
-                    "Os torrents que já estão no TorBox (⚡) tocam na hora, por link direto. A chave fica só nesta TV.") { dialog = Dlg.TorBoxKey }
-            }
-
-            item {
-                SettingRow("Rotten Tomatoes (chave do OMDb)", if (Store.omdbKey.isBlank()) "Não configurada" else "Ligada", "set:omdb",
-                    "Mostra a nota do Rotten Tomatoes ao lado da do IMDb nos filmes e séries. Chave grátis em omdbapi.com/apikey.aspx; fica só nesta TV.") { dialog = Dlg.OmdbKey }
-            }
-
-            item { Section("Addons") }
-            item {
-                SettingRow("Importar do StreamHub do PC", null, "set:import",
-                    "Copia os addons do site (FrostStream, Torrentio TB, Comet…) pela rede de casa, com o seu login") { dialog = Dlg.Import }
-            }
-            item { SettingRow("Adicionar addon pelo link", null, "set:addaddon", "Link do manifest (https://…/manifest.json ou stremio://…)") { dialog = Dlg.AddAddon } }
-            items(Addons.list, key = { it.url }) { a ->
-                val where = when (a.scope) { Scope.ANIME -> "animes"; Scope.VIDEO -> "filmes e séries"; Scope.ALL -> "tudo" }
-                val what = listOfNotNull(if (a.has("stream")) "fontes" else null, if (a.catalogs.isNotEmpty()) "catálogos" else null, if (a.has("subtitles")) "legendas" else null).joinToString(", ")
-                SettingRow(a.name, if (a.enabled) "Ligado" else "Desligado", "addon:${a.url}", "$what · usado em $where") { dialog = Dlg.AddonMenu(a) }
-            }
-
-            item { Section("Sobre") }
-            item {
-                val st = Updates.state
-                val value = when (st) {
-                    is Updates.State.Checking -> "Procurando…"
-                    is Updates.State.None -> "Você tem a mais nova"
-                    is Updates.State.Available -> "Instalar a ${st.r.version}"
-                    is Updates.State.Downloading -> "Baixando ${if (st.total > 0) st.done * 100 / st.total else 0}%"
-                    is Updates.State.Ready -> "Abrindo o instalador…"
-                    is Updates.State.Permission -> "Permita e aperte de novo"
-                    is Updates.State.Error -> "Erro: ${st.message}"
-                    else -> "Procurar"
-                }
-                val hint = when (st) {
-                    is Updates.State.Available -> st.r.notes.lines().firstOrNull { it.isNotBlank() }?.take(140)
-                    is Updates.State.Permission -> "Na tela que abriu, permita instalar apps do StreamHub TV e volte"
-                    else -> "Versão instalada: ${Updates.current}. A TV procura sozinha a cada 12 horas."
-                }
-                SettingRow("Atualização do app", value, "set:update", hint) {
-                    scope.launch {
-                        when (st) {
-                            is Updates.State.Available -> Updates.install(activity, st.r)
-                            is Updates.State.Permission -> Updates.install(activity, st.r)
-                            is Updates.State.Ready -> Updates.install(activity, st.r)
-                            is Updates.State.Error -> if (st.r != null) Updates.install(activity, st.r) else Updates.check(force = true)
-                            else -> Updates.check(force = true)
+            if (section == null || section == "Sobre") {
+                item { Section("Sobre") }
+                item {
+                    val st = Updates.state
+                    val value = when (st) {
+                        is Updates.State.Checking -> "Procurando…"
+                        is Updates.State.None -> "Você tem a mais nova"
+                        is Updates.State.Available -> "Instalar a ${st.r.version}"
+                        is Updates.State.Downloading -> "Baixando ${if (st.total > 0) st.done * 100 / st.total else 0}%"
+                        is Updates.State.Ready -> "Abrindo o instalador…"
+                        is Updates.State.Permission -> "Permita e aperte de novo"
+                        is Updates.State.Error -> "Erro: ${st.message}"
+                        else -> "Procurar"
+                    }
+                    val hint = when (st) {
+                        is Updates.State.Available -> st.r.notes.lines().firstOrNull { it.isNotBlank() }?.take(140)
+                        is Updates.State.Permission -> "Na tela que abriu, permita instalar apps do StreamHub TV e volte"
+                        else -> "Versão instalada: ${Updates.current}. A TV procura sozinha a cada 12 horas."
+                    }
+                    SettingRow("Atualização do app", value, "set:update", hint) {
+                        scope.launch {
+                            when (st) {
+                                is Updates.State.Available -> Updates.install(activity, st.r)
+                                is Updates.State.Permission -> Updates.install(activity, st.r)
+                                is Updates.State.Ready -> Updates.install(activity, st.r)
+                                is Updates.State.Error -> if (st.r != null) Updates.install(activity, st.r) else Updates.check(force = true)
+                                else -> Updates.check(force = true)
+                            }
                         }
                     }
                 }
-            }
-            item {
-                SettingRow("Limpar o cache", null, "set:cache", "Catálogos e imagens guardados; as listas e preferências ficam") {
-                    Http.clearDisk(); RowCache.clear()
-                    coil3.SingletonImageLoader.get(activity).let { it.memoryCache?.clear(); it.diskCache?.clear() }
+                item {
+                    SettingRow("Limpar o cache", null, "set:cache", "Catálogos e imagens guardados; as listas e preferências ficam") {
+                        Http.clearDisk(); RowCache.clear()
+                        coil3.SingletonImageLoader.get(activity).let { it.memoryCache?.clear(); it.diskCache?.clear() }
+                    }
+                }
+                item {
+                    Text("TV: resolução máxima ${if (Device.maxResolution >= 2160) "4K" else "${Device.maxResolution}p"} · HEVC ${if (Device.hevc) "sim" else "não"} · Dolby Vision ${if (Device.dolbyVision) "sim" else "não"}",
+                        Modifier.padding(top = 18.dp), style = MaterialTheme.typography.bodySmall, color = C.muted)
                 }
             }
-            item {
-                Text("TV: resolução máxima ${if (Device.maxResolution >= 2160) "4K" else "${Device.maxResolution}p"} · HEVC ${if (Device.hevc) "sim" else "não"} · Dolby Vision ${if (Device.dolbyVision) "sim" else "não"}",
-                    Modifier.padding(top = 18.dp), style = MaterialTheme.typography.bodySmall, color = C.muted)
-            }
+
         }
     }
 
     when (val d = dialog) {
+        Dlg.Layout -> LayoutPicker(HomeLayout.from(s.ui), onClose = { dialog = null }) { layout ->
+            dialog = null
+            if (layout.id != s.ui) {
+                if (layout == HomeLayout.PANEL) e.panelSelections[7] = "Aparência"
+                e.restore = true
+                Store.update { it.copy(ui = layout.id) }
+            }
+        }
         Dlg.TorBoxKey -> TorBoxDialog { dialog = null }
         Dlg.OmdbKey -> OmdbDialog { dialog = null }
         Dlg.AddAddon -> AddAddonDialog { dialog = null }
@@ -398,6 +422,33 @@ private fun ImportDialog(onClose: () -> Unit) {
                 }
             }) { Text("Procurar na rede") }
             if (!ok) OutlinedButton(onClick = onClose) { Text("Cancelar") }
+        }
+    }
+}
+
+@Composable
+private fun LayoutPicker(current: HomeLayout, onClose: () -> Unit, choose: (HomeLayout) -> Unit) {
+    TvDialog("Interface da tela inicial", onClose) {
+        val focus = firstFocus()
+        HomeLayout.entries.forEach { layout ->
+            val selected = layout == current
+            Surface(
+                onClick = { choose(layout) },
+                modifier = Modifier.fillMaxWidth().then(if (selected) Modifier.focusRequester(focus) else Modifier),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = C.base, contentColor = C.fg,
+                    focusedContainerColor = MaterialTheme.colorScheme.primary,
+                    focusedContentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+            ) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Text(layout.title + if (selected) "   ✓ Em uso" else "", style = MaterialTheme.typography.titleMedium)
+                    Text(layout.description, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

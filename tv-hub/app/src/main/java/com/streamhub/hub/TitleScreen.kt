@@ -33,6 +33,13 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Close
+import androidx.tv.material3.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,10 +58,19 @@ import java.util.Locale
 
 @Composable
 fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(C.base)) {
-        Backdrop(backdrop)
+    val panel = panelEnabled
+    Box(Modifier.fillMaxSize().background(if (panel) PanelSurface else C.base)) {
+        if (panel) {
+            Box(Modifier.fillMaxWidth().height(200.dp)) {
+                Img(backdrop, 720.dp, 200.dp, Modifier.fillMaxSize(), fade = true)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x990F0F12), Color(0xFF19191D)))))
+            }
+        } else Backdrop(backdrop)
         // aqui a rolagem é a padrão (só o necessário): o cabeçalho fica inteiro na tela enquanto o foco está nos botões
-        LazyColumn(state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = 48.dp, bottom = 80.dp), content = content)
+        LazyColumn(state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = if (panel) 24.dp else 48.dp, bottom = 80.dp), content = content)
+        if (panel) IconButton(onClick = { Nav.pop() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+            Icon(Icons.Default.Close, "Fechar detalhes")
+        }
     }
 }
 
@@ -63,6 +79,27 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
     // ao voltar o foco para os botões, rola até o topo: senão só o botão aparece e o título e a sinopse ficam cortados
     val list = LocalEntry.current.list("detail")
     val scope = rememberCoroutineScope()
+    if (panelEnabled) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp).onFocusChanged {
+            if (it.hasFocus) scope.launch { list.animateScrollToItem(0) }
+        }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Img(item.poster, 92.dp, 138.dp, Modifier.size(92.dp, 138.dp).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.weight(1f).padding(end = 26.dp)) {
+                    Text(item.title, style = MaterialTheme.typography.headlineSmall, color = Color.White,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    MetaLine(item, extra, rt)
+                }
+            }
+            if (!description.isNullOrBlank()) Text(description, Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = C.fg, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            if (!credits.isNullOrBlank()) Text(credits, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                color = C.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(vertical = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+        }
+        return
+    }
     Column(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { kotlinx.coroutines.delay(120); list.animateScrollToItem(0) } }.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
         if (logo != null) {
             Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false, alignStart = true)
@@ -245,7 +282,16 @@ fun TitleScreen(base: Item, resume: Boolean) {
                 }
                 Spacer(Modifier.height(14.dp))
             }
-            item("episodes:$season") {
+            if (panelEnabled) {
+                items(episodes.filter { it.season == season }, key = { "episode:${it.key}" }) { ep ->
+                    val date = dateBr(ep.released)
+                    PanelEpisode("ep:${ep.key}", ep.thumb ?: item.backdrop, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
+                        ep.overview, if (ep.aired) date.orEmpty() else "Estreia ${date ?: "em breve"}",
+                        ep.key in watched, ep.aired, onFocus = { focusedEp = ep }) {
+                        if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep)))
+                    }
+                }
+            } else item("episodes:$season") {
                 Column {
                     val list = episodes.filter { it.season == season }
                     // sinopse do episódio em foco (ou do próximo a ver), inteira, acima da fileira

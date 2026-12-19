@@ -8,6 +8,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.key
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -72,16 +81,14 @@ class HubActivity : ComponentActivity() {
                 val top = Nav.top
                 // uma tela por vez; Voltar desce a pilha (a tela inicial trata o próprio Voltar)
                 BackHandler(Nav.stack.size > 1) { Nav.pop() }
-                key(top) {
-                    CompositionLocalProvider(LocalEntry provides top) {
-                        when (val s = top.screen) {
-                            Screen.Profiles -> ProfilesScreen()
-                            Screen.Home -> HomeScreen()
-                            is Screen.Title -> TitleScreen(s.item, s.resume)
-                            is Screen.Anime -> AnimeScreen(s.item, s.resume)
-                            is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon)
-                            is Screen.Category -> CategoryScreen(s.kind, s.genre)
-                            Screen.Guide -> GuideScreen()
+                val modal = panelEnabled && (top.screen is Screen.Title || top.screen is Screen.Anime)
+                val home = if (modal) Nav.stack.lastOrNull { it.screen == Screen.Home } else null
+                val page = home ?: top
+                key(page) { HubPage(page) }
+                if (home != null) key(top) {
+                    Dialog(onDismissRequest = { Nav.pop() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                        Box(Modifier.fillMaxSize(.79f).arrive(top).clip(RoundedCornerShape(18.dp))) {
+                            HubPage(top)
                         }
                     }
                 }
@@ -94,5 +101,20 @@ class HubActivity : ComponentActivity() {
         Playback.launcher = null
         PlayerActivity.switcher = null
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun HubPage(entry: Entry) {
+    CompositionLocalProvider(LocalEntry provides entry) {
+        when (val s = entry.screen) {
+            Screen.Profiles -> ProfilesScreen()
+            Screen.Home -> HomeScreen()
+            is Screen.Title -> TitleScreen(s.item, s.resume)
+            is Screen.Anime -> AnimeScreen(s.item, s.resume)
+            is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon)
+            is Screen.Category -> CategoryScreen(s.kind, s.genre)
+            Screen.Guide -> GuideScreen()
+        }
     }
 }

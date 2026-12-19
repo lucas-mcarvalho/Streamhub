@@ -53,7 +53,7 @@ private val TOPICS = listOf(
     Topic("Controle e menu", "Oi, eu sou o Lume! Use ↑ e ↓ para escolher um assunto. Com → você pode rolar a explicação.", listOf(
         "Setas e OK" to "as setas movem o destaque (a borda no item) e OK abre ou aciona.",
         "Voltar" to "volta para a tela anterior. Na tela inicial, leva do conteúdo ao menu, do menu ao Início e, no Início, sai do app.",
-        "Menu" to "Buscar, Início, Filmes, Séries, Animes, Minha lista, Histórico e Ajustes. Fica na lateral (interface B) ou no topo (interface C).",
+        "Menu" to "Buscar, Início, Filmes, Séries, Animes, Minha lista, Histórico e Ajustes. No visual B o menu se expande. No C fica no topo. No D, escolha uma seção, depois a categoria e navegue pela grade com as setas. OK abre os detalhes e Voltar fecha a janela.",
     )),
     Topic("Perfis", "Quem está assistindo", listOf(
         "Escolher" to "cada perfil tem a sua lista, o seu histórico e o seu progresso.",
@@ -107,7 +107,7 @@ private val TOPICS = listOf(
     Topic("Ajustes", "Reprodução, aparência e addons", listOf(
         "Áudio" to "Dublado ou Legendado, separado para filmes e séries e para animes.",
         "Reprodução" to "próximo episódio automático, pular abertura, torrents, tamanho da legenda e tradução das sinopses.",
-        "Aparência" to "interface B (menu lateral) ou C (abas no topo) e a cor de destaque.",
+        "Aparência" to "Escolha B (menu lateral), C (abas no topo) ou D (Nebulosa). Confirme com OK. A escolha vale para o perfil atual.",
         "TorBox e Rotten Tomatoes" to "as chaves ficam só nesta TV.",
         "Addons" to "importar do PC, adicionar pelo link, ligar, desligar ou remover.",
     )),

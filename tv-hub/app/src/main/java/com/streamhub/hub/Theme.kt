@@ -99,6 +99,7 @@ class Entry(val screen: Screen) {
     var focus: String? = null
     var restore = false
     var tab by mutableStateOf(0)
+    val panelSelections = androidx.compose.runtime.mutableStateMapOf<Int, String>()
     /** título em destaque no topo (o cartaz em foco) */
     var hero by mutableStateOf<Item?>(null)
     /** tela de categoria: o gênero e a ordem escolhidos agora (ficam ao voltar de um título) */

@@ -128,7 +128,18 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                 }
                 Spacer(Modifier.height(14.dp))
             }
-            item("episodes:$range") {
+            if (panelEnabled) {
+                val numbers = (range * PAGE + 1)..minOf(total, (range + 1) * PAGE)
+                items(numbers.toList(), key = { "episode:$it" }) { n ->
+                    val info = m.episodes[n]
+                    PanelEpisode("ep:$n", info?.image ?: an.banner ?: item.backdrop,
+                        "$n. ${info?.title ?: "Episódio $n"}", info?.overview,
+                        info?.runtime?.let { "$it min" } ?: dateBr(info?.airDate).orEmpty(),
+                        n in watched, onFocus = { focusedEp = n }) {
+                        ctxFor(n)?.let { Nav.push(Screen.Sources(it)) }
+                    }
+                }
+            } else item("episodes:$range") {
                 Column {
                     val list = ((range * PAGE + 1)..minOf(total, (range + 1) * PAGE)).toList()
                     val shownEp = focusedEp?.takeIf { it in list } ?: nextUp.takeIf { it in list } ?: list.first()
