@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ExternalLink, Loader2, Play, RefreshCw } from 'lucide-react'
+import { AudioLines, ExternalLink, Loader2, Play, RefreshCw } from 'lucide-react'
 import { api, type AddonStream, type Release, type StreamCheck } from '../api'
 import { btn, btnGhost, Modal, Notice } from './ui'
 import { CheckPanel } from './StreamCheckView'
@@ -28,8 +28,10 @@ const asRelease = (s: AddonStream, ctx: WatchContext): Release => ({
  * Verificação antes de tocar: testa a fonte (velocidade, paradas, salto para o meio) e analisa o vídeo (resolução,
  * codec, HDR, taxa de bits). Fontes HTTP tocam no player do StreamHub; torrents seguem para o qBittorrent.
  */
-export default function StreamCheckModal({ stream, ctx, onClose, onChecked }: {
+export default function StreamCheckModal({ stream, ctx, onClose, onChecked, dubKeys }: {
   stream: AddonStream; ctx: WatchContext; onClose: () => void
+  /** "Dublado sincronizado": fontes dubladas de onde o servidor tira o áudio em português, na ordem de preferência */
+  dubKeys?: string[]
   /** resultado do teste, para a lista de fontes mostrar o selo */
   onChecked?: (c: StreamCheck) => void
 }) {
@@ -57,6 +59,7 @@ export default function StreamCheckModal({ stream, ctx, onClose, onChecked }: {
         if (!id) {
           id = (await api<{ id: string }>('/addons/play', { method: 'POST', json: {
             streamKey: stream.key, videoType: ctx.videoType, videoId: ctx.videoId, title: ctx.title, subtitle: ctx.subtitle, poster: ctx.poster, back: ctx.back,
+            dubKeys,
           } })).id
           if (dead) return
           setSid(id)
@@ -90,6 +93,13 @@ export default function StreamCheckModal({ stream, ctx, onClose, onChecked }: {
       <p className="mb-4 line-clamp-3 whitespace-pre-line break-words text-xs text-zinc-400" title={stream.description}>
         <b className="text-zinc-300">{stream.addonName}</b> · {stream.description ?? stream.name}
       </p>
+      {dubKeys?.length ? (
+        <p className="mb-4 flex items-start gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 p-3 text-xs text-sky-100">
+          <AudioLines size={16} className="mt-px shrink-0 text-sky-300" />
+          <span><b>Dublado sincronizado:</b> a imagem vem desta fonte e o áudio em português de uma fonte dublada. O servidor compara os dois
+            áudios e acerta o tempo antes de tocar (cerca de 20 a 40 s, uma vez por episódio).</span>
+        </p>
+      ) : null}
       {stream.kind === 'EXTERNAL' ? (
         <div className="space-y-3">
           <Notice text="Esta fonte abre em outro site ou aplicativo: o StreamHub não consegue testá-la nem tocá-la aqui." />
@@ -110,7 +120,7 @@ export default function StreamCheckModal({ stream, ctx, onClose, onChecked }: {
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {/* não precisa esperar o teste: o servidor já começou a preparar o vídeo e o resultado aparece no player */}
           <button className={btn + (bad ? ' !bg-amber-600 hover:!bg-amber-500' : '')} disabled={offline || (stream.kind === 'HTTP' && !sid) || (stream.kind === 'TORRENT' && busy)} onClick={play}>
-            <Play size={16} />{bad ? 'Assistir mesmo assim' : stream.kind === 'TORRENT' ? 'Assistir (enquanto baixa)' : busy ? 'Assistir agora' : 'Assistir'}
+            <Play size={16} />{bad ? 'Assistir mesmo assim' : stream.kind === 'TORRENT' ? 'Assistir (enquanto baixa)' : dubKeys?.length ? 'Assistir dublado' : busy ? 'Assistir agora' : 'Assistir'}
           </button>
           {busy && stream.kind === 'HTTP' && sid && <span className="text-xs text-zinc-500">ou espere o teste terminar</span>}
           {stream.kind === 'HTTP' && <button className={btnGhost} disabled={busy} onClick={() => setRound((r) => r + 1)}><RefreshCw size={14} />Testar de novo</button>}

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { AlertTriangle, ExternalLink, Loader2, Magnet, Play, Puzzle, RefreshCw, Server } from 'lucide-react'
+import { AlertTriangle, AudioLines, ExternalLink, Loader2, Magnet, Play, Puzzle, RefreshCw, Server } from 'lucide-react'
 import { fmtBytes, type AddonStream, type StreamCheck, type StreamsResult } from '../api'
 import { btnGhost, input, Notice } from './ui'
 import { StabilityBadge } from './StreamCheckView'
@@ -40,7 +40,19 @@ function Pill({ children, cls = 'bg-white/10 text-zinc-300' }: { children: React
   return <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${cls}`}>{children}</span>
 }
 
-function StreamRow({ s, check, onPick }: { s: AddonStream; check?: StreamCheck; onPick: () => void }) {
+/**
+ * Fontes dubladas que servem de áudio para o "Dublado sincronizado": só as diretas (tocam pelo servidor). Primeiro as de
+ * addons de streaming (arquivos leves, só o áudio importa), depois as do Torrentio pelo serviço de nuvem, das menores
+ * para as maiores (o servidor lê o arquivo inteiro para tirar o áudio).
+ */
+export function dubSources(streams: AddonStream[]): string[] {
+  const heavy = (s: AddonStream) => (s.sizeBytes ? 1 : 0)
+  return streams.filter((s) => s.kind === 'HTTP' && isDub(s))
+    .sort((a, b) => heavy(a) - heavy(b) || (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))
+    .slice(0, 4).map((s) => s.key)
+}
+
+function StreamRow({ s, check, onPick, onDub }: { s: AddonStream; check?: StreamCheck; onPick: () => void; onDub?: () => void }) {
   const first = (s.description ?? '').split('\n')
   const seedCls = s.seeders == null ? undefined : s.seeders >= 20 ? 'bg-emerald-500/20 text-emerald-300' : s.seeders >= 5 ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/20 text-red-300'
   return (
@@ -67,11 +79,20 @@ function StreamRow({ s, check, onPick }: { s: AddonStream; check?: StreamCheck; 
           {[...s.audioHints.filter((h) => h !== 'Português'), ...s.subtitleHints].slice(0, 3).map((h) => <Pill key={h}>{h}</Pill>)}
         </div>
       </div>
-      <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={onPick}
-        title="Testa a fonte (estabilidade e qualidade) antes de tocar"
-        className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-lg bg-accent-600/90 px-3 py-2 text-xs font-bold text-white shadow-md shadow-accent-600/20 transition hover:bg-accent-500">
-        <Play size={14} />Assistir
-      </motion.button>
+      <div className="flex shrink-0 flex-col items-stretch gap-1.5 self-center">
+        <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={onPick}
+          title="Testa a fonte (estabilidade e qualidade) antes de tocar"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent-600/90 px-3 py-2 text-xs font-bold text-white shadow-md shadow-accent-600/20 transition hover:bg-accent-500">
+          <Play size={14} />Assistir
+        </motion.button>
+        {onDub && (
+          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={onDub}
+            title="A imagem desta fonte com o áudio em português de uma fonte dublada, sincronizado pelo servidor"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/10 px-3 py-1.5 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/25">
+            <AudioLines size={13} />Dublado sync
+          </motion.button>
+        )}
+      </div>
     </motion.li>
   )
 }
@@ -92,11 +113,14 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
   const [text, setText] = useState('')
   const [sort, setSort] = useState<Sort>('best')
   const [picked, setPicked] = useState<AddonStream>()
+  // escolhida com "Dublado sincronizado": o áudio vem destas fontes dubladas
+  const [dubbing, setDubbing] = useState<string[]>()
   const [showErr, setShowErr] = useState(false)
   // resultado dos testes já feitos (o selo aparece na fonte e a ordem recomendada usa a qualidade real)
   const [checks, setChecks] = useState<Record<string, StreamCheck>>({})
 
   const streams = result?.streams ?? []
+  const dubKeys = useMemo(() => dubSources(streams), [streams])
   const addons = useMemo(() => [...new Map(streams.map((s) => [s.addonId, s.addonName])).entries()], [streams])
   const shown = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -152,10 +176,11 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
       )}
       {showErr && <ul className="mb-3 space-y-0.5 text-xs text-zinc-400">{result.errors.map((e) => <li key={e.addon}><b>{e.addon}</b>: {e.message}</li>)}</ul>}
       {shown.length === 0 ? <p className="text-sm text-zinc-500">{streams.length === 0 ? (pending.length ? 'Nenhuma fonte ainda…' : 'Os addons não encontraram fontes para este vídeo.') : 'Nenhuma fonte com esses filtros.'}</p> : (
-        <ul className="space-y-2">{shown.map((s) => <StreamRow key={s.key} s={s} check={checks[s.key]} onPick={() => setPicked(s)} />)}</ul>
+        <ul className="space-y-2">{shown.map((s) => <StreamRow key={s.key} s={s} check={checks[s.key]} onPick={() => { setDubbing(undefined); setPicked(s) }}
+          onDub={s.kind === 'HTTP' && !isDub(s) && dubKeys.length > 0 ? () => { setDubbing(dubKeys); setPicked(s) } : undefined} />)}</ul>
       )}
       <p className="mt-3 text-xs text-zinc-500">Ao clicar em Assistir, o StreamHub testa a fonte (velocidade, estabilidade) e mostra a qualidade real do vídeo antes de tocar. Use apenas conteúdo que você tem autorização para assistir.</p>
-      {picked && <StreamCheckModal stream={picked} ctx={ctx} onClose={() => setPicked(undefined)}
+      {picked && <StreamCheckModal stream={picked} ctx={ctx} dubKeys={dubbing} onClose={() => setPicked(undefined)}
         onChecked={(c) => setChecks((m) => ({ ...m, [picked.key]: c }))} />}
     </div>
   )

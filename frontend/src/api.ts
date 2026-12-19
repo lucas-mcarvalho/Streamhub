@@ -107,7 +107,12 @@ export type MediaInfo = { duration: number; videoCodec?: string; directPlay: boo
   /** só nas fontes dos addons: o que mostrar no player e para onde voltar */
   title?: string; subtitle?: string; poster?: string; back?: string; check?: StreamCheck | null
   /** fonte de addon: os addons de legenda ainda não responderam (o player pede a lista de novo) */
-  subsPending?: boolean }
+  subsPending?: boolean
+  /** fonte de addon com "Dublado sincronizado": o áudio em português vem de outra fonte (pronto, a faixa {@code index}) */
+  dub?: DubStatus | null }
+
+export type DubStatus = { state: 'SYNCING' | 'READY' | 'FAILED'; message: string; source?: string | null; index?: number | null
+  offset?: number | null; speed?: number | null; done: number; total: number }
 
 /** Legendas em português achadas pelos addons de legenda para um vídeo da biblioteca. */
 export type SubtitleCandidate = { key: string; lang: 'pt-BR' | 'pt-PT'; language: string; source: string; release?: string | null; sameRelease: boolean }

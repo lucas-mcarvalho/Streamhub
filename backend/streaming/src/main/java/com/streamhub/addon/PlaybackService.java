@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -59,6 +62,10 @@ public class PlaybackService {
         /** Análise do vídeo em andamento (começa ao criar a sessão; a verificação e o player usam a mesma). */
         volatile CompletableFuture<MediaInfo> infoF;
         volatile StreamCheck check;
+        /** Dublagem de outra fonte, sincronizada com esta (pedida ao escolher "Dublado sincronizado"). */
+        volatile Dub dub;
+        /** A conversão em andamento: ao pular para outro ponto, a anterior é encerrada (o player só lê uma). */
+        final java.util.concurrent.atomic.AtomicReference<Process> transcoding = new java.util.concurrent.atomic.AtomicReference<>();
 
         Session(String id, String url, Map<String, String> headers, String filename, String title, String subtitle, String poster,
                 String back, AddonStream stream, CompletableFuture<List<ExtSub>> subs) {
@@ -75,16 +82,53 @@ public class PlaybackService {
         }
     }
 
-    /** Pedido para tocar uma fonte; {@code videoType}/{@code videoId}: o vídeo no Stremio (para as legendas dos addons). */
-    public record PlayRequest(String streamKey, String videoType, String videoId, String title, String subtitle, String poster, String back) {}
+    /**
+     * Pedido para tocar uma fonte; {@code videoType}/{@code videoId}: o vídeo no Stremio (para as legendas dos addons).
+     * {@code dubKeys}: fontes dubladas do mesmo vídeo, na ordem de preferência, para tirar delas o áudio em português.
+     */
+    public record PlayRequest(String streamKey, String videoType, String videoId, String title, String subtitle, String poster, String back,
+                              List<String> dubKeys) {
+        public PlayRequest(String streamKey, String videoType, String videoId, String title, String subtitle, String poster, String back) {
+            this(streamKey, videoType, videoId, title, subtitle, poster, back, null);
+        }
+    }
+
+    /** Andamento da dublagem sincronizada; quando pronta, ela é a faixa de áudio {@code index}. */
+    public record DubStatus(String state, String message, String source, Integer index, Double offset, Double speed, int done, int total) {}
+
+    /** Dublagem de outra fonte para uma sessão. {@code a}/{@code r}: tempo_dublado = a + r · tempo_do_vídeo. */
+    static final class Dub {
+        final List<String> keys;
+        volatile String state = "SYNCING", message = "Preparando a dublagem…", source;
+        volatile String sid;
+        volatile int track, total = DUB_WINDOWS + 1;
+        final AtomicInteger done = new AtomicInteger();
+        volatile double a, r = 1;
+        /** As partes do episódio e o atraso de cada uma (uma só quando as versões têm as mesmas cenas). */
+        volatile List<DubSync.Segment> plan = List.of();
+
+        Dub(List<String> keys) { this.keys = keys; }
+    }
+
+    /** Trechos de 40 s espalhados pelo episódio que são procurados no áudio dublado. */
+    static final int DUB_WINDOWS = 7;
+    private static final double DUB_WINDOW_S = 40, DUB_SEARCH_S = 180;
+    /**
+     * Partes com atrasos diferentes: entre dois trechos que discordam e estão a mais de {@code DUB_GAP_S} um do outro,
+     * mede trechos de {@code DUB_REFINE_S} no meio (até {@code DUB_REFINE_ROUNDS} rodadas), para achar onde muda.
+     */
+    private static final double DUB_GAP_S = 70, DUB_REFINE_S = 30;
+    private static final int DUB_REFINE_ROUNDS = 4, DUB_MAX_PARTS = 6;
 
     /** O mesmo que {@link MediaInfo}, com os dados para o player mostrar e voltar ao título. */
     public record PlayInfo(double duration, String videoCodec, String pixFmt, boolean directPlay, List<LibraryService.AudioTrack> audio,
                            List<SubTrack> subtitles, List<LibraryService.SkipSegment> skips, int fonts, String quality,
                            String title, String subtitle, String poster, String back, StreamCheck check,
-                           boolean subsPending) {}
+                           boolean subsPending, DubStatus dub) {}
 
     private static final Set<String> RESTRICTED = Set.of("connection", "content-length", "expect", "host", "upgrade", "range");
+
+    private static final Logger log = LoggerFactory.getLogger(PlaybackService.class);
 
     private final AddonService addons;
     private final LibraryService library;
@@ -95,6 +139,8 @@ public class PlaybackService {
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS)
         .connectTimeout(Duration.ofSeconds(10)).build();
     private final JsonMapper json = JsonMapper.builder().build();
+    /** Leituras longas (ffmpeg pela rede) da dublagem sincronizada: cada uma na sua thread virtual. */
+    private static final java.util.concurrent.ExecutorService VIRTUAL = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
 
     public PlaybackService(AddonService addons, LibraryService library, @Value("${server.port:8080}") int port) {
         this.addons = addons;
@@ -134,10 +180,21 @@ public class PlaybackService {
         Session s = new Session(sid, p.target().url(), p.target().headers(), p.target().filename(), r.title(), r.subtitle(), r.poster(),
             r.back(), p.stream(), subs);
         if (prev != null && prev.url.equals(s.url)) { s.info = prev.info; s.check = prev.check; }
+        List<String> dubKeys = r.dubKeys() == null ? List.of()
+            : r.dubKeys().stream().filter(k -> k != null && !k.isBlank() && !k.equals(r.streamKey())).distinct().limit(4).toList();
+        if (!dubKeys.isEmpty()) {
+            // a mesma fonte com as mesmas dublagens: aproveita o alinhamento já feito (ou em andamento)
+            if (prev != null && prev.url.equals(s.url) && prev.dub != null && prev.dub.keys.equals(dubKeys) && !"FAILED".equals(prev.dub.state)) s.dub = prev.dub;
+            else s.dub = new Dub(dubKeys);
+        }
         sessions.put(sid, s);
         if (sessions.size() > 300) sessions.keySet().stream().filter(k -> !k.equals(sid)).findFirst().ifPresent(sessions::remove);
         // já começa a analisar o vídeo: quando o player abrir, as faixas e o formato estão prontos
         if (s.info == null) mediaAsync(s);
+        if (s.dub != null && (prev == null || prev.dub != s.dub)) {
+            Dub d = s.dub;
+            Thread.ofVirtual().start(() -> syncDub(s, d));
+        }
         return sid;
     }
 
@@ -272,12 +329,47 @@ public class PlaybackService {
             String title = (brazilian(e.lang()) ? "Brazil · " : "") + e.source();
             subs.add(new SubTrack(subs.size(), "srt", lang3(e.lang()), title, true));
         }
-        return new PlayInfo(m.duration(), m.videoCodec(), m.pixFmt(), m.directPlay(), m.audio(), subs, m.skips(), 0, m.quality(),
-            s.title, s.subtitle, s.poster, s.back, s.check, !s.subs.isDone());
+        List<LibraryService.AudioTrack> audio = m.audio();
+        DubStatus dub = null;
+        Dub d = s.dub;
+        if (d != null) {
+            Integer index = null;
+            if ("READY".equals(d.state)) {
+                index = audio.size();
+                audio = new ArrayList<>(audio);
+                audio.add(new LibraryService.AudioTrack(index, "aac", "por", "Português (Brasil) · dublado sincronizado · " + d.source, 2));
+            }
+            dub = new DubStatus(d.state, d.message, d.source, index, "READY".equals(d.state) ? Math.round(d.a * 1000) / 1000.0 : null,
+                "READY".equals(d.state) ? d.r : null, Math.min(d.done.get(), d.total), d.total);
+        }
+        return new PlayInfo(m.duration(), m.videoCodec(), m.pixFmt(), m.directPlay(), audio, subs, m.skips(), 0, m.quality(),
+            s.title, s.subtitle, s.poster, s.back, s.check, !s.subs.isDone(), dub);
     }
 
     public LibraryService.Transcode transcode(String sid, double start, int audio) {
-        return library.startTranscode(localUrl(sid), localUrl(sid), media(sid), start, audio);
+        Session s = session(sid);
+        MediaInfo m = media(sid);
+        Dub d = s.dub;
+        LibraryService.Transcode t;
+        if (d != null && "READY".equals(d.state) && audio == m.audio().size()) {
+            // os pedaços do áudio dublado que correspondem ao vídeo a partir do início pedido
+            List<DubSync.Piece> ps = DubSync.pieces(d.plan, d.r, start);
+            awaitSource(d.sid);
+            LibraryService.ExternalAudio ext;
+            if (ps.size() == 1 && !ps.getFirst().silence() && Double.isNaN(ps.getFirst().bTo())) {
+                ext = new LibraryService.ExternalAudio(localUrl(d.sid), d.track, ps.getFirst().bFrom(), d.r, null);
+            } else {
+                double origin = ps.stream().filter(p -> !p.silence()).mapToDouble(DubSync.Piece::bFrom).findFirst().orElse(0);
+                ext = new LibraryService.ExternalAudio(localUrl(d.sid), d.track, origin, d.r,
+                    DubSync.filter(ps, "[1:a:" + d.track + "]", origin, d.r));
+            }
+            t = library.startTranscode(localUrl(sid), localUrl(sid), m, start, ext);
+        } else {
+            t = library.startTranscode(localUrl(sid), localUrl(sid), m, start, audio);
+        }
+        Process old = s.transcoding.getAndSet(t.process());
+        if (old != null) old.destroyForcibly();
+        return t;
     }
 
     public String subtitle(String sid, int index, boolean ass) {
@@ -288,6 +380,218 @@ public class PlaybackService {
         int k = index - m.subtitles().size();
         if (ass || k < 0 || k >= ext.size()) throw new ApiException(HttpStatus.NOT_FOUND, "NO_SUB", "Legenda não encontrada");
         return library.toVtt(ext.get(k).url());
+    }
+
+    // ---------------------------------------------------------------- dublagem sincronizada
+
+    /** Tenta as fontes dubladas na ordem até uma alinhar com segurança. */
+    private void syncDub(Session s, Dub d) {
+        MediaInfo main;
+        try {
+            main = media(s.id);
+        } catch (RuntimeException e) {
+            d.state = "FAILED";
+            d.message = "Não foi possível analisar o vídeo desta fonte.";
+            return;
+        }
+        if (main.audio().isEmpty() || main.duration() < 60) {
+            d.state = "FAILED";
+            d.message = main.audio().isEmpty() ? "Esta fonte não tem áudio para comparar com a dublagem." : "Vídeo curto demais para sincronizar.";
+            return;
+        }
+        List<String> reasons = new ArrayList<>();
+        for (String key : d.keys) {
+            String name;
+            try {
+                name = addons.target(key).stream().addonName();
+            } catch (RuntimeException e) {
+                continue;   // fonte expirou na lista
+            }
+            d.source = name;
+            d.done.set(0);
+            d.message = "Comparando o áudio com " + name + "…";
+            try {
+                String why = alignDub(s, d, key, main);
+                if (why == null) {
+                    long parts = d.plan.stream().filter(x -> !x.silence()).count();
+                    d.message = String.format(Locale.ROOT, "Dublagem de %s sincronizada (ajuste de %+.0f ms%s%s).", name, d.a * 1000,
+                        d.r == 1 ? "" : " e de velocidade", parts > 1 ? ", " + parts + " partes com atrasos diferentes" : "");
+                    d.state = "READY";
+                    return;
+                }
+                reasons.add(name + ": " + why);
+            } catch (Exception e) {
+                reasons.add(name + ": " + AddonClient.shortError(e));
+            }
+        }
+        d.state = "FAILED";
+        d.message = reasons.isEmpty() ? "Nenhuma fonte dublada disponível para sincronizar."
+            : "Não deu para sincronizar com segurança. " + String.join(" · ", reasons);
+    }
+
+    /** Alinha uma fonte dublada; devolve null quando deu certo ou o motivo da recusa. */
+    private String alignDub(Session s, Dub d, String key, MediaInfo main) throws Exception {
+        String bSid = create(new PlayRequest(key, null, null, "Dublagem", null, null, null));
+        MediaInfo dub = media(bSid);
+        if (dub.audio().isEmpty()) return "sem áudio";
+        double ratio = dub.duration() > 0 ? dub.duration() / main.duration() : 1;
+        if (ratio < 0.85 || ratio > 1.15) return String.format(Locale.ROOT, "duração muito diferente (%.0f min contra %.0f min)",
+            dub.duration() / 60, main.duration() / 60);
+        int track = portugueseTrack(dub.audio());
+        int mainTrack = 0;
+        for (LibraryService.AudioTrack t : main.audio()) if ("eng".equals(lang3(t.language()))) { mainTrack = t.index(); break; }
+
+        // o áudio dublado inteiro (é leve: só o som, 8 mil amostras por segundo) e os trechos do vídeo, em paralelo
+        final int mt = mainTrack;
+        CompletableFuture<float[]> whole = CompletableFuture.supplyAsync(() -> {
+            float[] f = onsets(localUrl(bSid), track, 0, 0);
+            d.done.incrementAndGet();
+            return f;
+        }, VIRTUAL);
+        double span = main.duration() - DUB_WINDOW_S - 10;
+        List<CompletableFuture<DubSync.Point>> parts = new ArrayList<>();
+        java.util.concurrent.Semaphore slots = new java.util.concurrent.Semaphore(4);
+        for (int i = 0; i < DUB_WINDOWS; i++) {
+            double t = Math.max(0, 5 + span * (0.04 + 0.92 * i / (DUB_WINDOWS - 1)));
+            parts.add(CompletableFuture.supplyAsync(() -> {
+                float[] a;
+                slots.acquireUninterruptibly();
+                try { a = onsets(localUrl(s.id), mt, t, DUB_WINDOW_S); } finally { slots.release(); }
+                d.done.incrementAndGet();
+                float[] b = whole.join();
+                double[] hit = DubSync.locate(a, b, (int) ((t - DUB_SEARCH_S) * DubSync.FPS), (int) ((t + DUB_SEARCH_S) * DubSync.FPS));
+                return new DubSync.Point(t, hit[0] / DubSync.FPS - t, hit[1]);
+            }, VIRTUAL));
+        }
+        List<DubSync.Point> points = new ArrayList<>();
+        for (CompletableFuture<DubSync.Point> p : parts) points.add(p.get(4, TimeUnit.MINUTES));
+        float[] b = whole.get(4, TimeUnit.MINUTES);
+        double r = DubSync.speed(points);
+        if (Double.isNaN(r)) return "poucos trechos parecidos (talvez outra edição ou outro áudio)";
+
+        // partes com atrasos diferentes (uma versão com segundos a mais ou a menos): mede trechos entre as que discordam
+        Set<Long> tried = new HashSet<>();
+        for (int round = 0; round < DUB_REFINE_ROUNDS; round++) {
+            List<List<DubSync.Point>> g = DubSync.groups(points, r);
+            List<CompletableFuture<DubSync.Point>> more = new ArrayList<>();
+            for (int i = 0; i + 1 < g.size(); i++) {
+                DubSync.Point p = g.get(i).getLast(), q = g.get(i + 1).getFirst();
+                if (q.t() - p.t() <= DUB_GAP_S) continue;
+                double mid = (p.t() + q.t()) / 2;
+                double lo = Math.min(DubSync.base(p, r), DubSync.base(q, r)), hi = Math.max(DubSync.base(p, r), DubSync.base(q, r));
+                for (double t : new double[] {mid, mid - 25, mid + 25}) {
+                    if (!tried.add(Math.round(t))) continue;
+                    d.total++;
+                    more.add(CompletableFuture.supplyAsync(() -> {
+                        float[] a = onsets(localUrl(s.id), mt, t, DUB_REFINE_S);
+                        d.done.incrementAndGet();
+                        double[] hit = DubSync.locate(a, b, (int) ((lo + r * t - 60) * DubSync.FPS), (int) ((hi + r * t + 60) * DubSync.FPS));
+                        return new DubSync.Point(t, hit[0] / DubSync.FPS - t, hit[1]);
+                    }, VIRTUAL));
+                    break;
+                }
+            }
+            if (more.isEmpty()) break;
+            for (CompletableFuture<DubSync.Point> p : more) points.add(p.get(4, TimeUnit.MINUTES));
+        }
+        List<List<DubSync.Point>> g = DubSync.groups(points, r);
+        int confident = g.stream().mapToInt(List::size).sum();
+        if (g.isEmpty() || confident < 3 && !(confident == 2 && g.size() == 1)) return "poucos trechos parecidos (talvez outra edição ou outro áudio)";
+        if (g.size() > DUB_MAX_PARTS) return "as versões têm cenas muito diferentes";
+
+        // onde cada parte termina: procura o ponto exato da mudança no trecho entre os dois que discordam
+        List<Double> c = new ArrayList<>();
+        for (List<DubSync.Point> x : g) c.add(DubSync.mean(x, r));
+        List<CompletableFuture<Double>> cuts = new ArrayList<>();
+        for (int i = 0; i + 1 < g.size(); i++) {
+            DubSync.Point p = g.get(i).getLast(), q = g.get(i + 1).getFirst();
+            double c1 = c.get(i), c2 = c.get(i + 1);
+            double from = Math.max(p.t(), (p.t() + q.t() + DUB_WINDOW_S) / 2 - 150), to = Math.min(q.t() + DUB_REFINE_S, from + 300);
+            cuts.add(CompletableFuture.supplyAsync(() -> DubSync.cut(onsets(localUrl(s.id), mt, from, to - from), from, b, r, c1, c2), VIRTUAL));
+        }
+        List<Double> at = new ArrayList<>();
+        for (CompletableFuture<Double> x : cuts) at.add(x.get(4, TimeUnit.MINUTES));
+        List<DubSync.Point> main0 = g.stream().max(java.util.Comparator.comparingInt(List::size)).orElseThrow();
+        d.sid = bSid;
+        d.track = track;
+        d.r = r;
+        d.a = DubSync.mean(main0, r);
+        d.plan = DubSync.plan(c, at, r);
+        log.info("Dublagem sincronizada: velocidade {}, partes {}", r, d.plan);
+        return null;
+    }
+
+    /**
+     * Fontes de streaming às vezes recusam uma conexão por um instante (limite de conexões seguidas): antes de começar,
+     * confere se a fonte dublada responde e espera um pouco se não. Sem isso o ffmpeg falharia e o player mostraria erro.
+     */
+    private void awaitSource(String sid) {
+        for (int i = 0; i < 4; i++) {
+            try {
+                HttpResponse<InputStream> r = http.send(request(session(sid), "bytes=0-0").timeout(Duration.ofSeconds(10)).build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
+                r.body().close();
+                if (r.statusCode() < 400) return;
+            } catch (IOException ignored) {
+                // tenta de novo
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            try { Thread.sleep(1500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+        }
+    }
+
+    /** A faixa em português da fonte dublada (as DUAL também têm inglês); sem marcação, a primeira. */
+    static int portugueseTrack(List<LibraryService.AudioTrack> audio) {
+        for (LibraryService.AudioTrack t : audio) if ("por".equals(lang3(t.language()))) return t.index();
+        for (LibraryService.AudioTrack t : audio) if (t.title() != null && t.title().matches("(?i).*(portugu|brasil|brazil|dublad).*")) return t.index();
+        return 0;
+    }
+
+    /** Curva de ataques do áudio de um trecho ({@code length} 0: até o fim), lida enquanto o ffmpeg decodifica. */
+    private float[] onsets(String url, int track, double from, double length) {
+        List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-v", "error", "-nostdin"));
+        if (from > 0) cmd.addAll(List.of("-ss", String.format(Locale.ROOT, "%.3f", from)));
+        if (length > 0) cmd.addAll(List.of("-t", String.format(Locale.ROOT, "%.3f", length)));
+        cmd.addAll(List.of("-i", url, "-map", "0:a:" + track, "-vn", "-sn", "-ac", "1", "-ar", String.valueOf(DubSync.RATE),
+            "-af", "aresample=async=1:first_pts=0", "-f", "f32le", "pipe:1"));
+        Process p;
+        try {
+            p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        } catch (IOException e) {
+            throw new IllegalStateException("ffmpeg indisponível");
+        }
+        // tempo limite: o processo é encerrado, e a leitura abaixo termina
+        Thread killer = Thread.ofVirtual().start(() -> {
+            try {
+                if (!p.waitFor(length > 0 ? 120 : 600, TimeUnit.SECONDS)) p.destroyForcibly();
+            } catch (InterruptedException ignored) {
+                p.destroyForcibly();
+            }
+        });
+        DubSync.Onsets o = new DubSync.Onsets();
+        long total = 0;
+        try (InputStream in = p.getInputStream()) {
+            byte[] raw = new byte[64 * 1024];
+            float[] f = new float[raw.length / 4];
+            int keep = 0;
+            for (int n; (n = in.read(raw, keep, raw.length - keep)) >= 0; ) {
+                int have = keep + n, count = have / 4;
+                java.nio.ByteBuffer.wrap(raw, 0, count * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(f, 0, count);
+                o.push(f, count);
+                total += count;
+                keep = have - count * 4;
+                System.arraycopy(raw, count * 4, raw, 0, keep);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("falha ao ler o áudio");
+        } finally {
+            p.destroyForcibly();
+            killer.interrupt();
+        }
+        if (total < DubSync.RATE * 5L) throw new IllegalStateException("o áudio não chegou");
+        return o.finish();
     }
 
     // ---------------------------------------------------------------- verificação

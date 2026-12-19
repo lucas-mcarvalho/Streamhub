@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCaptions } from '../components/ExternalCaptions'
 import { belowAdvertised, dimensions, quality as parseQuality } from '../lib/addons'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
-import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack, type SubtitleApplied, type SubtitleSearch, hasPortugueseSub } from '../api'
+import { ArrowLeft, AudioLines, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
+import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type DubStatus, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack, type SubtitleApplied, type SubtitleSearch, hasPortugueseSub } from '../api'
 import { Notice } from '../components/ui'
 import { StabilityBadge } from '../components/StreamCheckView'
 import SubtitleFinder from '../components/SubtitleFinder'
@@ -150,6 +150,9 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
     try { localStorage.setItem('streamhub.subtitleDelay.' + id, String(delay)) } catch { /* armazenamento indisponível */ }
   }
   const [playing, setPlaying] = useState(false)
+  // "Dublado sincronizado" em andamento: o player espera; {@code dubSkip} começa sem a dublagem
+  const [dubWait, setDubWait] = useState<DubStatus>()
+  const dubSkip = useRef<() => void>(() => {})
   /** Relê a lista de faixas (depois de baixar ou remover legendas) e escolhe {@code pick}. */
   const reloadInfo = (pick?: number) =>
     api<MediaInfo>(`${lib}/${id}/info`).then((i) => {
@@ -350,14 +353,43 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
     setInfo(undefined); setToken(undefined); setErr(undefined); setCues([]); setCur(0); setOffset(0); setAudio(0); setWaiting(true)
     setAutoSubs(undefined); setSubBanner(false); setSubNote(undefined)
     // o progresso vem do servidor antes, para continuar de onde parou mesmo que tenha sido em outro aparelho
+    setDubWait(undefined)
+    dubSkip.current = () => {}
     Promise.all([api<MediaInfo>(`${lib}/${id}/info`), api<{ token: string }>(`${lib}/${id}/token`), syncProgress()])
-      .then(([i, t]) => {
+      .then(([first, t]) => {
         if (dead) return
+        let begun = false
+        // "Dublado sincronizado": o servidor compara os áudios antes de tocar. O player espera (mostrando o andamento),
+        // a não ser que a pessoa prefira começar sem a dublagem; aí ela entra no menu de áudio quando ficar pronta.
+        if (remote && first.dub?.state === 'SYNCING') {
+          setDubWait(first.dub)
+          const poll = () => {
+            if (dead) return
+            api<MediaInfo>(`${lib}/${id}/info`).then((n) => {
+              if (dead) return
+              if (n.dub?.state === 'SYNCING') { if (!begun) setDubWait(n.dub); window.setTimeout(poll, 1500); return }
+              setDubWait(undefined)
+              if (!begun) { begin(n); return }
+              setInfo((cur) => (cur ? { ...cur, audio: n.audio, dub: n.dub } : cur))
+              showSubNote(n.dub?.state === 'READY' ? 'Dublagem pronta: escolha em Configurações → Áudio.' : n.dub?.message ?? 'Não deu para sincronizar a dublagem.', n.dub?.state !== 'READY')
+            }).catch(() => { if (!dead) window.setTimeout(poll, 3000) })
+          }
+          window.setTimeout(poll, 1500)
+          dubSkip.current = () => { if (!begun) { setDubWait(undefined); begin(first) } }
+          return
+        }
+        begin(first)
+
+        function begin(i: MediaInfo) {
+        begun = true
         setProgressVersion((v) => v + 1)
         const saved = progressOf(id).pos
         pending.current = saved > 5 && saved < i.duration - 30 ? saved : null
-        setMode(i.directPlay ? 'direct' : 'transcode')
-        if (!i.directPlay && pending.current != null) { setOffset(pending.current); pending.current = null }
+        const dubbed = i.dub?.state === 'READY' && i.dub.index != null
+        setMode(i.directPlay && !dubbed ? 'direct' : 'transcode')
+        if ((!i.directPlay || dubbed) && pending.current != null) { setOffset(pending.current); pending.current = null }
+        if (dubbed) setAudio(i.dub!.index!)
+        else if (i.dub?.state === 'FAILED') showSubNote(i.dub.message, true)
         const pt = i.subtitles.find((s) => s.language === 'por' && s.textBased && /brazil/i.test(s.title ?? ''))
           ?? i.subtitles.find((s) => s.language === 'por' && s.textBased)
         setSubIdx(pt ? pt.index : -1)
@@ -396,6 +428,7 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
               return { ...cur, skips }
             })
           }).catch(() => { /* sem AniSkip: segue sem o botão */ })
+        }
         }
       })
       .catch((e) => { if (!dead) setErr(e.message) })
@@ -578,6 +611,16 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
     if (mode === 'direct') { if (video.current) video.current.currentTime = target }
     else { setOffset(target); setCur(0); setWaiting(true) }
   }, [mode, info])
+
+  // arrastando a barra na conversão: cada posição abriria uma conversão nova no servidor; só pula ao parar de arrastar
+  const [scrub, setScrub] = useState<number>()
+  const scrubTimer = useRef<number>(undefined)
+  const seekBar = (t: number) => {
+    if (mode !== 'transcode') { seek(t); return }
+    setScrub(t)
+    window.clearTimeout(scrubTimer.current)
+    scrubTimer.current = window.setTimeout(() => { setScrub(undefined); seek(t) }, 350)
+  }
 
   // pulo automático: só abertura e recapitulação, uma vez por trecho (voltar até ele de propósito não pula de novo)
   useEffect(() => {
@@ -797,7 +840,23 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
               else setErr('Não foi possível reproduzir este arquivo.')
             }} />
         )}
-        {waiting && !err && <div className="pointer-events-none absolute inset-0 grid place-items-center"><Loader2 size={40} className="animate-spin text-white/80" /></div>}
+        {waiting && !err && !dubWait && <div className="pointer-events-none absolute inset-0 grid place-items-center"><Loader2 size={40} className="animate-spin text-white/80" /></div>}
+        {dubWait && (
+          <div className="absolute inset-0 z-20 grid place-items-center bg-black/80 p-4 text-center">
+            <div className="w-full max-w-sm">
+              <AudioLines size={34} className="mx-auto mb-3 text-sky-300" />
+              <p className="font-semibold">Sincronizando a dublagem</p>
+              <p className="mt-1 text-xs text-zinc-300">{dubWait.message}</p>
+              <div className="mx-auto mt-4 h-1.5 w-full overflow-hidden rounded bg-white/10">
+                <div className="h-full bg-sky-400 transition-[width] duration-700" style={{ width: `${Math.max(4, (dubWait.done / Math.max(1, dubWait.total)) * 100)}%` }} />
+              </div>
+              <p className="mt-2 text-[11px] text-zinc-400">Comparando trechos dos dois áudios ({dubWait.done} de {dubWait.total}). Leva cerca de 20 a 40 s.</p>
+              <button onClick={() => dubSkip.current()} className="mt-4 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20">
+                Assistir sem esperar (a dublagem entra no menu de áudio quando ficar pronta)
+              </button>
+            </div>
+          </div>
+        )}
         {flash && (
           <div className={`pointer-events-none absolute top-1/2 grid h-24 w-24 -translate-y-1/2 place-items-center rounded-full bg-white/20 text-sm font-bold backdrop-blur ${flash.side < 0 ? 'left-[8%]' : 'right-[8%]'}`}>
             {flash.side < 0 ? <RotateCcw size={26} /> : <RotateCw size={26} />}<span className="-mt-3 text-xs">10 s</span>
@@ -906,7 +965,7 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
           <div className="relative" onPointerMove={onSeekHover} onPointerDown={onSeekHover} onPointerLeave={() => setHover(undefined)}
             onPointerUp={(e) => { if (e.pointerType !== 'mouse') setHover(undefined) }} onPointerCancel={() => setHover(undefined)}>
             {hover && duration > 0 && <SeekPreview hover={hover} board={board} segment={info?.skips?.find((s) => hover.t >= s.start && hover.t < s.end)?.kind} />}
-            <input type="range" min={0} max={Math.max(1, Math.floor(duration))} value={Math.floor(abs)} onChange={(e) => seek(Number(e.target.value))}
+            <input type="range" min={0} max={Math.max(1, Math.floor(duration))} value={Math.floor(scrub ?? abs)} onChange={(e) => seekBar(Number(e.target.value))}
               className="seek mb-1 h-5 w-full cursor-pointer accent-accent-500" aria-label="Posição" />
             {dl?.downloading && (
               // trecho que já baixou (aproximado pelo tamanho): pular além dele espera o download chegar lá

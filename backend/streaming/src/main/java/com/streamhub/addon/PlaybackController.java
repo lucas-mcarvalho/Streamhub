@@ -90,7 +90,13 @@ public class PlaybackController {
                                                            @RequestParam(defaultValue = "0") int audio) {
         playback.verify(sid, token);
         LibraryService.Transcode t = playback.transcode(sid, Math.max(0, start), audio);
-        StreamingResponseBody body = out -> library.pipe(t, out);
+        // se o player desistir antes de a resposta começar (pulou de novo), ninguém lê a saída: encerra o ffmpeg
+        java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread.ofVirtual().start(() -> {
+            try { Thread.sleep(60_000); } catch (InterruptedException e) { return; }
+            if (!started.get()) t.process().destroyForcibly();
+        });
+        StreamingResponseBody body = out -> { started.set(true); library.pipe(t, out); };
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("video/mp4")).body(body);
     }
 
