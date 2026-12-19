@@ -159,10 +159,14 @@ fun TitleScreen(base: Item, resume: Boolean) {
     val progress = Store.progressOf(base.ref)
     val watched = Store.watched[base.ref] ?: emptySet()
 
+    // nomes do título (o do catálogo e o dos dados do addon) e a duração: para conferir o nome e a duração das fontes
+    val names = listOfNotNull(item.title, m?.str("name")).distinct()
+    val runtime = runtimeMin(m?.opt("runtime"))
+
     fun ctxFor(ep: Ep?): WatchCtx {
         if (ep == null) {
-            return WatchCtx(item, Lookup(Kind.MOVIE, listOf("movie"), listOfNotNull(imdb, base.id).distinct(), listOf(item.title), item.year?.toIntOrNull()),
-                "Filme", 0, null, null, emptyList(), 0, item.backdrop)
+            return WatchCtx(item, Lookup(Kind.MOVIE, listOf("movie"), listOfNotNull(imdb, base.id).distinct(), names, item.year?.toIntOrNull()),
+                "Filme", 0, null, null, emptyList(), 0, item.backdrop, runtimeMin = runtime)
         }
         val ids = listOfNotNull(ep.id.takeIf { it.isNotBlank() }, imdb?.let { "$it:${ep.season}:${ep.episode}" }, "${base.id}:${ep.season}:${ep.episode}").distinct()
         val aired = episodes.filter { it.aired && it.season > 0 }
@@ -170,10 +174,10 @@ fun TitleScreen(base: Item, resume: Boolean) {
         val idx = aired.indexOfFirst { it.key == ep.key }
         val nextEp = if (idx >= 0) aired.getOrNull(idx + 1) else null
         return WatchCtx(
-            item, Lookup(Kind.SERIES, listOf("series"), ids, listOf(item.title), item.year?.toIntOrNull(), ep.episode, ep.season, ep.episode),
+            item, Lookup(Kind.SERIES, listOf("series"), ids, names, item.year?.toIntOrNull(), ep.episode, ep.season, ep.episode),
             "T${ep.season} · E${ep.episode}" + (ep.title?.let { " · $it" } ?: ""), ep.key, ep.season, ep.episode, listOf(ep.episode), ep.season,
             ep.thumb ?: item.backdrop, hasNext = nextEp != null, next = { nextEp?.let { ctxFor(it) } },
-            episodes = briefs, forEpisode = { k -> aired.firstOrNull { it.key == k }?.let { ctxFor(it) } },
+            episodes = briefs, forEpisode = { k -> aired.firstOrNull { it.key == k }?.let { ctxFor(it) } }, runtimeMin = runtime,
         )
     }
 

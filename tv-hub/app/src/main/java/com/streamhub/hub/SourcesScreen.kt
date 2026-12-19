@@ -88,14 +88,19 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
         runCatching { TorBox.cached(hashes.split(",")) }.onSuccess { tb = it }
     }
     fun instant(s: Source) = s.torrent && s.hash in tb
+    // conferência do nome das fontes e as marcadas (erradas ou conferidas pelo áudio): a errada vai para o fim com o aviso
+    var marks by remember { mutableStateOf(SourceMatch.marks(ctx.video)) }
+    val expect = remember { ctx.expect }
+    val checks = remember(all.size, marks) { all.associate { it.key to SourceMatch.verdict(it, expect, marks) } }
+    fun bad(s: Source) = checks[s.key]?.verdict == SourceMatch.Verdict.BAD
     // anime: sem as fontes que são claramente de outro episódio (ou de um especial "1100.5")
     val wanted = remember { if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet() }
     val playable = all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
     val shown = playable.filter {
         filter.matches(it, instant(it))
-    }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
+    }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) - if (bad(it)) 1000 else 0 }.thenByDescending { it.sizeBytes ?: 0L })
     // dublado sincronizado: a imagem de uma fonte boa sem dublagem com o áudio de uma dublada (link direto)
-    val dubs = DubAnalyzer.candidates(playable)
+    val dubs = DubAnalyzer.candidates(playable.filter { !bad(it) })
     val pending = addons.filter { it.url !in results }
     val errors = results.values.filter { it.error != null }
 
@@ -106,8 +111,9 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
         val r = results[autoAddon] ?: return@LaunchedEffect
         if (TorBox.on && r.sources.any { it.torrent }) delay(1200)   // dá tempo de saber o que está no TorBox
         autoDone = true
-        r.sources.filter { it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent) }
-            .maxByOrNull { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }?.let { starter.start(it, instant(it)) }
+        r.sources.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !bad(it) }
+            .maxByOrNull { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }
+            ?.let { starter.start(it, instant(it), refs = SourceMatch.references(it, playable, expect, marks)) }
     }
 
     BackHandler(starter.phase != null) { starter.cancel() }
@@ -137,6 +143,8 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
                 if (filter == Filter.SYNC) Text("A imagem da fonte escolhida com o áudio dublado de ${dubs.firstOrNull()?.addon ?: "uma fonte dublada"}, sincronizados na TV (leva 1 a 3 minutos).",
                     style = MaterialTheme.typography.bodySmall, color = C.muted, modifier = Modifier.padding(bottom = 8.dp))
                 if (preferDub) Text(if (ctx.kind == Kind.ANIME) "Animes: dublado primeiro (Ajustes)" else "Dublado primeiro (Ajustes)", style = MaterialTheme.typography.bodySmall, color = C.muted)
+                if (expect != null) Text("Fonte de outro filme ou episódio? Segure OK nela para marcar como errada.", style = MaterialTheme.typography.bodySmall,
+                    color = C.muted, modifier = Modifier.padding(top = 6.dp))
                 if (pending.isEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = { round++ }, modifier = Modifier.focusMemory("again")) { Text("Consultar de novo") }
@@ -156,8 +164,13 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
                         ) {
                             items(shown, key = { it.key }, contentType = { "source" }) { s ->
                                 val sync = filter == Filter.SYNC
-                                SourceRow(s, instant(s), wantEpisode = ctx.episode != null, first = s.key == shown.first().key, sync = sync) {
-                                    starter.start(s, instant(s), dubs = if (sync) dubs else emptyList())
+                                SourceRow(s, instant(s), wantEpisode = ctx.episode != null, first = s.key == shown.first().key, sync = sync, check = checks[s.key],
+                                    onLongClick = if (expect == null) null else ({
+                                        val id = SourceMatch.ident(s)
+                                        SourceMatch.mark(ctx.video, id, if (marks[id] == "bad") null else "bad")
+                                        marks = SourceMatch.marks(ctx.video)
+                                    })) {
+                                    starter.start(s, instant(s), dubs = if (sync) dubs else emptyList(), refs = SourceMatch.references(s, playable, expect, marks))
                                 }
                             }
                         }
@@ -170,13 +183,17 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?) {
 }
 
 @Composable
-private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: Boolean, sync: Boolean = false, onClick: () -> Unit) {
+private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: Boolean, sync: Boolean = false, check: SourceMatch.Check? = null,
+                      onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    val bad = check?.verdict == SourceMatch.Verdict.BAD
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = Modifier.fillMaxWidth().focusMemory("src:" + s.key, first),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = C.surface, focusedContainerColor = C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (bad) C.bad.copy(alpha = 0.12f) else C.surface, focusedContainerColor = C.surface2,
+            contentColor = if (bad) C.fg.copy(alpha = 0.75f) else C.fg, focusedContentColor = C.fg),
         border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -195,9 +212,12 @@ private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: 
                 } else {
                     Text(lines.take(2).joinToString(" · ").ifBlank { s.name }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                if (bad) Text("⚠ Parece outro vídeo: ${check?.reason ?: ""}", style = MaterialTheme.typography.bodySmall, color = C.bad, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill(s.addon, bg = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    if (check?.verdict == SourceMatch.Verdict.OK) Pill("✓ Confere", bg = C.good.copy(alpha = 0.25f))
                     if (sync) Pill("🎙 + áudio dublado", bg = C.good.copy(alpha = 0.25f))
                     if (s.dub) Pill("Dublado", bg = C.good.copy(alpha = 0.25f)) else if (s.ptbr) Pill("Legenda PT", bg = C.good.copy(alpha = 0.25f))
                     if (s.noPtbr) Pill("Sem PT-BR", bg = C.warn.copy(alpha = 0.3f))

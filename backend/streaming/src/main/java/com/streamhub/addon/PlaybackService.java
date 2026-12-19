@@ -64,6 +64,8 @@ public class PlaybackService {
         volatile StreamCheck check;
         /** Dublagem de outra fonte, sincronizada com esta (pedida ao escolher "Dublado sincronizado"). */
         volatile Dub dub;
+        /** Conferência de que o vídeo é mesmo o título (duração e áudio contra uma fonte de nome conferido). */
+        volatile Verify verify;
         /** A conversão em andamento: ao pular para outro ponto, a anterior é encerrada (o player só lê uma). */
         final java.util.concurrent.atomic.AtomicReference<Process> transcoding = new java.util.concurrent.atomic.AtomicReference<>();
 
@@ -87,11 +89,25 @@ public class PlaybackService {
      * {@code dubKeys}: fontes dubladas do mesmo vídeo, na ordem de preferência, para tirar delas o áudio em português.
      */
     public record PlayRequest(String streamKey, String videoType, String videoId, String title, String subtitle, String poster, String back,
-                              List<String> dubKeys) {
+                              List<String> dubKeys, List<String> verifyKeys, Integer expectedMin, Boolean movie) {
         public PlayRequest(String streamKey, String videoType, String videoId, String title, String subtitle, String poster, String back) {
-            this(streamKey, videoType, videoId, title, subtitle, poster, back, null);
+            this(streamKey, videoType, videoId, title, subtitle, poster, back, null, null, null, null);
         }
     }
+
+    /**
+     * A fonte é mesmo o vídeo escolhido? {@code verifyKeys}: fontes do mesmo vídeo com o nome conferido (a interface
+     * escolhe), usadas de referência para o áudio; {@code expectedMin}: a duração do catálogo.
+     */
+    static final class Verify {
+        volatile SameVideo.State state = SameVideo.State.CHECKING;
+        volatile String message, reference;
+
+        void finish(SameVideo.State st, String msg, String ref) { message = msg; reference = ref; state = st; }
+    }
+
+    /** Resultado da conferência: CHECKING, SAME, DIFFERENT ou UNSURE (sem como dizer). */
+    public record VerifyStatus(String state, String message, String reference) {}
 
     /** Andamento da dublagem sincronizada; quando pronta, ela é a faixa de áudio {@code index}. */
     public record DubStatus(String state, String message, String source, Integer index, Double offset, Double speed, int done, int total) {}
@@ -124,7 +140,7 @@ public class PlaybackService {
     public record PlayInfo(double duration, String videoCodec, String pixFmt, boolean directPlay, List<LibraryService.AudioTrack> audio,
                            List<SubTrack> subtitles, List<LibraryService.SkipSegment> skips, int fonts, String quality,
                            String title, String subtitle, String poster, String back, StreamCheck check,
-                           boolean subsPending, DubStatus dub) {}
+                           boolean subsPending, DubStatus dub, VerifyStatus verify) {}
 
     private static final Set<String> RESTRICTED = Set.of("connection", "content-length", "expect", "host", "upgrade", "range");
 
@@ -194,6 +210,17 @@ public class PlaybackService {
         if (s.dub != null && (prev == null || prev.dub != s.dub)) {
             Dub d = s.dub;
             Thread.ofVirtual().start(() -> syncDub(s, d));
+        }
+        List<String> refs = r.verifyKeys() == null ? List.of()
+            : r.verifyKeys().stream().filter(k -> k != null && !k.isBlank() && !k.equals(r.streamKey())).distinct().limit(2).toList();
+        if (!refs.isEmpty() || r.expectedMin() != null) {
+            // a mesma fonte de novo: o veredito já dado vale
+            if (prev != null && prev.url.equals(s.url) && prev.verify != null && prev.verify.state != SameVideo.State.UNSURE) s.verify = prev.verify;
+            else {
+                Verify v = s.verify = new Verify();
+                boolean movie = Boolean.TRUE.equals(r.movie());
+                Thread.ofVirtual().start(() -> verifySource(s, v, refs, r.expectedMin(), movie));
+            }
         }
         return sid;
     }
@@ -342,8 +369,10 @@ public class PlaybackService {
             dub = new DubStatus(d.state, d.message, d.source, index, "READY".equals(d.state) ? Math.round(d.a * 1000) / 1000.0 : null,
                 "READY".equals(d.state) ? d.r : null, Math.min(d.done.get(), d.total), d.total);
         }
+        Verify v = s.verify;
+        VerifyStatus verify = v == null ? null : new VerifyStatus(v.state.name(), v.message, v.reference);
         return new PlayInfo(m.duration(), m.videoCodec(), m.pixFmt(), m.directPlay(), audio, subs, m.skips(), 0, m.quality(),
-            s.title, s.subtitle, s.poster, s.back, s.check, !s.subs.isDone(), dub);
+            s.title, s.subtitle, s.poster, s.back, s.check, !s.subs.isDone(), dub, verify);
     }
 
     public LibraryService.Transcode transcode(String sid, double start, int audio) {
@@ -540,6 +569,75 @@ public class PlaybackService {
             }
             try { Thread.sleep(1500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
         }
+    }
+
+    /**
+     * Confere a fonte: primeiro a duração (contra a do catálogo); depois trechos do áudio contra as fontes de referência,
+     * no mesmo idioma quando as duas têm português (dublado com dublado bate muito melhor que dublado com o original).
+     */
+    private void verifySource(Session s, Verify v, List<String> refs, Integer expectedMin, boolean movie) {
+        try {
+            MediaInfo main = media(s.id);
+            String wrong = SameVideo.durationMismatch(main.duration(), expectedMin, movie);
+            if (wrong != null) { v.finish(SameVideo.State.DIFFERENT, wrong, null); return; }
+            if (refs.isEmpty() || main.audio().isEmpty() || main.duration() < 120) { v.finish(SameVideo.State.UNSURE, null, null); return; }
+            for (String key : refs) {
+                AddonStream ref;
+                try {
+                    ref = addons.target(key).stream();
+                } catch (RuntimeException e) {
+                    continue;   // a referência expirou na lista
+                }
+                String label = ref.filename() != null ? ref.filename() : ref.description() == null ? ref.addonName() : ref.description().split("\n")[0];
+                String bSid = create(new PlayRequest(key, null, null, "Referência", null, null, null));
+                MediaInfo b = media(bSid);
+                if (b.audio().isEmpty()) continue;
+                int mainPt = ptTrack(main.audio()), refPt = ptTrack(b.audio());
+                int mt = mainPt >= 0 && refPt >= 0 ? mainPt : originalTrack(main.audio());
+                int rt = mainPt >= 0 && refPt >= 0 ? refPt : originalTrack(b.audio());
+                double r = SameVideo.speed(main.duration(), b.duration());
+                List<SameVideo.Hit> hits = new ArrayList<>();
+                int planned = SameVideo.SPOTS.length;
+                SameVideo.State st = SameVideo.State.CHECKING;
+                for (double f : SameVideo.SPOTS) {
+                    double t = Math.max(30, f * main.duration());
+                    try {
+                        float[] a = SameVideo.stretch(onsets(localUrl(s.id), mt, t, SameVideo.WINDOW_S), r);
+                        double from = Math.max(0, r * t - SameVideo.SEARCH_S);
+                        float[] w = onsets(localUrl(bSid), rt, from, 2 * SameVideo.SEARCH_S + SameVideo.WINDOW_S * r);
+                        double[] hit = DubSync.locate(a, w, 0, w.length);
+                        hits.add(new SameVideo.Hit(t, from + hit[0] / DubSync.FPS - r * t, hit[1]));
+                    } catch (RuntimeException e) {
+                        planned--;   // trecho que não chegou: decide com os outros
+                    }
+                    st = SameVideo.decide(hits, planned);
+                    if (st != SameVideo.State.CHECKING) break;
+                }
+                log.info("Conferência da fonte {} ({}) com {}: {} {}", s.id, s.stream.addonName(), ref.addonName(), st, hits);
+                if (st == SameVideo.State.SAME) { v.finish(st, "O áudio bate com o de " + label + ".", label); return; }
+                if (st == SameVideo.State.DIFFERENT) {
+                    v.finish(st, "O áudio não bate com o de " + label + ", uma fonte com o nome do título.", label);
+                    return;
+                }
+            }
+            v.finish(SameVideo.State.UNSURE, null, null);
+        } catch (Exception e) {
+            log.debug("Conferência da fonte {} sem resultado: {}", s.id, e.toString());
+            v.finish(SameVideo.State.UNSURE, null, null);
+        }
+    }
+
+    /** A faixa em português, ou -1. */
+    static int ptTrack(List<LibraryService.AudioTrack> audio) {
+        for (LibraryService.AudioTrack t : audio) if ("por".equals(lang3(t.language()))) return t.index();
+        for (LibraryService.AudioTrack t : audio) if (t.title() != null && t.title().matches("(?i).*(portugu|brasil|brazil|dublad).*")) return t.index();
+        return -1;
+    }
+
+    /** A faixa original: inglês quando marcada; senão, a primeira. */
+    static int originalTrack(List<LibraryService.AudioTrack> audio) {
+        for (LibraryService.AudioTrack t : audio) if ("eng".equals(lang3(t.language()))) return t.index();
+        return audio.isEmpty() ? 0 : audio.getFirst().index();
     }
 
     /** A faixa em português da fonte dublada (as DUAL também têm inglês); sem marcação, a primeira. */

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { AlertTriangle, AudioLines, ExternalLink, Loader2, Magnet, Play, Puzzle, RefreshCw, Server } from 'lucide-react'
+import { AlertTriangle, AudioLines, ExternalLink, Flag, Loader2, Magnet, Play, Puzzle, RefreshCw, Server } from 'lucide-react'
 import { fmtBytes, type AddonStream, type StreamCheck, type StreamsResult } from '../api'
 import { btnGhost, input, Notice } from './ui'
 import { StabilityBadge } from './StreamCheckView'
 import StreamCheckModal, { type WatchContext } from './StreamCheckModal'
+import { checkName, ident, marksFor, setMark, sourceId, verdictOf, type Expect, type NameCheck } from '../lib/sourceMatch'
 
 const RES_ORDER: Record<string, number> = { '4K': 4, '1440p': 3.5, '1080p': 3, '720p': 2, '480p': 1 }
 const resRank = (r?: string) => (r ? RES_ORDER[r] ?? 0 : 0)
@@ -36,8 +37,22 @@ function score(s: AddonStream, c?: StreamCheck) {
   return v
 }
 
-function Pill({ children, cls = 'bg-white/10 text-zinc-300' }: { children: React.ReactNode; cls?: string }) {
-  return <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${cls}`}>{children}</span>
+function Pill({ children, cls = 'bg-white/10 text-zinc-300', title }: { children: React.ReactNode; cls?: string; title?: string }) {
+  return <span title={title} className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${cls}`}>{children}</span>
+}
+
+/** O que a fonte é, para conferir o nome: o arquivo, a descrição e se é torrent. */
+const textOf = (s: AddonStream) => ({ filename: s.filename ?? undefined, description: s.description ?? undefined, name: s.name ?? undefined, torrent: s.kind === 'TORRENT' })
+
+/**
+ * Fontes para comparar o áudio de uma fonte sem nome conferido (as dos addons que só repetem o nome do título): as de
+ * link direto, prontas, com o nome conferido; primeiro as do mesmo idioma (dublado com dublado) e as mais leves.
+ */
+export function referencesFor(s: AddonStream, streams: AddonStream[], names: Map<string, NameCheck>): string[] {
+  // "[TB download]" e afins: o serviço de nuvem ainda não tem o arquivo (pedir o link começaria o download lá)
+  return streams.filter((x) => x.key !== s.key && x.kind === 'HTTP' && names.get(x.key)?.verdict === 'ok' && !/\bdownload\b|⬇/i.test(x.name ?? ''))
+    .sort((a, b) => Number(isDub(b) === isDub(s)) - Number(isDub(a) === isDub(s)) || (a.sizeBytes ?? 9e12) - (b.sizeBytes ?? 9e12))
+    .slice(0, 2).map((x) => x.key)
 }
 
 /**
@@ -52,20 +67,25 @@ export function dubSources(streams: AddonStream[]): string[] {
     .slice(0, 4).map((s) => s.key)
 }
 
-function StreamRow({ s, check, onPick, onDub }: { s: AddonStream; check?: StreamCheck; onPick: () => void; onDub?: () => void }) {
+function StreamRow({ s, check, name, onPick, onDub, onMark }: {
+  s: AddonStream; check?: StreamCheck; name?: NameCheck; onPick: () => void; onDub?: () => void; onMark?: () => void
+}) {
+  const bad = name?.verdict === 'bad'
   const first = (s.description ?? '').split('\n')
   const seedCls = s.seeders == null ? undefined : s.seeders >= 20 ? 'bg-emerald-500/20 text-emerald-300' : s.seeders >= 5 ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/20 text-red-300'
   return (
-    <motion.li initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-      className="group flex items-start gap-3 rounded-xl border border-line bg-surface/50 p-3 transition hover:border-accent-500/50 hover:bg-surface2/60">
+    <motion.li initial={{ opacity: 0, y: 8 }} animate={{ opacity: bad ? 0.7 : 1, y: 0 }}
+      className={`group flex items-start gap-3 rounded-xl border p-3 transition hover:border-accent-500/50 hover:bg-surface2/60 ${bad ? 'border-red-500/30 bg-red-950/20' : 'border-line bg-surface/50'}`}>
       <div className="grid w-16 shrink-0 place-items-center rounded-lg bg-black/40 py-2 text-center">
         <span className="font-display text-lg font-bold leading-none">{s.resolution === '?' ? 'SD?' : s.resolution}</span>
         {s.hdr && <span className="mt-1 text-[9px] font-bold uppercase text-fuchsia-300">{s.hdr === 'Dolby Vision' ? 'DV' : s.hdr}</span>}
       </div>
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 whitespace-pre-line break-words text-sm text-zinc-200" title={s.description}>{first.slice(0, 2).join('\n') || s.name}</p>
+        {bad && <p className="mt-1 text-xs font-semibold text-red-300">⚠ Parece outro vídeo: {name?.reason}</p>}
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <Pill cls="bg-accent-500/15 text-accent-300">{s.addonName}</Pill>
+          {name?.verdict === 'ok' && <Pill cls="bg-emerald-500/15 text-emerald-300" title={name.reason ?? 'O nome do arquivo confere com o título (e o ano ou o episódio)'}>✓ Confere</Pill>}
           {isPtBr(s) && <Pill cls="bg-emerald-500/15 text-emerald-300">PT-BR</Pill>}
           {isDub(s) && <Pill cls="bg-sky-500/15 text-sky-300">Dublado</Pill>}
           {check && <StabilityBadge check={check} />}
@@ -92,6 +112,12 @@ function StreamRow({ s, check, onPick, onDub }: { s: AddonStream; check?: Stream
             <AudioLines size={13} />Dublado sync
           </motion.button>
         )}
+        {onMark && (
+          <button onClick={onMark} title={bad && name?.reason === 'Marcada como fonte errada' ? 'Desmarcar: a fonte é deste título' : 'Fonte errada: é outro filme ou episódio (vai para o fim da lista)'}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${bad ? 'text-red-300 hover:bg-red-500/10' : 'text-zinc-500 hover:bg-white/5 hover:text-zinc-300'}`}>
+            <Flag size={12} />{bad && name?.reason === 'Marcada como fonte errada' ? 'Desmarcar' : 'Fonte errada'}
+          </button>
+        )}
       </div>
     </motion.li>
   )
@@ -115,23 +141,40 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
   const [picked, setPicked] = useState<AddonStream>()
   // escolhida com "Dublado sincronizado": o áudio vem destas fontes dubladas
   const [dubbing, setDubbing] = useState<string[]>()
+  // fontes de nome conferido para o servidor comparar o áudio da escolhida (quando o nome dela não deu para conferir)
+  const [refs, setRefs] = useState<string[]>()
   const [showErr, setShowErr] = useState(false)
   // resultado dos testes já feitos (o selo aparece na fonte e a ordem recomendada usa a qualidade real)
   const [checks, setChecks] = useState<Record<string, StreamCheck>>({})
 
   const streams = result?.streams ?? []
-  const dubKeys = useMemo(() => dubSources(streams), [streams])
+  // conferência do nome (filmes e séries; os animes têm nomes e numerações demais para isso) e as fontes já marcadas
+  const expect = useMemo<Expect | null>(() => ctx.kind === 'ANIME' ? null : {
+    titles: (ctx.titles?.length ? ctx.titles : [ctx.title]).filter(Boolean), year: ctx.year ?? undefined,
+    season: ctx.season ?? undefined, episode: ctx.episode ?? undefined, movie: ctx.kind === 'MOVIE',
+  }, [ctx.kind, ctx.title, ctx.titles?.join('|'), ctx.year, ctx.season, ctx.episode]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [marks, setMarks] = useState(() => marksFor(ctx.videoId))
+  const names = useMemo(() => new Map(streams.map((s) => [s.key, expect ? verdictOf(checkName(textOf(s), expect), marks[ident(sourceId(s))]) : { verdict: 'unknown' } as NameCheck])),
+    [streams, expect, marks])
+  const mark = (s: AddonStream) => {
+    const id = ident(sourceId(s))
+    setMark(ctx.videoId, id, marks[id] === 'bad' ? null : 'bad')
+    setMarks(marksFor(ctx.videoId))
+  }
+  const dubKeys = useMemo(() => dubSources(streams.filter((s) => names.get(s.key)?.verdict !== 'bad')), [streams, names])
   const addons = useMemo(() => [...new Map(streams.map((s) => [s.addonId, s.addonName])).entries()], [streams])
   const shown = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean)
     const l = streams.filter((s) => (addon === 'all' || s.addonId === addon) && (!res || (res === 'outros' ? !RES_ORDER[s.resolution] || s.resolution === '480p' : s.resolution === res))
       && (!kind || s.kind === kind) && (!ptbr || isPtBr(s)) && (!dub || isDub(s))
       && (!words.length || words.every((w) => [s.name, s.description, s.filename, s.addonName, ...s.audioHints, ...s.subtitleHints].join(' ').toLowerCase().includes(w))))
-    if (sort === 'best') return [...l].sort((a, b) => score(b, checks[b.key]) - score(a, checks[a.key]) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
+    // fonte que parece outro vídeo vai para o fim da ordem recomendada
+    const rank = (s: AddonStream) => score(s, checks[s.key]) - (names.get(s.key)?.verdict === 'bad' ? 1000 : 0)
+    if (sort === 'best') return [...l].sort((a, b) => rank(b) - rank(a) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     if (sort === 'quality') return [...l].sort((a, b) => resRank(b.resolution) - resRank(a.resolution) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     if (sort === 'seeders') return [...l].sort((a, b) => (b.seeders ?? -1) - (a.seeders ?? -1))
     return l
-  }, [streams, addon, res, kind, ptbr, dub, text, sort, checks])
+  }, [streams, addon, res, kind, ptbr, dub, text, sort, checks, names])
 
   const waiting = pending.length > 0 && (
     <div className="mb-3 flex items-center gap-2 text-xs text-zinc-400"><Loader2 size={14} className="animate-spin" />
@@ -176,11 +219,19 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
       )}
       {showErr && <ul className="mb-3 space-y-0.5 text-xs text-zinc-400">{result.errors.map((e) => <li key={e.addon}><b>{e.addon}</b>: {e.message}</li>)}</ul>}
       {shown.length === 0 ? <p className="text-sm text-zinc-500">{streams.length === 0 ? (pending.length ? 'Nenhuma fonte ainda…' : 'Os addons não encontraram fontes para este vídeo.') : 'Nenhuma fonte com esses filtros.'}</p> : (
-        <ul className="space-y-2">{shown.map((s) => <StreamRow key={s.key} s={s} check={checks[s.key]} onPick={() => { setDubbing(undefined); setPicked(s) }}
-          onDub={s.kind === 'HTTP' && !isDub(s) && dubKeys.length > 0 ? () => { setDubbing(dubKeys); setPicked(s) } : undefined} />)}</ul>
+        <ul className="space-y-2">{shown.map((s) => {
+          const pick = (dubs?: string[]) => {
+            setDubbing(dubs)
+            setRefs(expect && names.get(s.key)?.verdict !== 'ok' ? referencesFor(s, streams, names) : undefined)
+            setPicked(s)
+          }
+          return <StreamRow key={s.key} s={s} check={checks[s.key]} name={names.get(s.key)} onPick={() => pick()}
+            onDub={s.kind === 'HTTP' && !isDub(s) && dubKeys.length > 0 ? () => pick(dubKeys) : undefined}
+            onMark={expect && ctx.videoId ? () => mark(s) : undefined} />
+        })}</ul>
       )}
       <p className="mt-3 text-xs text-zinc-500">Ao clicar em Assistir, o StreamHub testa a fonte (velocidade, estabilidade) e mostra a qualidade real do vídeo antes de tocar. Use apenas conteúdo que você tem autorização para assistir.</p>
-      {picked && <StreamCheckModal stream={picked} ctx={ctx} dubKeys={dubbing} onClose={() => setPicked(undefined)}
+      {picked && <StreamCheckModal stream={picked} ctx={ctx} dubKeys={dubbing} verifyKeys={refs} onClose={() => setPicked(undefined)}
         onChecked={(c) => setChecks((m) => ({ ...m, [picked.key]: c }))} />}
     </div>
   )

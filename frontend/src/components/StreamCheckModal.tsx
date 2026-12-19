@@ -6,11 +6,14 @@ import { btn, btnGhost, Modal, Notice } from './ui'
 import { CheckPanel } from './StreamCheckView'
 import DownloadModal from './DownloadModal'
 import type { EpisodeKey } from '../lib/addons'
+import { ident, rememberPlay, sourceId } from '../lib/sourceMatch'
 
 /** Para onde a fonte vai: dados do título/episódio que o player e o "assistir enquanto baixa" precisam. */
 export type WatchContext = {
   videoType: string; videoId?: string; title: string; subtitle?: string; poster?: string; back: string
   kind: 'MOVIE' | 'SERIES' | 'ANIME'; catalogRef: string; season?: number | null; episode?: number | null; runtimeMin?: number | null
+  /** nomes do título (o do catálogo e o original) e o ano, para conferir o nome das fontes */
+  titles?: string[]; year?: number | null
   /** vídeo para o player buscar legendas em português (OpenSubtitles) quando a fonte não trouxer */
   captions?: EpisodeKey
 }
@@ -28,8 +31,10 @@ const asRelease = (s: AddonStream, ctx: WatchContext): Release => ({
  * Verificação antes de tocar: testa a fonte (velocidade, paradas, salto para o meio) e analisa o vídeo (resolução,
  * codec, HDR, taxa de bits). Fontes HTTP tocam no player do StreamHub; torrents seguem para o qBittorrent.
  */
-export default function StreamCheckModal({ stream, ctx, onClose, onChecked, dubKeys }: {
+export default function StreamCheckModal({ stream, ctx, onClose, onChecked, dubKeys, verifyKeys }: {
   stream: AddonStream; ctx: WatchContext; onClose: () => void
+  /** fontes do mesmo vídeo com o nome conferido: o servidor compara o áudio desta com o delas (é mesmo o título?) */
+  verifyKeys?: string[]
   /** "Dublado sincronizado": fontes dubladas de onde o servidor tira o áudio em português, na ordem de preferência */
   dubKeys?: string[]
   /** resultado do teste, para a lista de fontes mostrar o selo */
@@ -59,10 +64,12 @@ export default function StreamCheckModal({ stream, ctx, onClose, onChecked, dubK
         if (!id) {
           id = (await api<{ id: string }>('/addons/play', { method: 'POST', json: {
             streamKey: stream.key, videoType: ctx.videoType, videoId: ctx.videoId, title: ctx.title, subtitle: ctx.subtitle, poster: ctx.poster, back: ctx.back,
-            dubKeys,
+            dubKeys, verifyKeys, expectedMin: ctx.kind === 'ANIME' ? null : ctx.runtimeMin ?? null, movie: ctx.kind === 'MOVIE',
           } })).id
           if (dead) return
           setSid(id)
+          // o player marca a fonte (errada ou conferida) quando o servidor terminar de conferir
+          rememberPlay(id, ctx.videoId, ident(sourceId(stream)))
         }
         const c = await api<StreamCheck>(`/addons/play/${id}/check${round > 0 ? '?force=true' : ''}`, { method: 'POST' })
         if (!dead) { setCheck(c); onChecked?.(c) }

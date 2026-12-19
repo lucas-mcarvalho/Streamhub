@@ -120,6 +120,11 @@ class PlayerActivity : ComponentActivity() {
     private var panel: EpisodePanel? = null
     /** dublagem de outra fonte tocando junto (dublado sincronizado do app de TV) */
     private var dub: DubAudio? = null
+    /** conferência da fonte (é mesmo o título?): duração e áudio contra uma fonte de nome conferido ("verify" nos args) */
+    private var verifyThread: Thread? = null
+    @Volatile private var verifyStop = false
+    private var verdict: String? = null
+    private var durationChecked = false
     private var selector: DefaultTrackSelector? = null
     /** na TV (controle remoto): setas avançam e voltam, OK pausa, sem imagem em imagem */
     private val tv by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
@@ -154,6 +159,8 @@ class PlayerActivity : ComponentActivity() {
             b.elevation = 8f
         }
         skipBtn.setOnClickListener { currentSkip()?.let { seekTo((it.end * 1000).toLong()) } }
+        // aviso de fonte errada: tocar nele fecha o player (o app volta às fontes)
+        notice.setOnClickListener { if (notice.tag == "verify") finishWithResult() }
         nextBtn.setOnClickListener { if (switcher != null) switchEpisode(-1) else { wantNext = true; finishWithResult() } }
 
         readArgs()
@@ -168,6 +175,8 @@ class PlayerActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             // na TV, o primeiro Voltar esconde os controles; com a lista de episódios, o seguinte a abre e o outro fecha o player
             override fun handleOnBackPressed() = when {
+                // aviso de fonte errada na tela: Voltar fecha o player para escolher outra
+                verdict == "different" && notice.visibility == View.VISIBLE && notice.tag == "verify" -> finishWithResult()
                 panel?.visible == true -> finishWithResult()
                 tv && view.isControllerFullyVisible -> view.hideController()
                 episodes.isNotEmpty() && switcher != null && !switching -> showPanel()
@@ -255,6 +264,9 @@ class PlayerActivity : ComponentActivity() {
         val oldHash = if (torrent) args.optString("torrentHash") else null
         dub?.release()
         dub = null
+        stopVerify()
+        verdict = null
+        durationChecked = false
         exo.release()
         args = next
         if (!oldHash.isNullOrBlank() && oldHash != args.optString("torrentHash")) Torrents.stopHash(oldHash)
@@ -335,7 +347,11 @@ class PlayerActivity : ComponentActivity() {
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
-                    Player.STATE_READY -> { readyOnce = true; if (notice.tag == "slow") notice.visibility = View.GONE }
+                    Player.STATE_READY -> {
+                        readyOnce = true
+                        if (notice.tag == "slow") notice.visibility = View.GONE
+                        if (!durationChecked && exo.duration != C.TIME_UNSET && exo.duration > 0) { durationChecked = true; startVerify(exo.duration / 1000.0) }
+                    }
                     Player.STATE_BUFFERING -> if (readyOnce && System.currentTimeMillis() - lastSeek > 2500) {
                         rebuffers++
                         if (rebuffers >= 3 && !warnedSlow) {
@@ -404,6 +420,58 @@ class PlayerActivity : ComponentActivity() {
             }
             flash("Dublado sincronizado · ${dub?.name}")
         }
+    }
+
+    /**
+     * Confere a fonte: a duração na hora; o áudio, contra as fontes de referência, depois de alguns segundos tocando (para
+     * não disputar a internet com o começo do vídeo). Torrent no aparelho e HLS ficam de fora (não dá para pular no arquivo).
+     */
+    private fun startVerify(seconds: Double) {
+        val spec = args.optJSONObject("verify") ?: return
+        SourceVerify.durationMismatch(seconds, spec.optInt("expectedMin", 0), spec.optBoolean("movie"))?.let { wrongSource(it); return }
+        val refs = spec.optJSONArray("refs") ?: return
+        if (torrent || args.optBoolean("hls") || refs.length() == 0) return
+        val list = (0 until refs.length()).map { refs.getJSONObject(it) }.map { r ->
+            val h = HashMap<String, String>()
+            r.optJSONObject("headers")?.let { o -> o.keys().forEach { k -> h[k] = o.getString(k) } }
+            SourceVerify.Ref(r.getString("url"), h, r.optString("name"))
+        }
+        val headers = HashMap<String, String>()
+        args.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.getString(k) } }
+        val url = args.optString("url")
+        verifyStop = false
+        verifyThread = Thread {
+            try {
+                for (i in 0 until 24) { if (verifyStop) return@Thread; Thread.sleep(500) }
+                val r = SourceVerify.run(url, headers, seconds, list) { verifyStop }
+                ui.post {
+                    if (verifyStop || done) return@post
+                    when (r.state) {
+                        SourceVerify.State.SAME -> verdict = "same"
+                        SourceVerify.State.DIFFERENT -> wrongSource(r.message ?: "")
+                        else -> {}
+                    }
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: java.util.concurrent.CancellationException) {
+            } catch (e: Exception) {
+                android.util.Log.i("SourceVerify", "sem resultado: ${e.message}")
+            }
+        }.apply { isDaemon = true; name = "conferência da fonte"; start() }
+    }
+
+    private fun stopVerify() {
+        verifyStop = true
+        verifyThread?.interrupt()
+        verifyThread = null
+    }
+
+    /** A fonte parece ser outro vídeo: avisa e deixa voltar às fontes (o app marca a fonte como errada). */
+    private fun wrongSource(why: String) {
+        verdict = "different"
+        val how = if (tv) "Aperte Voltar para escolher outra fonte." else "Toque aqui para escolher outra fonte."
+        showNotice("⚠ Esta fonte parece ser outro vídeo.\n$why\n$how", "verify", 30_000)
+        view.showController()
     }
 
     /** Legenda de anime: branca com contorno preto, sem caixa, no tamanho escolhido no app; barra de progresso na cor do app. */
@@ -669,14 +737,17 @@ class PlayerActivity : ComponentActivity() {
             .put("next", wantNext)
             .put("width", videoW)
             .put("height", videoH)
+            .put("verify", verdict ?: JSONObject.NULL)
         setResult(RESULT_OK, Intent().putExtra(RESULT, result.toString()))
         exo.pause()
         dub?.player?.pause()
         if (torrent) { exo.stop(); Torrents.stopHash(args.optString("torrentHash")) }
+        stopVerify()
         finish()
     }
 
     override fun onDestroy() {
+        stopVerify()
         ui.removeCallbacksAndMessages(null)
         panel?.release()
         dub?.release()

@@ -109,7 +109,11 @@ export type MediaInfo = { duration: number; videoCodec?: string; directPlay: boo
   /** fonte de addon: os addons de legenda ainda não responderam (o player pede a lista de novo) */
   subsPending?: boolean
   /** fonte de addon com "Dublado sincronizado": o áudio em português vem de outra fonte (pronto, a faixa {@code index}) */
-  dub?: DubStatus | null }
+  dub?: DubStatus | null
+  /** fonte de addon: a conferência de que o vídeo é mesmo o título (duração e áudio contra uma fonte de nome conferido) */
+  verify?: VerifyStatus | null }
+
+export type VerifyStatus = { state: 'CHECKING' | 'SAME' | 'DIFFERENT' | 'UNSURE'; message?: string | null; reference?: string | null }
 
 export type DubStatus = { state: 'SYNCING' | 'READY' | 'FAILED'; message: string; source?: string | null; index?: number | null
   offset?: number | null; speed?: number | null; done: number; total: number }

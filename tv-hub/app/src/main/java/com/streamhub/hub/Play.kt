@@ -43,8 +43,15 @@ class WatchCtx(
     val episodes: List<EpBrief> = emptyList(),
     /** o contexto de outro episódio do mesmo título, pelo epKey */
     val forEpisode: (Int) -> WatchCtx? = { null },
+    /** duração do catálogo (min), para conferir a da fonte */
+    val runtimeMin: Int? = null,
 ) {
     val kind get() = item.kind
+    /** o vídeo (título e episódio): as fontes marcadas como erradas ou conferidas ficam guardadas por ele */
+    val video get() = item.ref + ":" + epKey
+    /** o que conferir no nome das fontes (animes ficam de fora: nomes e numerações demais) */
+    val expect: SourceMatch.Expect? get() = if (kind == Kind.ANIME) null
+        else SourceMatch.Expect(lookup.titles, lookup.year, season, episode, kind == Kind.MOVIE)
 }
 
 /** Episódio na lista do player: imagem, nome e sinopse. */
@@ -112,9 +119,16 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
         sink(ctx, a)
     }
 
-    fun start(s: Source, instant: Boolean, forceTorrent: Boolean = false, dubs: List<Source> = emptyList()) {
+    /** fontes de nome conferido para o player comparar o áudio (é mesmo o título?) e a identidade da fonte escolhida */
+    private var refs = emptyList<com.streamhub.anime.SourceVerify.Ref>()
+    private var markId: String? = null
+
+    fun start(s: Source, instant: Boolean, forceTorrent: Boolean = false, dubs: List<Source> = emptyList(),
+              refs: List<com.streamhub.anime.SourceVerify.Ref> = this.refs.takeIf { last?.first?.key == s.key } ?: emptyList()) {
         if (busy) return
         this.dubs = dubs
+        this.refs = refs
+        markId = SourceMatch.ident(s)
         original = null
         last = s to (instant && !forceTorrent)
         job = RowCache.scope.launch {
@@ -216,6 +230,10 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
             .put("hasNext", ctx.hasNext).put("autoSkip", ctx.kind == Kind.ANIME && st.autoSkip)
             .put("audioLangs", JSONArray(audio)).put("dubFirst", dub).put("subtitleSize", st.subtitleSize).put("addon", s.addon)
             .put("autoNext", st.autoNext).put("current", ctx.epKey)
+            .put("markId", markId ?: SourceMatch.ident(s))
+        // conferência da fonte no player: a duração contra a do catálogo e o áudio contra fontes de nome conferido
+        if (ctx.kind != Kind.ANIME) args.put("verify", JSONObject().put("expectedMin", ctx.runtimeMin ?: 0).put("movie", ctx.kind == Kind.MOVIE)
+            .put("refs", JSONArray(refs.map { JSONObject().put("url", it.url).put("headers", JSONObject(it.headers as Map<*, *>)).put("name", it.name) })))
         // lista de episódios do player (Voltar abre): os em volta deste, com o que já foi visto e onde parou
         val watched = Store.watched[ctx.item.ref] ?: emptySet()
         if (ctx.episodes.isNotEmpty()) args.put("episodes", JSONArray(EpBrief.around(ctx.episodes, ctx.epKey).map {
@@ -273,12 +291,15 @@ object Prefetch {
 object Playback {
     var launcher: ((String) -> Unit)? = null
     private var current: WatchCtx? = null
+    /** a fonte aberta (para marcar como errada ou conferida quando o player disser) */
+    private var currentMark: String? = null
     private var switching: Job? = null
     /** o episódio aberto está com o dublado sincronizado: o próximo também tenta */
     private var synced = false
 
     fun launch(ctx: WatchCtx, args: JSONObject) {
         current = ctx
+        currentMark = args.optString("markId").ifBlank { null }
         synced = args.has("dub")
         // a tela de fontes sai da pilha: ao fechar o player, volta para o título
         if (Nav.top.screen is Screen.Sources) Nav.pop()
@@ -300,6 +321,16 @@ object Playback {
         current = null
         val r = runCatching { JSONObject(json ?: return) }.getOrNull() ?: return
         save(ctx, r)
+        // o player conferiu a fonte: a errada vai para o fim da lista com o aviso, e as fontes abrem de novo para trocar
+        val mark = currentMark
+        currentMark = null
+        when (r.optString("verify")) {
+            "different" -> {
+                mark?.let { SourceMatch.mark(ctx.video, it, "bad") }
+                if (!r.optBoolean("ended")) { Nav.push(Screen.Sources(ctx)); return }
+            }
+            "same" -> mark?.let { SourceMatch.mark(ctx.video, it, "ok") }
+        }
         if (ctx.hasNext && (r.optBoolean("next") || (r.optBoolean("ended") && Store.settings.autoNext))) {
             ctx.next()?.let { Nav.push(Screen.Sources(it, Store.string("lastAddon:${ctx.item.ref}"))) }
         }
@@ -316,7 +347,7 @@ object Playback {
         switching?.cancel()
         switching = RowCache.scope.launch {
             val r = runCatching { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report, synced) }
-            r.onSuccess { args -> current = target; synced = args.has("dub"); done(args.toString(), null) }
+            r.onSuccess { args -> current = target; currentMark = args.optString("markId").ifBlank { null }; synced = args.has("dub"); done(args.toString(), null) }
                 .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) done(null, Http.friendly(e)) }
         }
     }
@@ -348,14 +379,16 @@ object AutoPlay {
                 .filterNotNull().flatMap { it.sources }
             val tb = if (TorBox.on) runCatching { TorBox.cached(sources.mapNotNull { if (it.torrent) it.hash else null }) }.getOrDefault(emptySet()) else emptySet()
             fun instant(s: Source) = s.torrent && s.hash in tb
-            val best = sources.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
+            val marks = SourceMatch.marks(ctx.video)
+            val best = sources.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles)
+                    && SourceMatch.verdict(it, ctx.expect, marks).verdict != SourceMatch.Verdict.BAD }
                 .sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
                 .take(3)
             for (s in best) {
                 val args = kotlinx.coroutines.CompletableDeferred<JSONObject>()
                 val starter = Starter(ctx) { _, a -> args.complete(a) }
                 report("Abrindo ${ctx.label} · ${s.addon}…")
-                starter.start(s, instant(s))
+                starter.start(s, instant(s), refs = SourceMatch.references(s, sources, ctx.expect, marks))
                 while (!args.isCompleted) {
                     val p = starter.phase
                     if (p?.step == "error") { lastError = p.error; break }

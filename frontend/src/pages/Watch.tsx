@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCaptions } from '../components/ExternalCaptions'
 import { belowAdvertised, dimensions, quality as parseQuality } from '../lib/addons'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, AudioLines, Check, CloudDownload, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
-import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type DubStatus, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack, type SubtitleApplied, type SubtitleSearch, hasPortugueseSub } from '../api'
+import { AlertTriangle, ArrowLeft, AudioLines, Check, CloudDownload, Flag, Trash2, LayoutGrid, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
+import { api, authHeaders, fmtBytes, progressOf, type AudioTrack, type DownloadState, type DubStatus, type GuideEpisode, type LibraryFile, type MediaInfo, type SkipSegment, type SubTrack, type SubtitleApplied, type SubtitleSearch, type VerifyStatus, hasPortugueseSub } from '../api'
+import { markPlay } from '../lib/sourceMatch'
 import { Notice } from '../components/ui'
 import { StabilityBadge } from '../components/StreamCheckView'
 import SubtitleFinder from '../components/SubtitleFinder'
@@ -152,6 +153,9 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
   const [playing, setPlaying] = useState(false)
   // "Dublado sincronizado" em andamento: o player espera; {@code dubSkip} começa sem a dublagem
   const [dubWait, setDubWait] = useState<DubStatus>()
+  // conferência da fonte (é mesmo o título?): o aviso aparece se o servidor concluir que é outro vídeo
+  const [verify, setVerify] = useState<VerifyStatus>()
+  const [verifyHidden, setVerifyHidden] = useState(false)
   const dubSkip = useRef<() => void>(() => {})
   /** Relê a lista de faixas (depois de baixar ou remover legendas) e escolhe {@code pick}. */
   const reloadInfo = (pick?: number) =>
@@ -354,6 +358,7 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
     setAutoSubs(undefined); setSubBanner(false); setSubNote(undefined)
     // o progresso vem do servidor antes, para continuar de onde parou mesmo que tenha sido em outro aparelho
     setDubWait(undefined)
+    setVerify(undefined); setVerifyHidden(false)
     dubSkip.current = () => {}
     Promise.all([api<MediaInfo>(`${lib}/${id}/info`), api<{ token: string }>(`${lib}/${id}/token`), syncProgress()])
       .then(([first, t]) => {
@@ -380,8 +385,23 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
         }
         begin(first)
 
+        function watchVerify(v?: VerifyStatus | null) {
+          if (dead || !v) return
+          if (v.state === 'CHECKING') {
+            window.setTimeout(() => {
+              api<MediaInfo>(`${lib}/${id}/info`).then((n) => watchVerify(n.verify)).catch(() => window.setTimeout(() => watchVerify(v), 5000))
+            }, 3000)
+            return
+          }
+          setVerify(v)
+          // a lista de fontes lembra: a errada vai para o fim com o aviso; a conferida ganha o selo
+          if (v.state === 'DIFFERENT') markPlay(id!, 'bad')
+          else if (v.state === 'SAME') markPlay(id!, 'ok')
+        }
+
         function begin(i: MediaInfo) {
         begun = true
+        if (remote) watchVerify(i.verify)
         setProgressVersion((v) => v + 1)
         const saved = progressOf(id).pos
         pending.current = saved > 5 && saved < i.duration - 30 ? saved : null
@@ -803,8 +823,23 @@ export default function Watch({ remote = false }: { remote?: boolean }) {
   if (err && !info) return <Notice text={err} />
   return (
     <div>
+      {verify?.state === 'DIFFERENT' && !verifyHidden && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-100">
+          <AlertTriangle size={18} className="shrink-0 text-red-300" />
+          <span className="min-w-0 flex-1"><b>Esta fonte parece ser outro vídeo.</b> {verify.message}</span>
+          {info?.back && <Link to={info.back} className="rounded-lg bg-red-500/80 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-500">Escolher outra fonte</Link>}
+          <button onClick={() => { markPlay(id!, 'ok'); setVerifyHidden(true) }} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-white/10">É o vídeo certo</button>
+          <button onClick={() => setVerifyHidden(true)} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-white/10">Continuar assistindo</button>
+        </div>
+      )}
       <div className="mb-2 flex items-center justify-between text-sm">
-        <Link to={remote ? info?.back ?? '/addons' : '/library'} className="flex items-center gap-1 text-zinc-400 hover:text-white"><ArrowLeft size={16} />{remote ? 'Voltar ao título' : 'Biblioteca'}</Link>
+        <span className="flex items-center gap-3">
+          <Link to={remote ? info?.back ?? '/addons' : '/library'} className="flex items-center gap-1 text-zinc-400 hover:text-white"><ArrowLeft size={16} />{remote ? 'Voltar ao título' : 'Biblioteca'}</Link>
+          {remote && info?.back && (
+            <button onClick={() => { markPlay(id!, 'bad'); nav(info.back!) }} title="É outro filme ou episódio: a fonte vai para o fim da lista, com o aviso"
+              className="flex items-center gap-1 text-xs text-zinc-500 hover:text-red-300"><Flag size={13} />Fonte errada</button>
+          )}
+        </span>
         <span className="line-clamp-2 pl-4 text-right text-zinc-300 sm:truncate">{remote && <>{info?.title}{info?.subtitle && <span className="text-zinc-400"> · {info.subtitle}</span>}{info?.check && <StabilityBadge check={info.check} />}</>}{file?.group}{episodeLabel && ` · ${episodeLabel}`}{episodeTitle && <span className="text-zinc-400"> — {episodeTitle}</span>}{quality && <span title="Qualidade do vídeo" className="ml-2 rounded border border-line px-1.5 py-px align-middle text-[11px] font-bold text-zinc-300">{quality}</span>}{dl?.downloading && (
           <span title="Tocando enquanto o torrent baixa. Pular para um trecho que ainda não chegou espera o download chegar lá."
             className="ml-2 inline-flex items-center gap-1 rounded border border-sky-400/40 bg-sky-500/10 px-1.5 py-px align-middle text-[11px] font-bold text-sky-300">

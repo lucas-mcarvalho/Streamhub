@@ -1,0 +1,203 @@
+package com.streamhub.anime
+
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.MediaExtractorCompat
+import androidx.media3.extractor.DefaultExtractorsFactory
+import java.nio.ByteOrder
+import java.util.concurrent.CancellationException
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Lê trechos do áudio de um vídeo por link (pelo decodificador do aparelho) e devolve a curva de ataques do som
+ * ({@link DubMatch.Onsets}): é o que o dublado sincronizado e a conferência da fonte comparam.
+ */
+object AudioReader {
+    private const val TAG = "AudioReader"
+
+    /** A faixa de áudio escolhida, se ela é em português, e a duração do vídeo (0 se não deu para saber). */
+    class Probe(val track: Int, val portuguese: Boolean, val duration: Double)
+
+    /**
+     * Leitor do arquivo pelos extratores do ExoPlayer: pulam direto ao ponto pelo índice do MKV/MP4 (pedidos por faixa
+     * de bytes), enquanto o MediaExtractor do sistema lê o arquivo inteiro até lá num MKV por link.
+     */
+    @OptIn(UnstableApi::class)
+    private fun open(url: String, headers: Map<String, String>): MediaExtractorCompat {
+        val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: Net.USER_AGENT
+        val http = OkHttpDataSource.Factory(Net.client).setUserAgent(ua).setDefaultRequestProperties(headers)
+        val ex = MediaExtractorCompat(DefaultExtractorsFactory(), http)
+        try {
+            ex.setDataSource(Uri.parse(url), 0)
+        } catch (e: Exception) {
+            ex.release()
+            throw e
+        }
+        return ex
+    }
+
+    /** Duração pelo cabeçalho (o leitor do ExoPlayer não a informa); 0 se não der. */
+    fun duration(url: String, headers: Map<String, String>): Double = runCatching {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(url, headers)
+            var dur = 0.0
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                if (f.containsKey(MediaFormat.KEY_DURATION)) dur = max(dur, f.getLong(MediaFormat.KEY_DURATION) / 1e6)
+            }
+            dur
+        } finally {
+            ex.release()
+        }
+    }.onFailure { Log.i(TAG, "duração: ${it.message}") }.getOrDefault(0.0)
+
+    /**
+     * A faixa de áudio a usar, entre as que o aparelho decodifica: a em português ({@code portuguese}) ou a original
+     * (inglês quando marcada); sem a pedida, a primeira. Nulo quando nenhuma faixa dá para decodificar.
+     */
+    @OptIn(UnstableApi::class)
+    fun probe(url: String, headers: Map<String, String>, portuguese: Boolean, withDuration: Boolean = true): Probe? {
+        val ex = open(url, headers)
+        try {
+            val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            val audio = (0 until ex.trackCount).filter { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                .filter { runCatching { codecs.findDecoderForFormat(stripRate(ex.getTrackFormat(it))) != null }.getOrDefault(false) }
+            if (audio.isEmpty()) return null
+            fun lang(i: Int) = ex.getTrackFormat(i).getString(MediaFormat.KEY_LANGUAGE)?.lowercase() ?: ""
+            fun pt(i: Int) = lang(i).startsWith("pt") || lang(i) == "por"
+            val track = if (portuguese) audio.firstOrNull { pt(it) } ?: audio.first() else audio.firstOrNull { lang(it).startsWith("en") } ?: audio.first()
+            Log.i(TAG, "faixas: " + (0 until ex.trackCount).joinToString { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME) + "/" + lang(it) } + " → $track")
+            return Probe(track, pt(track), if (withDuration) duration(url, headers) else 0.0)
+        } finally {
+            ex.release()
+        }
+    }
+
+    /** findDecoderForFormat recusa formatos com taxa de quadros em alguns aparelhos (Android 5). */
+    private fun stripRate(f: MediaFormat): MediaFormat {
+        if (Build.VERSION.SDK_INT == 21) f.setString(MediaFormat.KEY_FRAME_RATE, null)
+        return f
+    }
+
+    /**
+     * Curva de ataques do áudio de um trecho ({@code length} 0: até o fim). O som decodificado vira mono a 8 kHz pela
+     * média de cada fatia de 1/8000 s, seguindo o tempo de cada pedaço (buracos viram silêncio), como no servidor.
+     * {@code cancelled}: consultado a cada pedaço; quando diz sim, a leitura para com CancellationException.
+     */
+    @OptIn(UnstableApi::class)
+    fun decode(url: String, headers: Map<String, String>, track: Int, from: Double, length: Double,
+               cancelled: () -> Boolean = { false }, onTime: ((Double) -> Unit)? = null): FloatArray {
+        var codec: MediaCodec? = null
+        val onsets = DubMatch.Onsets()
+        val ex = open(url, headers)
+        try {
+            ex.selectTrack(track)
+            val fmt = ex.getTrackFormat(track)
+            if (from > 0) {
+                // o índice do MKV só aparece ao chegar no primeiro bloco: lê a primeira amostra antes de pular
+                ex.sampleTime
+                ex.seekTo((from * 1e6).toLong(), MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
+            }
+            val mime = fmt.getString(MediaFormat.KEY_MIME)!!
+            val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(stripRate(fmt))
+            codec = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(mime)
+            codec.configure(fmt, null, null, 0)
+            codec.start()
+            var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var float = false
+            val end = if (length > 0) (length * DubMatch.RATE).toLong() else Long.MAX_VALUE
+            val outBuf = FloatArray(4096)
+            var outN = 0
+            var idx = -1L          // fatia de 1/8000 s sendo somada
+            var sum = 0.0
+            var cnt = 0
+            var produced = 0L
+            fun emit(v: Float) {
+                outBuf[outN++] = v
+                produced++
+                if (outN == outBuf.size) { onsets.push(outBuf, outN); outN = 0 }
+            }
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var lastReport = 0L
+            while (produced < end) {
+                if (cancelled()) throw CancellationException("leitura cancelada")
+                if (!inputDone) {
+                    val i = codec.dequeueInputBuffer(5_000)
+                    if (i >= 0) {
+                        val buf = codec.getInputBuffer(i)!!
+                        val n = ex.readSampleData(buf, 0)
+                        if (n < 0 || length > 0 && ex.sampleTime > ((from + length + 2) * 1e6).toLong()) {
+                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0)
+                            ex.advance()
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 5_000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val f = codec.outputFormat
+                    rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    float = Build.VERSION.SDK_INT >= 24 && f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                        f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    continue
+                }
+                if (o < 0) continue
+                if (info.size > 0) {
+                    val buf = codec.getOutputBuffer(o)!!.order(ByteOrder.nativeOrder())
+                    buf.position(info.offset)
+                    buf.limit(info.offset + info.size)
+                    val frames = info.size / (channels * if (float) 4 else 2)
+                    val t0 = info.presentationTimeUs / 1e6 - from
+                    val step = DubMatch.RATE.toDouble() / rate
+                    val fb = if (float) buf.asFloatBuffer() else null
+                    val sb = if (float) null else buf.asShortBuffer()
+                    for (k in 0 until frames) {
+                        var v = 0.0
+                        for (ch in 0 until channels) v += if (fb != null) fb.get(k * channels + ch).toDouble() else sb!!.get(k * channels + ch) / 32768.0
+                        val slot = floor(t0 * DubMatch.RATE + k * step).toLong()
+                        if (slot < 0 || slot < idx) continue      // antes do começo pedido, ou repetido
+                        if (slot != idx) {
+                            if (idx >= 0 && cnt > 0) emit((sum / cnt).toFloat())
+                            // buraco no tempo (pedaço que faltou): silêncio no lugar
+                            val gap = if (idx < 0) slot else slot - idx - 1
+                            for (z in 0 until min(gap, end - produced)) emit(0f)
+                            idx = slot
+                            sum = 0.0
+                            cnt = 0
+                        }
+                        sum += v / channels
+                        cnt++
+                    }
+                    val now = System.currentTimeMillis()
+                    if (onTime != null && now - lastReport > 500) { lastReport = now; onTime(info.presentationTimeUs / 1e6) }
+                }
+                codec.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+            }
+            if (cnt > 0 && produced < end) emit((sum / cnt).toFloat())
+            if (outN > 0) onsets.push(outBuf, outN)
+            return onsets.finish()
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            ex.release()
+        }
+    }
+}

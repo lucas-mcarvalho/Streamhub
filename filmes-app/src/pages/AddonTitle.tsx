@@ -64,7 +64,10 @@ export default function TitlePage() {
 
   useEffect(() => {
     setPlayerListener((c, r) => {
-      if (r.ref !== ref || r.episode == null) return
+      if (r.ref !== ref) return
+      // o player achou que a fonte é outro vídeo: as fontes abrem de novo (a errada fica no fim, com o aviso)
+      if (c.verify === 'different' && !c.ended) { setWatch({ v: r.episode != null ? videos[r.episode - 1] : undefined }); return }
+      if (r.episode == null) return
       const next = videos[r.episode]   // episode = posição (1…) na lista de vídeos
       if (next && next.season !== 0 && released(next) && (c.next || (c.ended && getSettings().autoNext))) setWatch({ v: next, auto: lastAddon(ref) ?? undefined })
     })

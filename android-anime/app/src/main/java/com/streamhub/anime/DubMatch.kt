@@ -1,4 +1,4 @@
-package com.streamhub.hub
+package com.streamhub.anime
 
 import kotlin.math.PI
 import kotlin.math.abs
