@@ -27,19 +27,18 @@ import kotlin.math.abs
  * alguns segundos (não se ouve); grandes, com um pulo.
  */
 class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, client: OkHttpClient,
-               private val onWait: (Boolean) -> Unit, private val onFail: (String) -> Unit) {
+               private val onNote: (String) -> Unit, private val onFail: (String) -> Unit) {
     private class Part(val from: Double, val to: Double, val c: Double)
 
     private var r = spec.optDouble("r", 1.0)
     private var plan: List<Part>
-    private val provisional = spec.has("session")
-    private var session = if (provisional) DubSession.take(spec.getString("session")) else null
-    @Volatile private var confirmed = !provisional
-    private var waitingSince = 0L
+    /** a análise continua no app e manda planos novos enquanto a pessoa assiste */
+    @Volatile private var session = if (spec.has("session")) DubSession.take(spec.getString("session")) else null
+    private var seen = -1
     private var lastCorrection = 0L
     private var corrections = 0
     @Volatile private var released = false
-    val checking get() = !confirmed && !released
+    val checking get() = !released && session?.state === DubSession.State.Checking
     val name: String = spec.optString("name")
     val player: ExoPlayer
     private val ui = Handler(Looper.getMainLooper())
@@ -61,9 +60,8 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
             if (released || failed) return
             corrections = 0
             player.pause()
-            if (confirmed || session?.covers(new.positionMs) == true) {
-                want(new.positionMs)?.let { player.seekTo(it.coerceAtLeast(0)) }
-            }
+            follow()
+            want(new.positionMs)?.let { player.seekTo(it.coerceAtLeast(0)) }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -136,31 +134,23 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
         }
     }
 
-    /** Nunca extrapola o atraso inicial ao avançar, voltar ou pular uma abertura. */
-    private fun allowed(pos: Long): Boolean {
-        if (confirmed) return true
-        val current = session
-        when (val state = current?.state) {
-            null, DubSession.State.Rejected -> {
-                fail("Não foi possível confirmar o sincronismo.")
-                return false
-            }
-            DubSession.State.Checking -> if (!current.covers(pos)) {
-                hold()
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (waitingSince == 0L) { waitingSince = now; onWait(true) }
-                if (now - waitingSince > 120_000) fail("O trecho não foi confirmado a tempo.")
-                return false
-            }
-            is DubSession.State.Ready -> {
-                plan = state.parts.map { Part(it.from, it.to, it.c) }
-                r = state.speed
-                confirmed = true
+    /** Adota o plano mais novo da análise (a diferença vira um ajuste no próximo passo) e avisa quando ela termina. */
+    private fun follow() {
+        val current = session ?: return
+        if (current.version != seen) {
+            seen = current.version
+            val p = current.plan
+            plan = p.parts.map { Part(it.from, it.to, it.c) }.ifEmpty { plan }
+            r = p.speed
+        }
+        when (val state = current.state) {
+            DubSession.State.Checking -> {}
+            DubSession.State.Ready -> { session = null; onNote("Dublagem conferida no episódio inteiro.") }
+            is DubSession.State.Failed -> {
                 session = null
+                onNote("Não deu para conferir o episódio inteiro (${state.message}). A dublagem segue com o que foi medido.")
             }
         }
-        if (waitingSince != 0L) { waitingSince = 0L; onWait(false) }
-        return true
     }
 
     private fun part(posMs: Long): Part {
@@ -182,8 +172,8 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
     }
 
     private fun step() {
+        follow()
         val pos = main.currentPosition
-        if (!allowed(pos)) return
         if (main.playbackState != Player.STATE_READY || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
             player.pause()
             return

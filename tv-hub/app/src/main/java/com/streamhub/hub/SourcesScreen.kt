@@ -236,7 +236,6 @@ private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: 
 @Composable
 private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
     val focus = remember { FocusRequester() }
-    val early = starter.canStartEarly
     Dialog(onDismissRequest = { starter.cancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.width(520.dp).clip(RoundedCornerShape(16.dp)).background(C.surface).padding(28.dp)) {
             val title = when (p.step) {
@@ -269,15 +268,13 @@ private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(C.surface2)) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(p.buffer.coerceIn(0.03f, 1f)).background(MaterialTheme.colorScheme.primary))
                     }
-                    Text(if (early) "Trecho inicial conferido. Você pode assistir agora ou aguardar. Ao avançar para uma parte ainda em análise, o vídeo vai esperar."
-                        else "Se os primeiros trechos coincidirem, você poderá começar antes do fim da análise.",
+                    Text("O vídeo abre dublado assim que o ponto da dublagem for achado; o resto do episódio é conferido enquanto você assiste.",
                         style = MaterialTheme.typography.bodySmall, color = C.muted, modifier = Modifier.padding(top = 8.dp))
                 }
                 else -> Text(ctx.label, style = MaterialTheme.typography.bodyMedium, color = C.muted)
             }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (early) Button(onClick = { starter.startEarly() }, modifier = Modifier.focusRequester(focus)) { Text("Assistir enquanto sincroniza") }
                 if (p.step == "buffering") Button(onClick = { starter.openNow() }, modifier = Modifier.focusRequester(focus)) { Text("Abrir já") }
                 if (p.step == "error") {
                     // o TorBox falhou: o mesmo torrent ainda toca pela própria TV
@@ -286,10 +283,10 @@ private fun StartDialog(p: Phase, starter: Starter, ctx: WatchCtx) {
                     if (starter.canPlayOriginal) Button(onClick = { starter.playOriginal() }, modifier = Modifier.focusRequester(focus)) { Text("Assistir sem a dublagem") }
                     Button(onClick = { starter.clearError() }, modifier = if (starter.canRetryAsTorrent || starter.canPlayOriginal) Modifier else Modifier.focusRequester(focus)) { Text("Escolher outra fonte") }
                 } else {
-                    OutlinedButton(onClick = { starter.cancel() }, modifier = if (p.step == "buffering" || early) Modifier else Modifier.focusRequester(focus)) { Text("Cancelar") }
+                    OutlinedButton(onClick = { starter.cancel() }, modifier = if (p.step == "buffering") Modifier else Modifier.focusRequester(focus)) { Text("Cancelar") }
                 }
             }
         }
     }
-    LaunchedEffect(p.step, early) { delay(50); runCatching { focus.requestFocus() } }
+    LaunchedEffect(p.step) { delay(50); runCatching { focus.requestFocus() } }
 }

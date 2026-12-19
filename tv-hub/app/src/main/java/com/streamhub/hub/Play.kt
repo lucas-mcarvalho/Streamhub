@@ -117,26 +117,8 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
     private var original: JSONObject? = null
     val canPlayOriginal get() = phase?.step == "error" && original != null
 
-    private var preview by mutableStateOf<DubAnalyzer.Preview?>(null)
-    private var earlyArgs: JSONObject? = null
+    /** o player já abriu com o plano do trecho inicial; a análise continua e manda os planos novos por aqui */
     private var session: DubSession? = null
-    val canStartEarly get() = phase?.step == "dubsync" && preview != null && earlyArgs != null
-
-    fun startEarly() {
-        if (!canStartEarly) return
-        val validated = preview ?: return
-        val args = earlyArgs ?: return
-        val analysis = job ?: return
-        val start = (validated.start * 1000).toLong()
-        val bridge = DubSession(start, start + DubWindows.SEED * 1000L, validated.result.a) { analysis.cancel() }
-        session = bridge
-        preview = null
-        earlyArgs = null
-        phase = null
-        DubSession.publish(bridge)
-        args.put("dub", validated.result.toJson().put("session", bridge.token)).put("dubFirst", true)
-        sink(ctx, args)
-    }
 
     fun playOriginal() {
         val a = original ?: return
@@ -152,8 +134,6 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
     fun start(s: Source, instant: Boolean, forceTorrent: Boolean = false, dubs: List<Source> = emptyList(),
               refs: List<com.streamhub.anime.SourceVerify.Ref> = this.refs.takeIf { last?.first?.key == s.key } ?: emptyList()) {
         if (busy) return
-        preview = null
-        earlyArgs = null
         session = null
         this.dubs = dubs
         this.refs = refs
@@ -183,8 +163,6 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
     fun openNow() { openNow = true }
 
     fun cancel() {
-        preview = null
-        earlyArgs = null
         job?.cancel()
         job = null
         phase = null
@@ -291,21 +269,25 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
                 }))
             }
             try {
+                val live = DubAnalyzer.Live(start = { first ->
+                    // achou o ponto: o player abre dublado e a conferência do resto segue enquanto a pessoa assiste
+                    if (pendingSubs != null && !pendingSubs.isCompleted) within(1500, Unit) { pendingSubs.await(); Unit }
+                    withContext(Dispatchers.Main.immediate) {
+                        if (job !== owner || analysis?.isActive != true) false else {
+                            if (pendingSubs?.isCompleted == true) attachSubs()
+                            val bridge = DubSession(first.r, first.plan) { analysis?.cancel() }
+                            session = bridge
+                            DubSession.publish(bridge)
+                            args.put("dub", first.toJson().put("session", bridge.token)).put("dubFirst", true)
+                            phase = null
+                            sink(ctx, args)
+                            true
+                        }
+                    }
+                }, plan = { r, plan -> session?.update(r, plan) })
                 val res = DubAnalyzer.run(DubAnalyzer.Input(url, headers, s.addon),
                     dubs.map { DubAnalyzer.Input(it.url!!, it.headers, it.addon) },
-                    "${ctx.item.ref}:${ctx.epKey}", args.optLong("startMs") / 1000.0,
-                    onPreview = { candidate ->
-                        withContext(Dispatchers.Main.immediate) {
-                            if (job !== owner || session != null) false else {
-                                if (candidate != null) {
-                                    if (pendingSubs?.isCompleted == true) attachSubs()
-                                    earlyArgs = args
-                                } else earlyArgs = null
-                                preview = candidate
-                                true
-                            }
-                        }
-                    }) { text, progress ->
+                    "${ctx.item.ref}:${ctx.epKey}", args.optLong("startMs") / 1000.0, live) { text, progress ->
                     val now = android.os.SystemClock.elapsedRealtime()
                     val previous = lastUi.get()
                     if (now - previous > 350 && lastUi.compareAndSet(previous, now)) RowCache.scope.launch {
@@ -315,25 +297,20 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
                 }
                 currentCoroutineContext().ensureActive()
                 session?.let { it.finish(res.r, res.plan); return }
-                preview = null
                 attachSubs()
                 args.put("dub", res.toJson()).put("dubFirst", true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
-                session?.let { it.reject(); return }
-                preview = null
+                val message = if (e is DubAnalyzer.Failed) e.message ?: "falha" else Http.friendly(e)
+                session?.let { it.fail(message.replaceFirstChar { c -> c.lowercase() }); return }
                 attachSubs()
                 original = args
-                phase = Phase("error", if (e is DubAnalyzer.Failed) e.message else Http.friendly(e))
+                phase = Phase("error", message)
                 return
             } finally {
-                if (job === owner) {
-                    preview = null
-                    earlyArgs = null
-                    if (session?.state === DubSession.State.Checking) session?.reject()
-                }
+                if (job === owner) session?.fail("a conferência foi interrompida")
             }
         }
         currentCoroutineContext().ensureActive()

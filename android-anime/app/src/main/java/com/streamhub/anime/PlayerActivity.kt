@@ -413,16 +413,13 @@ class PlayerActivity : ComponentActivity() {
         exo.prepare()
         exo.playWhenReady = true
         if (dubSpec != null) {
-            dub = DubAudio(this, exo, dubSpec, Net.client, onWait = { waiting ->
-                if (waiting) showNotice("Conferindo a dublagem deste trecho…", "syncWait", 0)
-                else if (notice.tag == "syncWait") notice.visibility = View.GONE
-            }) { msg ->
+            dub = DubAudio(this, exo, dubSpec, Net.client, onNote = { msg -> showNotice(msg, "dubNote", 6000) }) { msg ->
                 dub = null
                 // a dublagem caiu: o vídeo volta a tocar o próprio áudio
                 this.selector?.let { it.parameters = it.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build() }
                 showNotice(msg, "dub", 8000)
             }
-            flash(if (dub?.checking == true) "Dublagem em análise · ${dub?.name}" else "Dublado sincronizado · ${dub?.name}")
+            flash(if (dub?.checking == true) "Dublado · ${dub?.name} · conferindo o resto do episódio" else "Dublado sincronizado · ${dub?.name}")
         }
     }
 

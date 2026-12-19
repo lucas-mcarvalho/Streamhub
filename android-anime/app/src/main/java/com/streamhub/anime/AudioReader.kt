@@ -9,10 +9,12 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.MediaExtractorCompat
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.SeekMap
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import kotlin.math.floor
@@ -64,12 +66,52 @@ object AudioReader {
     }.onFailure { Log.i(TAG, "duração: ${it.message}") }.getOrDefault(0.0)
 
     /**
+     * Leitores já abertos de um arquivo: o trecho seguinte pula direto ao ponto, sem baixar de novo o cabeçalho e o
+     * índice. Cada leitor serve a uma leitura por vez; depois de {@link #close}, os devolvidos são liberados.
+     */
+    class Files(val url: String, val headers: Map<String, String>) : java.io.Closeable {
+        private val idle = ArrayList<MediaExtractorCompat>()
+        private var closed = false
+
+        internal fun take(): MediaExtractorCompat = synchronized(idle) { idle.removeLastOrNull() } ?: open(url, headers)
+
+        internal fun give(ex: MediaExtractorCompat) {
+            val kept = synchronized(idle) { if (!closed && idle.size < 3) idle.add(ex) else false }
+            if (!kept) runCatching { ex.release() }
+        }
+
+        override fun close() {
+            val all = synchronized(idle) { closed = true; idle.toList().also { idle.clear() } }
+            all.forEach { runCatching { it.release() } }
+        }
+    }
+
+    /** O campo com o índice do arquivo (o MediaExtractorCompat não informa a duração): achado pelo tipo, vale com o R8. */
+    @OptIn(UnstableApi::class)
+    private val seekMapField by lazy {
+        runCatching {
+            MediaExtractorCompat::class.java.declaredFields.first { SeekMap::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
+        }.getOrNull()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun indexDuration(ex: MediaExtractorCompat): Double = runCatching {
+        val us = (seekMapField?.get(ex) as? SeekMap)?.durationUs ?: C.TIME_UNSET
+        if (us == C.TIME_UNSET || us <= 0) 0.0 else us / 1e6
+    }.getOrDefault(0.0)
+
+    /**
      * A faixa de áudio a usar, entre as que o aparelho decodifica: a em português ({@code portuguese}) ou a original
      * (inglês quando marcada); sem a pedida, a primeira. Nulo quando nenhuma faixa dá para decodificar.
      */
+    fun probe(url: String, headers: Map<String, String>, portuguese: Boolean, withDuration: Boolean = true): Probe? =
+        Files(url, headers).use { probe(it, portuguese, withDuration) }
+
+    /** Como o de cima, deixando o leitor aberto em {@code files} para os trechos seguintes. */
     @OptIn(UnstableApi::class)
-    fun probe(url: String, headers: Map<String, String>, portuguese: Boolean, withDuration: Boolean = true): Probe? {
-        val ex = open(url, headers)
+    fun probe(files: Files, portuguese: Boolean, withDuration: Boolean = true): Probe? {
+        val ex = files.take()
+        var ok = false
         try {
             val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
             val audio = (0 until ex.trackCount).filter { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
@@ -79,9 +121,18 @@ object AudioReader {
             fun pt(i: Int) = lang(i).startsWith("pt") || lang(i) == "por"
             val track = if (portuguese) audio.firstOrNull { pt(it) } ?: audio.first() else audio.firstOrNull { lang(it).startsWith("en") } ?: audio.first()
             Log.i(TAG, "faixas: " + (0 until ex.trackCount).joinToString { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME) + "/" + lang(it) } + " → $track")
-            return Probe(track, pt(track), if (withDuration) duration(url, headers) else 0.0)
+            var dur = 0.0
+            if (withDuration) {
+                // o índice do MKV só aparece ao chegar no primeiro bloco; o MP4 já o tem
+                ex.selectTrack(track)
+                ex.sampleTime
+                dur = indexDuration(ex)
+                if (dur <= 0) dur = duration(files.url, files.headers)
+            }
+            ok = true
+            return Probe(track, pt(track), dur)
         } finally {
-            ex.release()
+            if (ok) files.give(ex) else ex.release()
         }
     }
 
@@ -96,20 +147,26 @@ object AudioReader {
      * média de cada fatia de 1/8000 s, seguindo o tempo de cada pedaço (buracos viram silêncio), como no servidor.
      * {@code cancelled}: consultado a cada pedaço; quando diz sim, a leitura para com CancellationException.
      */
-    @OptIn(UnstableApi::class)
     fun decode(url: String, headers: Map<String, String>, track: Int, from: Double, length: Double,
+               cancelled: () -> Boolean = { false }, onTime: ((Double) -> Unit)? = null): FloatArray =
+        Files(url, headers).use { decode(it, track, from, length, cancelled, onTime) }
+
+    /** Como o de cima, com um leitor já aberto do arquivo (devolvido a {@code files} no fim, se a leitura deu certo). */
+    @OptIn(UnstableApi::class)
+    fun decode(files: Files, track: Int, from: Double, length: Double,
                cancelled: () -> Boolean = { false }, onTime: ((Double) -> Unit)? = null): FloatArray {
         var codec: MediaCodec? = null
         val onsets = DubMatch.Onsets()
-        val ex = open(url, headers)
+        val ex = files.take()
+        var ok = false
         try {
+            for (i in 0 until ex.trackCount) if (i != track) ex.unselectTrack(i)
             ex.selectTrack(track)
             val fmt = ex.getTrackFormat(track)
-            if (from > 0) {
-                // o índice do MKV só aparece ao chegar no primeiro bloco: lê a primeira amostra antes de pular
-                ex.sampleTime
-                ex.seekTo((from * 1e6).toLong(), MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
-            }
+            // o índice do MKV só aparece ao chegar no primeiro bloco: lê a primeira amostra antes de pular
+            // (um leitor reaproveitado está em outro ponto do arquivo: pula sempre)
+            ex.sampleTime
+            ex.seekTo((from * 1e6).toLong(), MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
             val mime = fmt.getString(MediaFormat.KEY_MIME)!!
             val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(stripRate(fmt))
             codec = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(mime)
@@ -207,11 +264,12 @@ object AudioReader {
             }
             if (cnt > 0 && produced < end) emit((sum / cnt).toFloat())
             if (outN > 0) onsets.push(outBuf, outN)
+            ok = true
             return onsets.finish()
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
-            ex.release()
+            if (ok) files.give(ex) else ex.release()
         }
     }
 }

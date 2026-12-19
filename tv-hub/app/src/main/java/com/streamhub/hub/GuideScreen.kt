@@ -94,7 +94,7 @@ private val TOPICS = listOf(
     Topic("Fontes e player", "Escolher de onde assistir", listOf(
         "Fontes" to "os addons são consultados ao mesmo tempo; “Consultando” mostra quem ainda não respondeu.",
         "Filtros" to "Todas, Dublado, Português, ⚡ TorBox e 1080p ou mais.",
-        "Dublado sincronizado" to "Escolha uma fonte de imagem. Se os primeiros trechos coincidirem, use Assistir enquanto sincroniza ou aguarde. Ao avançar para um trecho em análise, a TV espera. Se a confirmação falhar, volta o áudio original.",
+        "Dublado sincronizado" to "Escolha uma fonte de imagem. O vídeo abre dublado assim que a TV acha o ponto da dublagem; o resto do episódio é conferido enquanto você assiste, e a dublagem se ajusta sozinha onde uma versão tem cenas a mais.",
         "Selos" to "Dublado e Legenda PT indicam o português da fonte.",
         "Consultar de novo" to "use se veio pouca coisa ou um addon estava fora do ar.",
         "Torrent" to "a TV baixa enquanto você assiste; “Abrir já” não espera o começo terminar de carregar.",
