@@ -28,7 +28,14 @@ fi
 echo "==> APK"
 docker run --rm -v "$ROOT/android-anime":/project -v android-sdk:/sdk -v streamhub-gradle:/root/.gradle \
   -e ANDROID_HOME=/sdk -w /project eclipse-temurin:17-jdk \
-  sh -c "./gradlew --no-daemon -q assembleRelease && chown -R $UIDGID /project/app/build /project/.gradle 2>/dev/null; true"
+  sh -c "./gradlew --no-daemon -q clean assembleRelease ${GRADLE_ARGS:-}; s=\$?; chown -R $UIDGID /project/app/build /project/.gradle /project/.kotlin 2>/dev/null; exit \$s"
+
+# o APK publicado tem de sair do R8 (minify): um build sem ele já foi para a release (0.12.0) com o player fechando
+# o app ao abrir (AbstractMethodError no Player.Listener). Com o R8 há um único classes.dex.
+if unzip -l android-anime/app/build/outputs/apk/release/app-release.apk | grep -q 'classes2.dex'; then
+  echo "O APK não passou pelo R8 (tem classes2.dex): não publique este arquivo" >&2
+  exit 1
+fi
 
 mkdir -p android-anime/dist
 cp android-anime/app/build/outputs/apk/release/app-release.apk android-anime/dist/StreamHub-Anime.apk

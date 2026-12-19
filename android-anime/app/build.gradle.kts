@@ -19,8 +19,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (o app compara com ela ao procurar atualização)
-        versionCode = 16
-        versionName = (findProperty("appVersionName") as String?) ?: "0.12.0"
+        versionCode = 17
+        versionName = (findProperty("appVersionName") as String?) ?: "0.12.1"
     }
     sourceSets["main"].assets.srcDirs("src/main/assets", "../common-assets", "../mobile-assets")
     signingConfigs {
