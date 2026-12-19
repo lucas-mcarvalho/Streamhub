@@ -6,6 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.streamhub.anime.Torrents
+import com.streamhub.anime.DubSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -112,6 +117,27 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
     private var original: JSONObject? = null
     val canPlayOriginal get() = phase?.step == "error" && original != null
 
+    private var preview by mutableStateOf<DubAnalyzer.Preview?>(null)
+    private var earlyArgs: JSONObject? = null
+    private var session: DubSession? = null
+    val canStartEarly get() = phase?.step == "dubsync" && preview != null && earlyArgs != null
+
+    fun startEarly() {
+        if (!canStartEarly) return
+        val validated = preview ?: return
+        val args = earlyArgs ?: return
+        val analysis = job ?: return
+        val start = (validated.start * 1000).toLong()
+        val bridge = DubSession(start, start + DubWindows.SEED * 1000L, validated.result.a) { analysis.cancel() }
+        session = bridge
+        preview = null
+        earlyArgs = null
+        phase = null
+        DubSession.publish(bridge)
+        args.put("dub", validated.result.toJson().put("session", bridge.token)).put("dubFirst", true)
+        sink(ctx, args)
+    }
+
     fun playOriginal() {
         val a = original ?: return
         original = null
@@ -126,20 +152,21 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
     fun start(s: Source, instant: Boolean, forceTorrent: Boolean = false, dubs: List<Source> = emptyList(),
               refs: List<com.streamhub.anime.SourceVerify.Ref> = this.refs.takeIf { last?.first?.key == s.key } ?: emptyList()) {
         if (busy) return
+        preview = null
+        earlyArgs = null
+        session = null
         this.dubs = dubs
         this.refs = refs
         markId = SourceMatch.ident(s)
         original = null
         last = s to (instant && !forceTorrent)
-        job = RowCache.scope.launch {
+        job = RowCache.scope.launch(start = CoroutineStart.LAZY) {
             try {
                 when {
                     instant && !forceTorrent -> startTorBox(s)
                     s.torrent -> startTorrent(s)
                     else -> {
-                        phase = Phase("subtitles")
-                        val subs = findSubs(s)
-                        play(s, s.url!!, s.headers, subs, null)
+                        playDirect(s, s.url!!, s.headers)
                     }
                 }
             } catch (e: Exception) {
@@ -150,11 +177,14 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
                 }
             }
         }
+        job?.start()
     }
 
     fun openNow() { openNow = true }
 
     fun cancel() {
+        preview = null
+        earlyArgs = null
         job?.cancel()
         job = null
         phase = null
@@ -178,9 +208,18 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
     private suspend fun startTorBox(s: Source) {
         phase = Phase("link")
         val l = TorBox.link(s, ctx.fileEpisodes, ctx.fileSeason)
+        playDirect(s.copy(kind = "HTTP", filename = l.filename, sizeBytes = l.size), l.url, emptyMap(), l.videoHash, l.size)
+    }
+
+    private suspend fun playDirect(s: Source, url: String, headers: Map<String, String>, hash: String? = null, size: Long? = null) = coroutineScope {
         phase = Phase("subtitles")
-        val subs = findSubs(s, l.filename, l.videoHash, l.size)
-        play(s.copy(kind = "HTTP", filename = l.filename, sizeBytes = l.size), l.url, emptyMap(), subs, null)
+        if (dubs.isEmpty()) {
+            play(s, url, headers, findSubs(s, s.filename, hash, size), null)
+        } else {
+            // Não bloquear as primeiras amostras esperando por addons de legendas.
+            val subtitles = async { findSubs(s, s.filename, hash, size) }
+            play(s, url, headers, emptyList(), null, subtitles)
+        }
     }
 
     private suspend fun startTorrent(s: Source) {
@@ -216,7 +255,7 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
         play(s.copy(filename = t.optString("name")), t.optString("url"), emptyMap(), subs, hash)
     }
 
-    private suspend fun play(s: Source, url: String, headers: Map<String, String>, subs: List<Addons.Subtitle>, torrent: String?) {
+    private suspend fun play(s: Source, url: String, headers: Map<String, String>, subs: List<Addons.Subtitle>, torrent: String?, pendingSubs: kotlinx.coroutines.Deferred<List<Addons.Subtitle>>? = null) {
         val skips = within(1500, JSONArray()) { skips.await() }
         val st = Store.settings
         val dub = st.dub(ctx.kind)
@@ -243,19 +282,61 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
         if (dubs.isNotEmpty() && torrent == null) {
             // dublado sincronizado: a imagem desta fonte com o áudio em português de uma fonte dublada
             phase = Phase("dubsync", name = "Preparando…")
-            var lastUi = 0L
+            val owner = job
+            val analysis = currentCoroutineContext()[Job]
+            val lastUi = java.util.concurrent.atomic.AtomicLong(0)
+            suspend fun attachSubs() {
+                if (pendingSubs != null) args.put("subtitles", JSONArray(pendingSubs.await().map {
+                    JSONObject().put("url", it.url).put("lang", it.lang).put("label", it.label)
+                }))
+            }
             try {
-                val res = DubAnalyzer.run(DubAnalyzer.Input(url, headers, s.addon), dubs.map { DubAnalyzer.Input(it.url!!, it.headers, it.addon) }) { text, p ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastUi > 400) { lastUi = now; RowCache.scope.launch { if (phase?.step == "dubsync") phase = Phase("dubsync", buffer = p, name = text) } }
+                val res = DubAnalyzer.run(DubAnalyzer.Input(url, headers, s.addon),
+                    dubs.map { DubAnalyzer.Input(it.url!!, it.headers, it.addon) },
+                    "${ctx.item.ref}:${ctx.epKey}", args.optLong("startMs") / 1000.0,
+                    onPreview = { candidate ->
+                        withContext(Dispatchers.Main.immediate) {
+                            if (job !== owner || session != null) false else {
+                                if (candidate != null) {
+                                    if (pendingSubs?.isCompleted == true) attachSubs()
+                                    earlyArgs = args
+                                } else earlyArgs = null
+                                preview = candidate
+                                true
+                            }
+                        }
+                    }) { text, progress ->
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val previous = lastUi.get()
+                    if (now - previous > 350 && lastUi.compareAndSet(previous, now)) RowCache.scope.launch {
+                        if (job === owner && analysis?.isActive == true && phase?.step == "dubsync")
+                            phase = Phase("dubsync", buffer = progress, name = text)
+                    }
                 }
+                currentCoroutineContext().ensureActive()
+                session?.let { it.finish(res.r, res.plan); return }
+                preview = null
+                attachSubs()
                 args.put("dub", res.toJson()).put("dubFirst", true)
-            } catch (e: DubAnalyzer.Failed) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                session?.let { it.reject(); return }
+                preview = null
+                attachSubs()
                 original = args
-                phase = Phase("error", e.message)
+                phase = Phase("error", if (e is DubAnalyzer.Failed) e.message else Http.friendly(e))
                 return
+            } finally {
+                if (job === owner) {
+                    preview = null
+                    earlyArgs = null
+                    if (session?.state === DubSession.State.Checking) session?.reject()
+                }
             }
         }
+        currentCoroutineContext().ensureActive()
         phase = null
         sink(ctx, args)
     }
@@ -419,13 +500,17 @@ object AutoPlay {
         val args = kotlinx.coroutines.CompletableDeferred<JSONObject>()
         val starter = Starter(ctx) { _, a -> args.complete(a) }
         starter.start(s, s.torrent && s.hash in tb, dubs = dubs)
-        while (!args.isCompleted) {
-            val p = starter.phase
-            if (p?.step == "error") throw IllegalStateException(p.error)
-            p?.let { report(stepText(it, ctx)) }
-            delay(300)
+        try {
+            while (!args.isCompleted) {
+                val p = starter.phase
+                if (p?.step == "error") throw IllegalStateException(p.error)
+                p?.let { report(stepText(it, ctx)) }
+                delay(300)
+            }
+            return args.await()
+        } finally {
+            if (!args.isCompleted) starter.cancel()
         }
-        return args.await()
     }
 
     private fun stepText(p: Phase, ctx: WatchCtx) = when (p.step) {

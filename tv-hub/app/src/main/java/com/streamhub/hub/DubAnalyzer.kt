@@ -3,7 +3,10 @@ package com.streamhub.hub
 import android.util.Log
 import com.streamhub.anime.AudioReader
 import com.streamhub.anime.DubMatch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.math.abs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -34,7 +37,7 @@ object DubAnalyzer {
     private const val MAX_PARTS = 6
 
     /** Uma fonte de áudio: link direto e cabeçalhos. */
-    class Input(val url: String, val headers: Map<String, String>, val name: String)
+    data class Input(val url: String, val headers: Map<String, String>, val name: String)
 
     class Result(val dub: Input, val r: Double, val a: Double, val plan: List<DubMatch.Segment>) {
         /** Para o player: {"url","headers","name","r","plan":[{"from","to"?,"c"?}]} (sem "to": até o fim; sem "c": silêncio). */
@@ -60,48 +63,114 @@ object DubAnalyzer {
         .distinctBy { it.url }
         .take(3)
 
-    /** {@code report}: texto e andamento (0..1). Tenta as fontes dubladas na ordem até uma alinhar com segurança. */
-    suspend fun run(main: Input, dubs: List<Input>, report: (String, Float) -> Unit): Result = withContext(Dispatchers.IO) {
+    // Apenas planos concluídos. Mesmo episódio, URLs e cabeçalhos idênticos, nunca gravados no disco.
+    private data class Key(val episode: String, val main: Input, val dub: Input)
+    private val cache = LinkedHashMap<Key, Pair<Long, Result>>()
+
+    @Synchronized private fun cached(key: Key): Result? {
+        val (time, result) = cache[key] ?: return null
+        if (android.os.SystemClock.elapsedRealtime() - time < 15 * 60_000L) return result
+        cache.remove(key)
+        return null
+    }
+
+    @Synchronized private fun save(key: Key, result: Result) {
+        cache[key] = android.os.SystemClock.elapsedRealtime() to result
+        if (cache.size > 12) cache.remove(cache.keys.first())
+    }
+
+    class Preview(val result: Result, val start: Double)
+
+    /** onPreview(null) retira a oferta antes de tentar outra fonte. Se o player já abriu,
+     * não podemos aplicar um plano de outro arquivo a um áudio em reprodução. */
+    suspend fun run(main: Input, dubs: List<Input>, episode: String, position: Double,
+                    onPreview: suspend (Preview?) -> Boolean,
+                    report: (String, Float) -> Unit): Result = withContext(Dispatchers.IO) {
         if (dubs.isEmpty()) throw Failed("Nenhuma fonte dublada com link direto para sincronizar.")
-        report("Analisando o vídeo…", 0f)
-        val a = runCatching { probe(main.url, main.headers, preferEnglish = true) }.getOrElse { throw Failed("Não deu para ler o áudio desta fonte (${Http.friendly(it)}).") }
-            ?: throw Failed("A TV não decodifica o áudio desta fonte (DD+, DTS ou TrueHD). Escolha uma com áudio AAC (\"AAC\" no nome).")
+        for (d in dubs) cached(Key(episode, main, d))?.let { return@withContext it }
+        report("Analisando as faixas de áudio…", 0f)
+        val first = async { runCatching { probe(dubs.first().url, dubs.first().headers, false) } }
+        val a = runCatching { probe(main.url, main.headers, preferEnglish = true) }.getOrElse {
+            coroutineContext.ensureActive()
+            throw Failed("Não deu para ler o áudio desta fonte (${Http.friendly(it)}).")
+        } ?: throw Failed("A TV não decodifica o áudio desta fonte. Escolha uma com áudio AAC.")
         val reasons = ArrayList<String>()
-        for (d in dubs) {
+        for ((index, d) in dubs.withIndex()) {
             try {
-                return@withContext align(main, a, d, report)
-            } catch (e: Failed) {
-                reasons += "${d.name}: ${e.message}"
-            } catch (e: kotlinx.coroutines.CancellationException) {
+                val b = (if (index == 0) first.await().getOrThrow() else probe(d.url, d.headers, false))
+                    ?: throw Failed("áudio que a TV não decodifica")
+                val result = align(main, a, d, b, position, onPreview, report)
+                coroutineContext.ensureActive()
+                save(Key(episode, main, d), result)
+                return@withContext result
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "falhou com ${d.name}", e)
-                reasons += "${d.name}: ${Http.friendly(e)}"
+                reasons += "${d.name}: " + if (e is Failed) e.message else Http.friendly(e)
+                if (!onPreview(null)) break
             }
         }
         throw Failed("Não deu para sincronizar com segurança. " + reasons.joinToString(" · "))
     }
 
-    private suspend fun align(main: Input, a: AudioReader.Probe, d: Input, report: (String, Float) -> Unit): Result = coroutineScope {
-        val b = probe(d.url, d.headers, preferEnglish = false) ?: throw Failed("áudio que a TV não decodifica")
-        // alguns arquivos (MKV por link) não informam a duração certa: sendo o mesmo episódio, vale a do dublado; se as
-        // versões forem mesmo diferentes, a comparação do som recusa adiante
+    private suspend fun align(main: Input, a: AudioReader.Probe, d: Input, b: AudioReader.Probe, position: Double,
+                              onPreview: suspend (Preview?) -> Boolean, report: (String, Float) -> Unit): Result = coroutineScope {
         val ratio = if (a.duration > 0 && b.duration > 0) b.duration / a.duration else 1.0
         val duration = if (ratio in 0.85..1.15) a.duration else max(a.duration, b.duration)
-        if (duration < 120) throw Failed("não deu para saber a duração do vídeo")
+        if (!duration.isFinite() || duration < 120) throw Failed("não deu para saber a duração do vídeo")
+
+        // Duas leituras por vez, uma por arquivo. Só aprova o caminho rápido com duração e
+        // deslocamento compatíveis; arquivos sem índice ou com cortes passam ao método completo.
+        suspend fun measure(t: Double, center: Double, seed: Boolean): Double? {
+            val length = (if (seed) DubWindows.SEED else DubWindows.CHECK).toDouble()
+            val margin = if (seed) DubWindows.MARGIN else DubWindows.RADIUS
+            val from = max(0.0, t + center - margin)
+            val end = t + center + length + margin
+            return try {
+                coroutineScope {
+                    val x = async { decode(main.url, main.headers, a.track, t, length) }
+                    val y = decode(d.url, d.headers, b.track, from, end - from)
+                    DubWindows.match(x.await(), y, t, from, seed)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+
+        if (position in 0.0..duration && abs(a.duration - b.duration) <= DubWindows.MARGIN) {
+            val start = DubWindows.seedStart(position, duration)
+            report("Conferindo o trecho inicial…", .02f)
+            val offset = measure(start, 0.0, true)
+            if (offset != null && abs(offset) < DubWindows.MARGIN - .5) {
+                val result = Result(d, 1.0, offset, DubMatch.plan(listOf(offset), emptyList(), 1.0))
+                if (position < start + DubWindows.SEED - 2) onPreview(Preview(result, start))
+                if (duration >= 360 && abs(b.duration - a.duration - offset) < 2) {
+                    val samples = ArrayList<Double>()
+                    for ((i, t) in DubWindows.checks(duration).withIndex()) {
+                        report("Conferindo a dublagem · ${i + 1} de 7", .12f + i * .10f)
+                        val hit = if (t >= start && t + DubWindows.CHECK <= start + DubWindows.SEED) offset
+                            else measure(t, offset, false) ?: break
+                        if (abs(hit - offset) > DubWindows.MAX_ERROR) break
+                        samples += hit
+                    }
+                    if (DubWindows.consistent(offset, samples)) return@coroutineScope result
+                }
+            }
+        }
+        report("Verificando cortes e diferenças de velocidade…", 0f)
         val total = AtomicInteger(WINDOWS)
         val done = AtomicInteger()
-        var bShare = 0f
+        val bShare = AtomicInteger()
         fun progress() {
-            val p = 0.6f * bShare + 0.4f * done.get() / total.get()
-            report(if (bShare < 1f) "Lendo a dublagem de ${d.name}… ${(bShare * 100).toInt()}%" else "Comparando os áudios…", p.coerceIn(0f, 1f))
+            val share = bShare.get()
+            val p = .006f * share + 0.4f * done.get() / total.get()
+            report(if (share < 100) "Lendo a dublagem de ${d.name}… $share%" else "Comparando os áudios…", p.coerceIn(0f, 1f))
         }
         // o áudio dublado inteiro (só o som, 8 mil amostras por segundo) e trechos do vídeo, ao mesmo tempo
         val whole = async(Dispatchers.IO) {
-            decode(d.url, d.headers, b.track, 0.0, 0.0) { t -> bShare = (t / duration).toFloat().coerceIn(0f, 0.99f); progress() }
-                .also { bShare = 1f; progress() }
+            decode(d.url, d.headers, b.track, 0.0, 0.0) { t -> bShare.set((100 * t / duration).toInt().coerceIn(0, 99)); progress() }
+                .also { bShare.set(100); progress() }
         }
-        val slots = Semaphore(3)
+        val slots = Semaphore(2)
         val span = duration - WINDOW_S - 10
         val first = (0 until WINDOWS).map { i ->
             val t = max(0.0, 5 + span * (0.04 + 0.92 * i / (WINDOWS - 1)))
@@ -120,7 +189,7 @@ object DubAnalyzer {
 
         // partes com atrasos diferentes: mede trechos entre as que discordam, até achar onde muda
         val tried = HashSet<Long>()
-        repeat(ROUNDS) {
+        for (round in 0 until ROUNDS) {
             val g = DubMatch.groups(points, r)
             val more = ArrayList<kotlinx.coroutines.Deferred<DubMatch.Point>>()
             for (i in 0 until g.size - 1) {
@@ -139,7 +208,7 @@ object DubAnalyzer {
                     DubMatch.Point(t, hit[0] / DubMatch.FPS - t, hit[1])
                 }
             }
-            if (more.isEmpty()) return@repeat
+            if (more.isEmpty()) break
             points.addAll(more.awaitAll())
         }
         val g = DubMatch.groups(points, r)

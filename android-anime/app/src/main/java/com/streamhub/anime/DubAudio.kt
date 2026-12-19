@@ -26,11 +26,20 @@ import kotlin.math.abs
  * partes de silêncio o dublado fica parado. Diferenças pequenas são corrigidas mudando a velocidade um pouco por
  * alguns segundos (não se ouve); grandes, com um pulo.
  */
-class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, client: OkHttpClient, private val onFail: (String) -> Unit) {
+class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, client: OkHttpClient,
+               private val onWait: (Boolean) -> Unit, private val onFail: (String) -> Unit) {
     private class Part(val from: Double, val to: Double, val c: Double)
 
-    private val r = spec.optDouble("r", 1.0)
-    private val plan: List<Part>
+    private var r = spec.optDouble("r", 1.0)
+    private var plan: List<Part>
+    private val provisional = spec.has("session")
+    private var session = if (provisional) DubSession.take(spec.getString("session")) else null
+    @Volatile private var confirmed = !provisional
+    private var waitingSince = 0L
+    private var lastCorrection = 0L
+    private var corrections = 0
+    @Volatile private var released = false
+    val checking get() = !confirmed && !released
     val name: String = spec.optString("name")
     val player: ExoPlayer
     private val ui = Handler(Looper.getMainLooper())
@@ -41,11 +50,35 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
 
     private val tick = object : Runnable {
         override fun run() {
-            if (failed) return
+            if (failed || released) return
             step()
-            ui.postDelayed(this, 100)
+            if (!released && !failed) ui.postDelayed(this, 70)
         }
     }
+
+    private val mainListener = object : Player.Listener {
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+            if (released || failed) return
+            corrections = 0
+            player.pause()
+            if (confirmed || session?.covers(new.positionMs) == true) {
+                want(new.positionMs)?.let { player.seekTo(it.coerceAtLeast(0)) }
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!ours) {
+                holding = false
+                if (!playWhenReady) pauseDub()
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) pauseDub()
+        }
+    }
+
+    private fun pauseDub() { if (!released) player.pause() }
 
     init {
         val a = spec.optJSONArray("plan")
@@ -73,25 +106,61 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
         player.prepare()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (failed) return
-                failed = true
-                ui.post {
-                    release()
-                    onFail("A dublagem de $name parou (${error.errorCodeName}): voltando ao áudio original.")
-                }
+                fail("A dublagem de $name parou (${error.errorCodeName}).")
             }
         })
-        main.addListener(object : Player.Listener {
-            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) want(new.positionMs)?.let { if (!failed) player.seekTo(it.coerceAtLeast(0)) }
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                // a pessoa pausou ou continuou: não é mais o dublado que segura o vídeo
-                if (!ours) holding = false
-            }
-        })
+        main.addListener(mainListener)
+        hold()
         ui.post(tick)
+    }
+
+
+    private fun fail(reason: String) {
+        if (failed || released) return
+        failed = true
+        player.pause()
+        ui.post {
+            if (released) return@post
+            val resume = holding
+            release()
+            onFail("$reason Voltando ao áudio original.")
+            if (resume) main.play()
+        }
+    }
+
+    private fun hold() {
+        player.pause()
+        if (main.playWhenReady) {
+            holding = true
+            setMain(false)
+        }
+    }
+
+    /** Nunca extrapola o atraso inicial ao avançar, voltar ou pular uma abertura. */
+    private fun allowed(pos: Long): Boolean {
+        if (confirmed) return true
+        val current = session
+        when (val state = current?.state) {
+            null, DubSession.State.Rejected -> {
+                fail("Não foi possível confirmar o sincronismo.")
+                return false
+            }
+            DubSession.State.Checking -> if (!current.covers(pos)) {
+                hold()
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (waitingSince == 0L) { waitingSince = now; onWait(true) }
+                if (now - waitingSince > 120_000) fail("O trecho não foi confirmado a tempo.")
+                return false
+            }
+            is DubSession.State.Ready -> {
+                plan = state.parts.map { Part(it.from, it.to, it.c) }
+                r = state.speed
+                confirmed = true
+                session = null
+            }
+        }
+        if (waitingSince != 0L) { waitingSince = 0L; onWait(false) }
+        return true
     }
 
     private fun part(posMs: Long): Part {
@@ -114,8 +183,13 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
 
     private fun step() {
         val pos = main.currentPosition
+        if (!allowed(pos)) return
+        if (main.playbackState != Player.STATE_READY || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            player.pause()
+            return
+        }
+        val mainGoing = main.playWhenReady
         val target = want(pos)
-        val mainGoing = main.playWhenReady && main.playbackState == Player.STATE_READY
         if (target == null || target < 0) {
             // silêncio (cena que o dublado não tem, ou antes de ele começar): parado, já no ponto em que vai continuar
             player.playWhenReady = false
@@ -126,7 +200,17 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
             return
         }
         val diff = player.currentPosition - target
-        if (abs(diff) > 350 && player.playbackState != Player.STATE_BUFFERING) {
+        if (player.playbackState == Player.STATE_ENDED && target >= player.duration - 200) {
+            fail("A faixa dublada terminou antes do vídeo.")
+            return
+        }
+        // No corte ou após uma busca, os dois relógios ficam parados durante o reposicionamento.
+        if (player.playbackState == Player.STATE_ENDED || abs(diff) > 150 && player.playbackState != Player.STATE_BUFFERING) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            corrections = if (now - lastCorrection < 2500) corrections + 1 else 1
+            lastCorrection = now
+            if (corrections > 4) { fail("Não foi possível manter o áudio no tempo do vídeo."); return }
+            hold()
             player.seekTo(target)
             return
         }
@@ -137,12 +221,11 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
         when (player.playbackState) {
             Player.STATE_BUFFERING, Player.STATE_IDLE -> {
                 // o dublado ainda carregando: o vídeo espera, para os dois não se separarem
-                if (mainGoing) { holding = true; setMain(false) }
-                player.playWhenReady = true
+                hold()
             }
             Player.STATE_READY -> {
                 if (holding) { holding = false; setMain(true) }
-                player.playWhenReady = true
+                player.playWhenReady = main.isPlaying
                 // diferença pequena: corrige em ~2 s acelerando ou atrasando até 5%
                 val adj = if (abs(diff) < 25) 0.0 else (-diff / 2000.0).coerceIn(-0.05, 0.05)
                 val speed = (r * main.playbackParameters.speed * (1 + adj)).toFloat()
@@ -152,9 +235,18 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
         }
     }
 
+    fun suspendPlayback() {
+        holding = false
+        pauseDub()
+    }
+
     fun release() {
-        ui.removeCallbacks(tick)
-        if (holding) { holding = false; setMain(true) }
+        if (released) return
+        released = true
+        ui.removeCallbacksAndMessages(null)
+        main.removeListener(mainListener)
+        session?.close()
+        session = null
         player.release()
     }
 }

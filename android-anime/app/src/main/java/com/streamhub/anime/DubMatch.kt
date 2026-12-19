@@ -3,7 +3,6 @@ package com.streamhub.anime
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.ln1p
 import kotlin.math.max
 import kotlin.math.min
@@ -71,7 +70,7 @@ object DubMatch {
             fft(re, im)
             for (b in 0 until bands) {
                 var e = 0.0
-                for (i in edge[b] until max(edge[b + 1], edge[b] + 1)) e += hypot(re[i], im[i])
+                for (i in edge[b] until max(edge[b + 1], edge[b] + 1)) e += sqrt(re[i] * re[i] + im[i] * im[i])
                 cur[b] = ln1p(e * 10)
             }
             var f = 0.0
@@ -142,23 +141,48 @@ object DubMatch {
         }
     }
 
+    // Convolução com a amostra invertida. Só usamos os deslocamentos em que ela cabe
+    // inteira: o retorno circular da FFT fica antes do primeiro índice consultado.
+    private fun correlations(a: FloatArray, b: FloatArray, from: Int, to: Int): DoubleArray {
+        val count = to - from + 1
+        val span = count - 1 + a.size
+        if (a.size.toLong() * count < 1_000_000L || span > 131072) {
+            return DoubleArray(count) { k ->
+                var sum = 0.0
+                for (i in a.indices) sum += a[i] * b[from + k + i]
+                sum
+            }
+        }
+        val n = Integer.highestOneBit(span - 1) shl 1
+        val x = DoubleArray(n)
+        val xi = DoubleArray(n)
+        val y = DoubleArray(n)
+        val yi = DoubleArray(n)
+        for (i in a.indices) x[i] = a[a.lastIndex - i].toDouble()
+        for (i in 0 until span) y[i] = b[from + i].toDouble()
+        fft(x, xi)
+        fft(y, yi)
+        for (i in 0 until n) {
+            val real = x[i] * y[i] - xi[i] * yi[i]
+            xi[i] = -(x[i] * yi[i] + xi[i] * y[i])
+            x[i] = real
+        }
+        fft(x, xi)
+        return DoubleArray(count) { x[it + a.lastIndex] / n }
+    }
+
     /** Procura {@code a} dentro de {@code b}, entre as posições {@code from}..{@code to}: {posição com fração, nitidez}. */
     fun locate(a: FloatArray, b: FloatArray, from0: Int, to0: Int): DoubleArray {
         val from = max(0, from0)
         val to = min(b.size - a.size, to0)
         if (a.isEmpty() || to <= from) return doubleArrayOf(0.0, 0.0)
-        val c = DoubleArray(to - from + 1)
+        val c = correlations(a, b, from, to)
         var best = 0
-        for (k in from..to) {
-            var s = 0.0
-            for (i in a.indices) s += a[i] * b[k + i]
-            c[k - from] = s
-            if (s > c[best]) best = k - from
-        }
+        for (i in 1 until c.size) if (c[i] > c[best]) best = i
         var second = 0.0
         for (k in c.indices) if (abs(k - best) > 2 * FPS) second = max(second, c[k])
         val peak = c[best]
-        val sharp = if (second <= 0) (if (peak > 0) 10.0 else 0.0) else peak / second
+        val sharp = if (peak <= 1e-7) 0.0 else if (second <= 0) (if (peak > 0) 10.0 else 0.0) else peak / second
         var frac = 0.0
         if (best > 0 && best < c.size - 1) {
             val l = c[best - 1]

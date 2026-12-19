@@ -119,7 +119,7 @@ class PlayerActivity : ComponentActivity() {
     private var switching = false
     private var panel: EpisodePanel? = null
     /** dublagem de outra fonte tocando junto (dublado sincronizado do app de TV) */
-    private var dub: DubAudio? = null
+    @Volatile private var dub: DubAudio? = null
     /** conferência da fonte (é mesmo o título?): duração e áudio contra uma fonte de nome conferido ("verify" nos args) */
     private var verifyThread: Thread? = null
     @Volatile private var verifyStop = false
@@ -239,6 +239,7 @@ class PlayerActivity : ComponentActivity() {
         if (sw == null) { wantNext = true; finishWithResult(); return }
         if (switching || done) return
         switching = true
+        dub?.suspendPlayback()
         hidePanel()
         exo.pause()
         val label = episodes.firstOrNull { it.key == key }?.label ?: "o próximo episódio"
@@ -412,13 +413,16 @@ class PlayerActivity : ComponentActivity() {
         exo.prepare()
         exo.playWhenReady = true
         if (dubSpec != null) {
-            dub = DubAudio(this, exo, dubSpec, Net.client) { msg ->
+            dub = DubAudio(this, exo, dubSpec, Net.client, onWait = { waiting ->
+                if (waiting) showNotice("Conferindo a dublagem deste trecho…", "syncWait", 0)
+                else if (notice.tag == "syncWait") notice.visibility = View.GONE
+            }) { msg ->
                 dub = null
                 // a dublagem caiu: o vídeo volta a tocar o próprio áudio
                 this.selector?.let { it.parameters = it.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build() }
                 showNotice(msg, "dub", 8000)
             }
-            flash("Dublado sincronizado · ${dub?.name}")
+            flash(if (dub?.checking == true) "Dublagem em análise · ${dub?.name}" else "Dublado sincronizado · ${dub?.name}")
         }
     }
 
@@ -443,6 +447,8 @@ class PlayerActivity : ComponentActivity() {
         verifyThread = Thread {
             try {
                 for (i in 0 until 24) { if (verifyStop) return@Thread; Thread.sleep(500) }
+                // A análise da dublagem já usa os decodificadores e a rede da TV.
+                while (dub?.checking == true) { if (verifyStop) return@Thread; Thread.sleep(500) }
                 val r = SourceVerify.run(url, headers, seconds, list) { verifyStop }
                 ui.post {
                     if (verifyStop || done) return@post
@@ -721,6 +727,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        dub?.suspendPlayback()
         // janelinha fechada no X: encerra e devolve o progresso ao app
         if (inPip || (Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode)) finishWithResult()
         else exo.pause()
@@ -740,7 +747,7 @@ class PlayerActivity : ComponentActivity() {
             .put("verify", verdict ?: JSONObject.NULL)
         setResult(RESULT_OK, Intent().putExtra(RESULT, result.toString()))
         exo.pause()
-        dub?.player?.pause()
+        dub?.suspendPlayback()
         if (torrent) { exo.stop(); Torrents.stopHash(args.optString("torrentHash")) }
         stopVerify()
         finish()

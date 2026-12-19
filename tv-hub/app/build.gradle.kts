@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 16
-        versionName = (findProperty("appVersionName") as String?) ?: "1.12.0"
+        versionCode = 17
+        versionName = (findProperty("appVersionName") as String?) ?: "1.13.0"
     }
     sourceSets["main"].apply {
         assets.srcDirs("src/main/assets", File(anime, "common-assets"))
@@ -79,6 +79,7 @@ android {
 val media3 = "1.5.1"
 val libtorrent = "2.1.0-39"
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.activity:activity-compose:1.9.3")

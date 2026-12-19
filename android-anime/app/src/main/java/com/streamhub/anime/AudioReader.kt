@@ -133,11 +133,16 @@ object AudioReader {
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var lastReport = 0L
+            var shorts = ShortArray(8192)
+            var floats = FloatArray(0)
             while (produced < end) {
                 if (cancelled()) throw CancellationException("leitura cancelada")
+                // Não esperar pela saída enquanto ainda há espaço para enviar o próximo pacote.
+                var fed = false
                 if (!inputDone) {
-                    val i = codec.dequeueInputBuffer(5_000)
+                    val i = codec.dequeueInputBuffer(0)
                     if (i >= 0) {
+                        fed = true
                         val buf = codec.getInputBuffer(i)!!
                         val n = ex.readSampleData(buf, 0)
                         if (n < 0 || length > 0 && ex.sampleTime > ((from + length + 2) * 1e6).toLong()) {
@@ -149,7 +154,7 @@ object AudioReader {
                         }
                     }
                 }
-                val o = codec.dequeueOutputBuffer(info, 5_000)
+                val o = codec.dequeueOutputBuffer(info, if (fed) 0 else 5_000)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     val f = codec.outputFormat
                     rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -166,11 +171,20 @@ object AudioReader {
                     val frames = info.size / (channels * if (float) 4 else 2)
                     val t0 = info.presentationTimeUs / 1e6 - from
                     val step = DubMatch.RATE.toDouble() / rate
-                    val fb = if (float) buf.asFloatBuffer() else null
-                    val sb = if (float) null else buf.asShortBuffer()
+                    val size = frames * channels
+                    if (float) {
+                        if (floats.size < size) floats = FloatArray(size)
+                        buf.asFloatBuffer().get(floats, 0, size)
+                    } else {
+                        if (shorts.size < size) shorts = ShortArray(size)
+                        buf.asShortBuffer().get(shorts, 0, size)
+                    }
+                    val scale = if (float) 1.0 / channels else 1.0 / (32768.0 * channels)
                     for (k in 0 until frames) {
                         var v = 0.0
-                        for (ch in 0 until channels) v += if (fb != null) fb.get(k * channels + ch).toDouble() else sb!!.get(k * channels + ch) / 32768.0
+                        val base = k * channels
+                        if (float) for (ch in 0 until channels) v += floats[base + ch]
+                        else for (ch in 0 until channels) v += shorts[base + ch]
                         val slot = floor(t0 * DubMatch.RATE + k * step).toLong()
                         if (slot < 0 || slot < idx) continue      // antes do começo pedido, ou repetido
                         if (slot != idx) {
@@ -182,7 +196,7 @@ object AudioReader {
                             sum = 0.0
                             cnt = 0
                         }
-                        sum += v / channels
+                        sum += v * scale
                         cnt++
                     }
                     val now = System.currentTimeMillis()
