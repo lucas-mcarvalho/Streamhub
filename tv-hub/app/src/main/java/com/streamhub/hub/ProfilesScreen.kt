@@ -3,6 +3,7 @@ package com.streamhub.hub
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,11 +49,12 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.streamhub.anime.R
 import kotlinx.coroutines.delay
 
-/** Avatar pronto: um bicho ou símbolo sobre um fundo em degradê (desenhado pelo app, sem imagens de terceiros). */
+/** Avatar pronto: um bicho, símbolo ou personagem original sobre um fundo em degradê (sem imagens de terceiros). */
 @Immutable
-data class Avatar(val emoji: String, val from: Color, val to: Color)
+data class Avatar(val emoji: String, val from: Color, val to: Color, val art: Int? = null)
 
 val AVATARS = listOf(
     Avatar("🦊", Color(0xFFF97316), Color(0xFF9A3412)), Avatar("🐼", Color(0xFF64748B), Color(0xFF1E293B)),
@@ -62,6 +65,23 @@ val AVATARS = listOf(
     Avatar("🐱", Color(0xFFFB7185), Color(0xFF9F1239)), Avatar("🐶", Color(0xFFD97706), Color(0xFF78350F)),
     Avatar("🚀", Color(0xFF6366F1), Color(0xFF1E1B4B)), Avatar("👾", Color(0xFF8B5CF6), Color(0xFF3B0764)),
     Avatar("🎮", Color(0xFF0EA5E9), Color(0xFF0C4A6E)), Avatar("⚡", Color(0xFFEAB308), Color(0xFFE50914)),
+    // novos sempre no fim: o perfil guarda a posição nesta lista
+    Avatar("", Color(0xFF5B3FD6), Color(0xFF1E1450), R.drawable.avatar_coruja),
+    Avatar("", Color(0xFF0E7490), Color(0xFF082F49), R.drawable.avatar_cometa),
+    Avatar("", Color(0xFFF59E0B), Color(0xFF7C2D12), R.drawable.avatar_robo),
+    Avatar("", Color(0xFF312E81), Color(0xFF0B1026), R.drawable.avatar_astronauta),
+    Avatar("", Color(0xFF14B8A6), Color(0xFF134E4A), R.drawable.avatar_ninja),
+    Avatar("", Color(0xFF2563EB), Color(0xFF172554), R.drawable.avatar_cavaleiro),
+    Avatar("", Color(0xFFDC2626), Color(0xFF450A0A), R.drawable.avatar_pirata),
+    Avatar("", Color(0xFFDB2777), Color(0xFF4A044E), R.drawable.avatar_maga),
+    Avatar("", Color(0xFF7F1D1D), Color(0xFF1C0A0A), R.drawable.avatar_vampiro),
+    Avatar("", Color(0xFF0284C7), Color(0xFF0C2E4E), R.drawable.avatar_viking),
+    Avatar("", Color(0xFF84CC16), Color(0xFF1A2E05), R.drawable.avatar_alien),
+    Avatar("", Color(0xFFEA580C), Color(0xFF431407), R.drawable.avatar_samurai),
+    Avatar("", Color(0xFF4F46E5), Color(0xFF111033), R.drawable.avatar_fantasma),
+    Avatar("", Color(0xFFCA8A04), Color(0xFF3F2A04), R.drawable.avatar_mumia),
+    Avatar("", Color(0xFF0F766E), Color(0xFF052E2B), R.drawable.avatar_detetive),
+    Avatar("", Color(0xFF7C3AED), Color(0xFF1E0B3B), R.drawable.avatar_abobora),
 )
 
 @Composable
@@ -70,7 +90,10 @@ fun AvatarView(index: Int, size: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(Brush.linearGradient(listOf(a.from, a.to))),
         contentAlignment = Alignment.Center,
-    ) { Text(a.emoji, fontSize = (size.value * 0.5f).sp) }
+    ) {
+        if (a.art != null) Image(painterResource(a.art), null, Modifier.fillMaxSize())
+        else Text(a.emoji, fontSize = (size.value * 0.5f).sp)
+    }
 }
 
 /** Entra no perfil e abre a tela inicial dele. */
@@ -194,20 +217,20 @@ private fun ProfileEditor(start: Profile, isNew: Boolean, onDone: (Profile?) -> 
         Spacer(Modifier.height(18.dp))
         Text("Escolha um avatar", style = MaterialTheme.typography.titleSmall, color = C.muted)
         Spacer(Modifier.height(10.dp))
-        for (row in AVATARS.indices.chunked(8)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+        for (row in AVATARS.indices.chunked(11)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 9.dp)) {
                 for (i in row) {
                     Surface(
                         onClick = { avatar = i },
-                        modifier = Modifier.size(58.dp).then(if (i == 0) Modifier.focusRequester(firstAvatar) else Modifier),
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+                        modifier = Modifier.size(44.dp).then(if (i == 0) Modifier.focusRequester(firstAvatar) else Modifier),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(11.dp)),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
                         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
                         border = ClickableSurfaceDefaults.border(
-                            border = if (i == avatar) Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(14.dp)) else Border.None,
-                            focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(14.dp)),
+                            border = if (i == avatar) Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(11.dp)) else Border.None,
+                            focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(11.dp)),
                         ),
-                    ) { AvatarView(i, 58.dp) }
+                    ) { AvatarView(i, 44.dp) }
                 }
             }
         }

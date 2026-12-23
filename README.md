@@ -152,15 +152,6 @@ Acesse **http://localhost:5173** e entre com `APP_ADMIN_USER` / `APP_ADMIN_PASSW
 3. Em **Armazenamento**, confira as pastas de destino. Na primeira execução, o backend registra sozinho as pastas `Animes`, `Series`/`Séries` e `Filmes`/`Movies` encontradas até dois níveis abaixo de `/media`, `/hd1` e `/disks`.
 4. Abra um título, use **Buscar downloads** e clique em **Baixar**.
 
-## App para Android TV
-
-O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remoto. O servidor continua sendo o PC: o app só encontra o StreamHub na rede e o abre.
-
-- **Instalar:** compile com `cd android-tv && ./gradlew assembleRelease` (gera `app/build/outputs/apk/release/app-release.apk`), copie para um pendrive e instale na TV por um gerenciador de arquivos (permita "fontes desconhecidas").
-- **Conexão:** na primeira vez, o app varre a rede da TV procurando a porta 5173 e confirma em `/api/system/status`. O endereço fica salvo; se o IP do PC mudar, ele procura de novo sozinho. Também dá para digitar o IP. Para trocar de servidor, use o botão **Menu** do controle ou **Configurações > Trocar servidor**.
-- **Controle remoto:** as setas andam entre os itens, **OK** abre e **Voltar** volta uma tela. No player, com os controles escondidos: ←/→ = ±10 s, OK = pausar, ↑/↓ = mostrar os controles; as teclas de mídia do controle também funcionam.
-- O login fica salvo na TV. Para testar o modo TV no navegador do PC, abra `http://localhost:5173/?tv=1` (e `?tv=0` para desligar).
-
 ## App de anime para celular
 
 `anime-app/` (React) + `android-anime/` (Kotlin) geram o **StreamHub Anime**, um APK **independente**: não precisa do servidor, nem do PC ligado. Só anime: links diretos dos addons e torrents tocados no próprio celular, sem guardar nada.
@@ -203,7 +194,7 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 
 ## StreamHub TV (filmes, séries e animes na TV)
 
-`tv-hub/` gera o **StreamHub TV**: filmes, séries e animes num app só, feito para Android TV e controle remoto. Como os apps de celular, é **independente**: não precisa do servidor nem do PC ligado. Não confundir com o app de `android-tv/`, que só abre o StreamHub do PC na TV.
+`tv-hub/` gera o **StreamHub TV**: filmes, séries e animes num app só, feito para Android TV e controle remoto. Como os apps de celular, é **independente**: não precisa do servidor nem do PC ligado.
 
 - **Gerar o APK:** `./scripts/build-tv-apk.sh`. Sai em `tv-hub/dist/StreamHub-TV.apk`. Usa a chave de assinatura do app de anime (`android-anime/keystore/`). Instale na TV por um pendrive e um gerenciador de arquivos (permita "fontes desconhecidas").
 - **Interface nativa:** Compose for TV (`com.streamhub.hub`), sem página web dentro do app. Para ficar fluida mesmo em TV box simples:
@@ -217,6 +208,7 @@ O app em `android-tv/` mostra a mesma interface na TV, adaptada ao controle remo
 - Em **Ajustes → Aparência → Interface da tela inicial**, escolha o menu lateral, as abas no topo, a Nebulosa ou **E — Cinema**. O Cinema tem busca central, miniaturas de destaque e Top 10. Ao descer, o catálogo se expande. Instalações novas começam nesse visual.
 - Na **Busca**, use as setas e OK para digitar no teclado do app. Os resultados aparecem ao lado. **ÁÇ** abre os acentos, **Aa** muda a caixa e **#+=** mostra símbolos. Em perfis e ajustes, selecione o campo para abrir o mesmo teclado.
 - Em **Ajustes → Aparência → Tema de fundo**, escolha Branco, Escuro, Preto, Preto (AMOLED) ou Automático. O automático acompanha o modo claro ou escuro do Android TV. A escolha vale para o perfil atual em todas as interfaces.
+- A **tela de fontes** tem dois visuais em **Ajustes → Aparência → Tela de fontes**: **Painel** (padrão), com o título sobre a arte à esquerda e um painel com os addons em abas à direita, e **Clássica**, com os filtros à esquerda. No Painel, ←/→ trocam de addon sem sair da lista.
 - **Retomar na mesma fonte** fica em **Ajustes → Reprodução**. Depois de assistir a um filme ou episódio com a opção ligada, o app procura a mesma fonte ao voltar, inclusive a faixa de outra fonte usada na sincronização. Se a opção não estiver disponível, a lista abre para escolha manual. Para trocar, use **Escolher outra fonte** nos detalhes.
 - Para testar no computador, execute `./tv-hub/testar-tv.sh` com o SDK Android e a imagem Android TV 34 x86 instalados. Ele executa os testes, gera o APK sem os addons pessoais e tenta abrir o app no emulador `StreamHubTV`. Para instalar o APK pronto em `tv-hub/dist` sem recompilar, use `./tv-hub/testar-tv.sh --instalar`.
 - **Recomendações no Início:** "Recomendados para você" e "Porque você assistiu …", a partir do histórico. Animes usam as recomendações da AniList; filmes e séries, os gêneros do título no catálogo do TMDB (mais gêneros em comum primeiro). O que já foi visto ou está na lista não volta.

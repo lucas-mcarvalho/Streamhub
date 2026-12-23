@@ -149,6 +149,12 @@ fun SettingsTab(section: String? = null) {
                         "Escolha a cor de fundo deste perfil ou acompanhe o tema da TV.") { dialog = Dlg.Theme }
                 }
                 item {
+                    SettingRow("Tela de fontes", SourcesLayout.from(s.sources).title, "set:sources",
+                        "Painel: addons em abas e a descrição completa de cada fonte. Clássica: filtros à esquerda e lista compacta.") {
+                        Store.update { it.copy(sources = SourcesLayout.from(it.sources).next().id) }
+                    }
+                }
+                item {
                     SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Menta", "set:accent") {
                         val i = ACCENTS.indexOfFirst { it.id == s.accent }
                         Store.update { it.copy(accent = ACCENTS[(i + 1) % ACCENTS.size].id) }

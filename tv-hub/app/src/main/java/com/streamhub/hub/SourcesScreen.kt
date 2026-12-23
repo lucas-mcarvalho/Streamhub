@@ -85,6 +85,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
     var tb by remember { mutableStateOf<Set<String>>(emptySet()) }
     var tbChecked by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(Filter.ALL) }
+    var addon by remember { mutableStateOf<String?>(null) }   // aba escolhida no Painel (null = todas)
     var round by remember { mutableStateOf(0) }
     val starter = remember { Starter(ctx) }
     val settings = Store.settings
@@ -114,7 +115,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
     val wanted = remember { if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet() }
     val playable = all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
     val shown = playable.filter {
-        filter.matches(it, instant(it))
+        (addon == null || it.addonUrl == addon) && filter.matches(it, instant(it))
     }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) - if (bad(it)) 1000 else 0 }.thenByDescending { it.sizeBytes ?: 0L })
     // dublado sincronizado: a imagem de uma fonte boa sem dublagem com o áudio de uma dublada (link direto)
     val dubs = DubAnalyzer.candidates(playable.filter { !bad(it) })
@@ -168,6 +169,52 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
 
     BackHandler(starter.phase != null) { starter.cancel() }
 
+    val markWrong: ((Source) -> Unit)? = if (expect == null) null else ({ s ->
+        val id = SourceMatch.ident(s)
+        SourceMatch.mark(ctx.video, id, if (marks[id] == "bad") null else "bad")
+        marks = SourceMatch.marks(ctx.video)
+    })
+    fun play(s: Source) = starter.start(s, instant(s), dubs = if (filter == Filter.SYNC) dubs else emptyList(),
+        refs = SourceMatch.references(s, playable, expect, marks))
+
+    if (SourcesLayout.from(settings.sources) == SourcesLayout.PANEL) {
+        val tabs = listOf<String?>(null) + addons.map { it.url }
+        val addonTabs = listOf(SourceTab("all", "Todas", addon == null) { addon = null }) + addons.map { a ->
+            val r = results[a.url]
+            SourceTab(a.url, a.name, addon == a.url, when {
+                r == null -> SourceTab.State.LOADING
+                r.error != null -> SourceTab.State.FAILED
+                else -> SourceTab.State.READY
+            }) { addon = a.url }
+        }
+        // os filtros do StreamHub vêm depois dos addons e só quando há fonte assim; OK de novo desliga
+        val filterTabs = listOf(Filter.DUB, Filter.SYNC, Filter.TB, Filter.K4, Filter.FHD, Filter.HDR).filter { f ->
+            filter == f || (if (f == Filter.SYNC) dubs.isNotEmpty() else true) && playable.any { f.matches(it, instant(it)) }
+        }.map { f -> SourceTab("filter:${f.name}", f.label, filter == f) { filter = if (filter == f) Filter.ALL else f } }
+        val waiting = if (addon == null) pending.isNotEmpty() else addon !in results
+        SourcesPanel(
+            ctx, shown.map { SourceLine(it, instant(it), checks[it.key], filter == Filter.SYNC) }, addonTabs, filterTabs,
+            logos = remember { addons.associate { it.url to it.manifest.str("logo") } },
+            empty = when {
+                addons.isEmpty() -> "Nenhum addon de fontes ativo: veja Ajustes → Addons"
+                waiting -> "Procurando fontes…"
+                results[addon ?: ""]?.error != null -> "Este addon está fora do ar agora."
+                filter != Filter.ALL -> "Nenhuma fonte com esse filtro."
+                addon != null -> "Este addon não encontrou fontes."
+                else -> "Os addons não encontraram fontes para ${if (ctx.episode != null) "este episódio" else "este título"}."
+            },
+            notice = when {
+                unavailable -> "A opção anterior não está disponível. Escolha outra fonte."
+                filter == Filter.SYNC -> "A imagem da fonte escolhida com o áudio dublado de ${dubs.firstOrNull()?.addon ?: "uma fonte dublada"}."
+                else -> null
+            },
+            busy = pending.isNotEmpty(), refresh = { round++ }, step = { addon = neighborTab(tabs, addon, it) },
+            mark = markWrong, play = ::play,
+        )
+        starter.phase?.let { p -> StartDialog(p, starter, ctx) }
+        return
+    }
+
     Box(Modifier.fillMaxSize().background(C.base)) {
         if (cinemaEnabled) CinemaBackdrop(ctx.item.backdrop ?: ctx.thumb) else Backdrop(ctx.item.backdrop ?: ctx.thumb)
         Row(Modifier.fillMaxSize().padding(top = 36.dp)) {
@@ -217,13 +264,7 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
                             items(shown, key = { it.key }, contentType = { "source" }) { s ->
                                 val sync = filter == Filter.SYNC
                                 SourceRow(s, instant(s), wantEpisode = ctx.episode != null, first = s.key == shown.first().key, sync = sync, check = checks[s.key],
-                                    onLongClick = if (expect == null) null else ({
-                                        val id = SourceMatch.ident(s)
-                                        SourceMatch.mark(ctx.video, id, if (marks[id] == "bad") null else "bad")
-                                        marks = SourceMatch.marks(ctx.video)
-                                    })) {
-                                    starter.start(s, instant(s), dubs = if (sync) dubs else emptyList(), refs = SourceMatch.references(s, playable, expect, marks))
-                                }
+                                    onLongClick = markWrong?.let { m -> { m(s) } }) { play(s) }
                             }
                         }
                     }

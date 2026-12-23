@@ -30,12 +30,14 @@ data class Settings(
     val panelMist: Boolean = true,
     val reuseSource: Boolean = true,
     val theme: String = "",
+    /** Identificador de SourcesLayout (a tela de escolher a fonte). */
+    val sources: String = SourcesLayout.PANEL.id,
 ) {
     fun dub(kind: Kind) = (if (kind == Kind.ANIME) audioAnime else audioVideo) == "dub"
 
     fun toJson(): JSONObject = JSONObject().put("audioVideo", audioVideo).put("audioAnime", audioAnime).put("autoNext", autoNext)
         .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate).put("ui", ui)
-        .put("panelColumns", panelColumns).put("panelClock", panelClock).put("panelMist", panelMist).put("reuseSource", reuseSource).put("theme", theme)
+        .put("panelColumns", panelColumns).put("panelClock", panelClock).put("panelMist", panelMist).put("reuseSource", reuseSource).put("theme", theme).put("sources", sources)
 
     companion object {
         fun from(o: JSONObject?): Settings {
@@ -47,6 +49,7 @@ data class Settings(
                 o.optString("accent", d.accent), o.optBoolean("translate", d.translate), o.optString("ui", d.ui),
                 o.optInt("panelColumns", d.panelColumns).takeIf { it in 5..8 } ?: d.panelColumns,
                 o.optBoolean("panelClock", d.panelClock), o.optBoolean("panelMist", d.panelMist), o.optBoolean("reuseSource", d.reuseSource), o.optString("theme", d.theme),
+                o.optString("sources", d.sources),
             )
         }
     }

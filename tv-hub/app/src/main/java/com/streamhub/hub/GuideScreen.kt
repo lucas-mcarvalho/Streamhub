@@ -94,11 +94,11 @@ private val TOPICS = listOf(
         "Animes parecidos" to "no fim da tela.",
     )),
     Topic("Fontes e player", "Escolher de onde assistir", listOf(
-        "Fontes" to "os addons são consultados ao mesmo tempo; “Consultando” mostra quem ainda não respondeu.",
-        "Filtros" to "Todas, Dublado, Português, ⚡ TorBox e 1080p ou mais.",
+        "Fontes" to "os addons são consultados ao mesmo tempo, e a melhor fonte aparece primeiro. No visual Painel, ← e → trocam de addon sem sair da lista. O visual muda em Ajustes → Aparência → Tela de fontes.",
+        "Filtros" to "Dublado, ⚡ TorBox, 4K e outros. No Painel ficam depois das abas dos addons; na clássica, à esquerda.",
         "Dublado sincronizado" to "Escolha uma fonte de imagem. O vídeo abre dublado assim que a TV acha o ponto da dublagem; o resto do episódio é conferido enquanto você assiste, e a dublagem se ajusta sozinha onde uma versão tem cenas a mais.",
         "Selos" to "Dublado e Legenda PT indicam o português da fonte.",
-        "Consultar de novo" to "use se veio pouca coisa ou um addon estava fora do ar.",
+        "Consultar de novo" to "(ou ↻ Atualizar) use se veio pouca coisa ou um addon estava fora do ar.",
         "Torrent" to "a TV baixa enquanto você assiste; “Abrir já” não espera o começo terminar de carregar.",
     )),
     Topic("Minha lista e Histórico", "O que você guardou e já viu", listOf(
