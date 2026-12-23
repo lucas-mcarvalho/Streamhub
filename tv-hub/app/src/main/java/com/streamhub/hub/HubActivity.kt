@@ -112,7 +112,7 @@ private fun HubPage(entry: Entry) {
             Screen.Home -> HomeScreen()
             is Screen.Title -> TitleScreen(s.item, s.resume)
             is Screen.Anime -> AnimeScreen(s.item, s.resume)
-            is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon)
+            is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon, s.resumeLast)
             is Screen.Category -> CategoryScreen(s.kind, s.genre)
             Screen.Guide -> GuideScreen()
         }

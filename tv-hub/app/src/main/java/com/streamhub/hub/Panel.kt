@@ -35,25 +35,26 @@ import java.util.Locale
 import kotlin.random.Random
 
 internal val panelEnabled get() = Store.settings.ui == HomeLayout.PANEL.id
-internal val PanelSurface = Color(0xF019191D)
-internal val PanelSelected = Color(0xFF303036)
-private val Ink = Color(0xFF0B0B0E)
 
 // Padrão estático calculado uma vez por tamanho de tela, sem animação contínua na TV.
-internal fun Modifier.nightSky(mist: Boolean): Modifier = background(Ink).drawWithCache {
-    val random = Random(81)
-    val stars = List(116) { Offset(random.nextFloat() * size.width, random.nextFloat() * size.height) }
-    val clouds = List(32) {
-        val x = random.nextFloat()
-        val y = .53f - x * .52f + (random.nextFloat() - .5f) * .48f
-        val center = Offset(x * size.width, y * size.height)
-        val radius = (.06f + random.nextFloat() * .23f) * size.height
-        Triple(center, radius, Brush.radialGradient(listOf(Color(0x136F7386), Color.Transparent), center, radius))
-    }
-    onDrawBehind {
-        if (mist) {
+@Composable
+internal fun Modifier.nightSky(mist: Boolean): Modifier {
+    val colors = C
+    val base = background(colors.base)
+    if (!mist || colors.amoled) return base
+    return base.drawWithCache {
+        val random = Random(81)
+        val stars = List(116) { Offset(random.nextFloat() * size.width, random.nextFloat() * size.height) }
+        val clouds = List(32) {
+            val x = random.nextFloat()
+            val y = .53f - x * .52f + (random.nextFloat() - .5f) * .48f
+            val center = Offset(x * size.width, y * size.height)
+            val radius = (.06f + random.nextFloat() * .23f) * size.height
+            Triple(center, radius, Brush.radialGradient(listOf(Color(0x136F7386), Color.Transparent), center, radius))
+        }
+        onDrawBehind {
             clouds.forEach { (center, r, brush) -> drawCircle(brush, r, center) }
-            stars.forEachIndexed { i, p -> drawCircle(Color.White.copy(.14f), if (i % 8 == 0) 1.dp.toPx() else .48.dp.toPx(), p) }
+            stars.forEachIndexed { i, p -> drawCircle(colors.fg.copy(.14f), if (i % 8 == 0) 1.dp.toPx() else .48.dp.toPx(), p) }
         }
     }
 }
@@ -65,10 +66,10 @@ private fun PanelButton(label: String, selected: Boolean, modifier: Modifier, on
     Surface(onClick = onClick, modifier = modifier.fillMaxWidth().height(33.dp),
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, Color.White), shape = shape)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, C.fg), shape = shape)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) PanelSelected else Color.Transparent, focusedContainerColor = PanelSelected,
-            contentColor = if (selected) Color.White else Color(0xFFBEBEC6), focusedContentColor = Color.White,
+            containerColor = if (selected) C.surface2 else Color.Transparent, focusedContainerColor = C.surface2,
+            contentColor = if (selected) C.fg else C.muted, focusedContentColor = C.fg,
         )) {
         Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -85,7 +86,7 @@ internal fun PanelHome(focus: Map<Int, FocusRequester>, onContent: (Boolean) -> 
     val selected = e.tab
     val menu = remember { NAV.sortedBy { when (it.tab) { 4 -> 7; 7 -> 8; else -> it.tab } } }
     Row(Modifier.fillMaxSize().nightSky(Store.settings.panelMist)) {
-        Column(Modifier.width(138.dp).fillMaxHeight().background(Color(0xEE121214)).focusGroup()
+        Column(Modifier.width(138.dp).fillMaxHeight().background(C.surface.copy(.96f)).focusGroup()
             .padding(horizontal = 9.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PanelButton("StreamHub", false, Modifier.focusMemory("nav:profile"), { Nav.push(Screen.Profiles) }) {
                 AvatarView(Store.profile.avatar, 21.dp)
@@ -148,7 +149,7 @@ private fun Groups(tab: Int, groups: List<Group>, current: Group) {
                 .onFocusChanged { if (it.isFocused) select() }, { select() })
         }
     }
-    Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(.12f)))
+    Box(Modifier.width(1.dp).fillMaxHeight().background(C.line))
 }
 
 @Composable
@@ -239,9 +240,9 @@ private fun PanelGrid(id: String, titles: List<Item>, data: RowData?, resume: Bo
                 onLongClick = if (resume) ({ Store.removeProgress(item.ref) }) else null,
                 modifier = Modifier.fillMaxWidth().aspectRatio(.68f).focusMemory("poster:$id:${item.ref}")
                     .onFocusChanged { if (it.isFocused && index >= titles.size - columns * 2) data?.more() },
-                colors = CardDefaults.colors(containerColor = PanelSelected), shape = CardDefaults.shape(shape),
+                colors = CardDefaults.colors(containerColor = C.surface2), shape = CardDefaults.shape(shape),
                 scale = CardDefaults.scale(focusedScale = 1.045f),
-                border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = shape))) {
+                border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = shape))) {
                 Box(Modifier.fillMaxSize()) {
                     Img(item.poster ?: item.backdrop, 124.dp, 186.dp, Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.42f to Color.Transparent, 1f to Color.Black.copy(.96f))))
@@ -266,17 +267,17 @@ internal fun PanelEpisode(key: String, image: String?, title: String, overview: 
         .onFocusChanged { if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, Color.White), shape = shape)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF222226), focusedContainerColor = PanelSelected,
-            contentColor = Color.White, focusedContentColor = Color.White)) {
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, C.fg), shape = shape)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = C.base, focusedContainerColor = C.surface2,
+            contentColor = C.fg, focusedContentColor = C.fg)) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(94.dp, 53.dp).background(Ink)) {
+            Box(Modifier.size(94.dp, 53.dp).background(C.surface)) {
                 Img(image, 94.dp, 53.dp, Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!overview.isNullOrBlank()) Text(overview, style = MaterialTheme.typography.bodySmall,
-                    color = Color.LightGray, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    color = C.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (meta.isNotBlank() || watched) Text(if (watched) "✓ Visto" else meta, style = MaterialTheme.typography.labelMedium)
         }

@@ -3,6 +3,10 @@ package com.streamhub.hub
 import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,7 +61,7 @@ fun SettingRow(label: String, value: String?, key: String, hint: String? = null,
         modifier = Modifier.fillMaxWidth().focusMemory(key, first),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = if (panelEnabled) PanelSurface else C.surface, focusedContainerColor = if (panelEnabled) PanelSelected else C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
+        colors = ClickableSurfaceDefaults.colors(containerColor = C.surface, focusedContainerColor = C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, if (panelEnabled) C.fg else MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -72,6 +76,7 @@ fun SettingRow(label: String, value: String?, key: String, hint: String? = null,
 
 private sealed interface Dlg {
     data object Layout : Dlg
+    data object Theme : Dlg
     data object TorBoxKey : Dlg
     data object OmdbKey : Dlg
     data object AddAddon : Dlg
@@ -116,6 +121,12 @@ fun SettingsTab(section: String? = null) {
                         Store.update { it.copy(audioAnime = if (it.audioAnime == "dub") "sub" else "dub") }
                     }
                 }
+                item {
+                    SettingRow("Retomar na mesma fonte", yn(s.reuseSource), "set:reuseSource",
+                        "Ao voltar ao filme ou episódio, tenta a mesma fonte e dublagem. Se não encontrar, mostra as opções.") {
+                        Store.update { it.copy(reuseSource = !it.reuseSource) }
+                    }
+                }
                 item { SettingRow("Próximo episódio automático", yn(s.autoNext), "set:autoNext", "Ao terminar, abre o seguinte com o mesmo addon") { Store.update { it.copy(autoNext = !it.autoNext) } } }
                 item { SettingRow("Pular abertura dos animes sozinho", yn(s.autoSkip), "set:autoSkip", "Com os tempos do AniSkip; sem isso aparece o botão \"Pular abertura\"") { Store.update { it.copy(autoSkip = !it.autoSkip) } } }
                 item { SettingRow("Fontes de torrent", if (s.torrents) "Ligadas" else "Desligadas", "set:torrents", "Torrents tocam pela própria TV, baixando enquanto você assiste (os do TorBox tocam sempre)") { Store.update { it.copy(torrents = !it.torrents) } } }
@@ -135,6 +146,10 @@ fun SettingsTab(section: String? = null) {
                     }
                 }
                 item {
+                    SettingRow("Tema de fundo", Background.from(s.theme, s.ui).label, "set:theme",
+                        "Escolha a cor de fundo deste perfil ou acompanhe o tema da TV.") { dialog = Dlg.Theme }
+                }
+                item {
                     SettingRow("Cor de destaque", ACCENTS.firstOrNull { it.id == s.accent }?.name ?: "Menta", "set:accent") {
                         val i = ACCENTS.indexOfFirst { it.id == s.accent }
                         Store.update { it.copy(accent = ACCENTS[(i + 1) % ACCENTS.size].id) }
@@ -146,7 +161,7 @@ fun SettingsTab(section: String? = null) {
                         Store.update { it.copy(panelColumns = if (it.panelColumns >= 8) 5 else it.panelColumns + 1) }
                     } }
                     item { SettingRow("Relógio", yn(s.panelClock), "set:clock") { Store.update { it.copy(panelClock = !it.panelClock) } } }
-                    item { SettingRow("Fundo", if (s.panelMist) "Nebulosa" else "Liso", "set:mist") { Store.update { it.copy(panelMist = !it.panelMist) } } }
+                    item { SettingRow("Efeito de fundo", if (s.panelMist) "Nebulosa" else "Liso", "set:mist") { Store.update { it.copy(panelMist = !it.panelMist) } } }
                 }
             }
             if (section == null || section == "TorBox") {
@@ -221,6 +236,10 @@ fun SettingsTab(section: String? = null) {
     }
 
     when (val d = dialog) {
+        Dlg.Theme -> BackgroundPicker(Background.from(s.theme, s.ui), onClose = { dialog = null }) {
+            Store.update { old -> old.copy(theme = it.id) }
+            dialog = null
+        }
         Dlg.Layout -> LayoutPicker(HomeLayout.from(s.ui), onClose = { dialog = null }) { layout ->
             dialog = null
             if (layout.id != s.ui) {
@@ -250,7 +269,7 @@ fun TvDialog(title: String, onClose: () -> Unit, content: @Composable () -> Unit
 }
 
 @Composable
-private fun firstFocus(): FocusRequester {
+internal fun firstFocus(): FocusRequester {
     val f = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { f.requestFocus() } }
     return f
@@ -449,6 +468,43 @@ private fun LayoutPicker(current: HomeLayout, onClose: () -> Unit, choose: (Home
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun BackgroundPicker(current: Background, onClose: () -> Unit, choose: (Background) -> Unit) {
+    TvDialog("Tema de fundo", onClose) {
+        val focus = firstFocus()
+        val darkSystem = isSystemInDarkTheme()
+        Background.entries.forEach { mode ->
+            val colors = palette(mode, darkSystem)
+            val selected = mode == current
+            val shape = RoundedCornerShape(9.dp)
+            Surface(
+                onClick = { choose(mode) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .then(if (selected) Modifier.focusRequester(focus) else Modifier),
+                shape = ClickableSurfaceDefaults.shape(shape),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = Border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = shape)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = C.base, focusedContainerColor = C.surface2,
+                    contentColor = C.fg, focusedContentColor = C.fg),
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.size(72.dp, 41.dp).clip(shape).background(colors.base).border(1.dp, C.line, shape),
+                        contentAlignment = Alignment.Center) {
+                        Text("Aa", color = colors.fg, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                        Text(mode.hint, color = C.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (selected) Text("✓ Em uso", color = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
     }
 }

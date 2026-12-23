@@ -25,11 +25,15 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 18
-        versionName = (findProperty("appVersionName") as String?) ?: "1.14.0"
+        versionCode = 19
+        versionName = (findProperty("appVersionName") as String?) ?: "1.15.0"
     }
     sourceSets["main"].apply {
-        assets.srcDirs("src/main/assets", File(anime, "common-assets"))
+        if (project.findProperty("publicApk") == "true") {
+            assets.setSrcDirs(listOf(File(anime, "common-assets")))
+        } else {
+            assets.srcDirs("src/main/assets", File(anime, "common-assets"))
+        }
         java.srcDir(File(anime, "app/src/main/java"))
         res.srcDirs(File(anime, "app/src/main/res"), "src/main/res")
     }

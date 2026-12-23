@@ -84,7 +84,7 @@ fun CastRow(people: List<Person>) {
                     Card(
                         onClick = {}, modifier = Modifier.size(96.dp).focusMemory("cast:$i"),
                         shape = CardDefaults.shape(CircleShape), scale = CardDefaults.scale(focusedScale = 1.1f),
-                        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CircleShape)),
+                        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = CircleShape)),
                         colors = CardDefaults.colors(containerColor = C.surface2),
                     ) {
                         Box(Modifier.fillMaxSize()) {

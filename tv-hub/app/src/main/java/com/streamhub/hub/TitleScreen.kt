@@ -59,13 +59,13 @@ import java.util.Locale
 @Composable
 fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
     val panel = panelEnabled
-    Box(Modifier.fillMaxSize().background(if (panel) PanelSurface else C.base)) {
+    Box(Modifier.fillMaxSize().background(if (panel) C.surface else C.base)) {
         if (panel) {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
                 Img(backdrop, 720.dp, 200.dp, Modifier.fillMaxSize(), fade = true)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x990F0F12), Color(0xFF19191D)))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.surface.copy(if (C.light) .88f else .64f), C.surface))))
             }
-        } else Backdrop(backdrop)
+        } else if (cinemaEnabled) CinemaBackdrop(backdrop) else Backdrop(backdrop)
         // aqui a rolagem é a padrão (só o necessário): o cabeçalho fica inteiro na tela enquanto o foco está nos botões
         LazyColumn(state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = if (panel) 24.dp else 48.dp, bottom = 80.dp), content = content)
         if (panel) IconButton(onClick = { Nav.pop() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
@@ -86,7 +86,7 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Img(item.poster, 92.dp, 138.dp, Modifier.size(92.dp, 138.dp).clip(RoundedCornerShape(8.dp)))
                 Column(Modifier.weight(1f).padding(end = 26.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.headlineSmall, color = Color.White,
+                    Text(item.title, style = MaterialTheme.typography.headlineSmall, color = C.fg,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))
                     MetaLine(item, extra, rt)
@@ -101,7 +101,7 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
         return
     }
     Column(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { kotlinx.coroutines.delay(120); list.animateScrollToItem(0) } }.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
-        if (logo != null) {
+        if (logo != null && !C.light) {
             Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false, alignStart = true)
         } else {
             Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -234,8 +234,9 @@ fun TitleScreen(base: Item, resume: Boolean) {
     val series = base.kind == Kind.SERIES
     // "Continuar assistindo": abre direto as fontes do episódio
     LaunchedEffect(m, resume) {
-        if (resume && m != null && e.focus == null) {
-            if (!series) Nav.push(Screen.Sources(ctxFor(null))) else nextUp?.let { Nav.push(Screen.Sources(ctxFor(it))) }
+        if (resume && m != null && !e.resumeConsumed) {
+            e.resumeConsumed = true
+            if (!series) watch(ctxFor(null)) else nextUp?.let { watch(ctxFor(it)) }
         }
     }
     // fontes buscadas de antemão: o próximo episódio ao abrir; o episódio em foco, quando o foco para nele
@@ -254,8 +255,8 @@ fun TitleScreen(base: Item, resume: Boolean) {
                     m == null -> Text("Carregando…", color = C.muted)
                     !series -> {
                         val pos = Store.position(base.ref, 0)
-                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else "Assistir", "play", primary = true, first = true) {
-                            Nav.push(Screen.Sources(ctxFor(null)))
+                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else if (progress?.finished == true) "Assistir novamente" else "Assistir", "play", primary = true, first = true) {
+                            watch(ctxFor(null))
                         }
                         ListButton(item)
                     }
@@ -263,13 +264,17 @@ fun TitleScreen(base: Item, resume: Boolean) {
                         if (nextUp != null) {
                             val started = progress != null
                             IconButtonText(Icons.Default.PlayArrow, (if (started) "Continuar " else "Assistir ") + "T${nextUp.season}:E${nextUp.episode}", "play", primary = true, first = true) {
-                                Nav.push(Screen.Sources(ctxFor(nextUp)))
+                                watch(ctxFor(nextUp))
                             }
                         }
                         ListButton(item)
                     }
                 }
             }
+        }
+        if (m != null && (!series || nextUp != null)) {
+            val target = if (series) nextUp else null
+            if (hasSavedSource(base.ref, target?.key ?: 0)) item("sources") { ChangeSource { ctxFor(target) } }
         }
         if (series && episodes.isNotEmpty()) {
             item("seasons") {
@@ -288,7 +293,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
                     PanelEpisode("ep:${ep.key}", ep.thumb ?: item.backdrop, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
                         ep.overview, if (ep.aired) date.orEmpty() else "Estreia ${date ?: "em breve"}",
                         ep.key in watched, ep.aired, onFocus = { focusedEp = ep }) {
-                        if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep)))
+                        if (ep.aired) watch(ctxFor(ep))
                     }
                 }
             } else item("episodes:$season") {
@@ -314,7 +319,7 @@ fun TitleScreen(base: Item, resume: Boolean) {
                                     if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else dateBr(ep.released),
                                     "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
                                     onFocus = { focusedEp = ep },
-                                ) { if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep))) }
+                                ) { if (ep.aired) watch(ctxFor(ep)) }
                             }
                         }
                     }

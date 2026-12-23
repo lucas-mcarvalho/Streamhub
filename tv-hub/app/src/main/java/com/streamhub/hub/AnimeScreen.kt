@@ -84,7 +84,10 @@ fun AnimeScreen(base: Item, resume: Boolean) {
 
     val e = LocalEntry.current
     LaunchedEffect(an, m, resume) {
-        if (resume && an != null && m != null && e.focus == null) ctxFor(if (an.movie) null else nextUp)?.let { Nav.push(Screen.Sources(it)) }
+        if (resume && an != null && m != null && !e.resumeConsumed) {
+            e.resumeConsumed = true
+            ctxFor(if (an.movie) null else nextUp)?.let { watch(it) }
+        }
     }
     // blocos de 50 episódios; nas séries enormes (One Piece), de 100
     val PAGE = if (total > 300) 100 else 50
@@ -102,19 +105,22 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                     an == null || m == null -> Text("Carregando…", color = C.muted)
                     an.movie -> {
                         val pos = Store.position(base.ref, 0)
-                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else "Assistir", "play", primary = true, first = true) {
-                            ctxFor(null)?.let { Nav.push(Screen.Sources(it)) }
+                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else if (progress?.finished == true) "Assistir novamente" else "Assistir", "play", primary = true, first = true) {
+                            ctxFor(null)?.let { watch(it) }
                         }
                         ListButton(item)
                     }
                     else -> {
                         if (total > 0) IconButtonText(Icons.Default.PlayArrow, (if (progress != null) "Continuar " else "Assistir ") + "episódio $nextUp", "play", primary = true, first = true) {
-                            ctxFor(nextUp)?.let { Nav.push(Screen.Sources(it)) }
+                            ctxFor(nextUp)?.let { watch(it) }
                         }
                         ListButton(item)
                     }
                 }
             }
+        }
+        if (an != null && m != null && (an.movie || total > 0) && hasSavedSource(base.ref, if (an.movie) 0 else nextUp)) {
+            item("sources") { ChangeSource { ctxFor(if (an.movie) null else nextUp) } }
         }
         if (an != null && m != null && total > 0) {
             if (total > PAGE) item("ranges") {
@@ -136,7 +142,7 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                         "$n. ${info?.title ?: "Episódio $n"}", info?.overview,
                         info?.runtime?.let { "$it min" } ?: dateBr(info?.airDate).orEmpty(),
                         n in watched, onFocus = { focusedEp = n }) {
-                        ctxFor(n)?.let { Nav.push(Screen.Sources(it)) }
+                        ctxFor(n)?.let { watch(it) }
                     }
                 }
             } else item("episodes:$range") {
@@ -159,7 +165,7 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                                     listOfNotNull(dateBr(info?.airDate), info?.runtime?.let { "$it min" }).joinToString(" · ").ifBlank { null },
                                     "ep:$n", progress = frac, dim = n in watched, badge = if (n in watched) "✓ Visto" else null,
                                     onFocus = { focusedEp = n },
-                                ) { ctxFor(n)?.let { Nav.push(Screen.Sources(it)) } }
+                                ) { ctxFor(n)?.let { watch(it) } }
                             }
                         }
                     }

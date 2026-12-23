@@ -115,6 +115,24 @@ fun HomeScreen() {
         return
     }
 
+    if (layout == HomeLayout.CINEMA) {
+        Box(Modifier.fillMaxSize().background(C.base)) {
+            Box(Modifier.fillMaxSize().onFocusChanged { inContent = it.hasFocus }) {
+                if (e.tab <= 3) CinemaCatalog(e.tab)
+                else Column(Modifier.fillMaxSize().padding(top = 58.dp).arrive(e.tab)) {
+                    when (e.tab) {
+                        4 -> { TabHeader("Buscar"); SearchTab() }
+                        5 -> { TabHeader("Minha lista"); MyListTab() }
+                        6 -> HistoryTab()
+                        else -> { TabHeader("Ajustes"); SettingsTab() }
+                    }
+                }
+            }
+            CinemaBar(e.tab, navFocus) { e.tab = it }
+        }
+        return
+    }
+
     Box(Modifier.fillMaxSize().background(C.base)) {
         val catalogTab = e.tab <= 3
         if (catalogTab) {
@@ -143,7 +161,7 @@ private val TOP = 60.dp
 @Composable
 private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(TOP).background(Brush.verticalGradient(0f to C.base.copy(alpha = 0.92f), 1f to Color.Transparent))
+        Modifier.fillMaxWidth().height(TOP).background(Brush.verticalGradient(0f to C.base.copy(alpha = 0.96f), 1f to C.base.copy(if (C.light) .8f else 0f)))
             .padding(horizontal = 48.dp).focusGroup(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -160,7 +178,7 @@ private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (In
             modifier = Modifier.requiredSize(42.dp).focusMemory("nav:profile"),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-            border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = CircleShape)),
+            border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, C.fg), shape = CircleShape)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
         ) { AvatarView(Store.profile.avatar, 42.dp) }
     }
@@ -465,7 +483,7 @@ private fun HistoryCard(p: Progress, editing: Boolean, marked: Boolean, first: B
             shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(12.dp)),
             scale = androidx.tv.material3.CardDefaults.scale(focusedScale = 1.08f),
             border = androidx.tv.material3.CardDefaults.border(
-                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(12.dp)),
             ),
             colors = androidx.tv.material3.CardDefaults.colors(containerColor = C.surface2),
         ) {

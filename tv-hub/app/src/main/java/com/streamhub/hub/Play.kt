@@ -238,7 +238,10 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
         val st = Store.settings
         val dub = st.dub(ctx.kind)
         val audio = if (dub) listOf("pt-BR", "pt") else if (ctx.kind == Kind.ANIME) listOf("ja", "pt-BR", "pt") else emptyList()
+        // Para TorBox e torrent local, guardar a opção do addon antes de resolver o link.
+        val (chosen, box) = last ?: return
         val args = JSONObject()
+            .put("selection", LastSource.remember(chosen, box))
             .put("url", url).put("headers", JSONObject(headers as Map<*, *>)).put("torrent", torrent != null).put("torrentHash", torrent ?: "")
             .put("title", ctx.item.title).put("subtitle", ctx.label).put("advertised", s.resolution).put("ptbr", Streams.hardsub(s))
             .put("hls", torrent == null && Regex("\\.m3u8($|[?&#])|[?&][^=]*=\\.m3u8", RegexOption.IGNORE_CASE).containsMatchIn(url))
@@ -263,6 +266,10 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
             val owner = job
             val analysis = currentCoroutineContext()[Job]
             val lastUi = java.util.concurrent.atomic.AtomicLong(0)
+            fun selectDub(result: DubAnalyzer.Result) {
+                val source = dubs.firstOrNull { it.url == result.dub.url && it.headers == result.dub.headers }
+                args.put("selection", source?.let { LastSource.remember(chosen, box, it) })
+            }
             suspend fun attachSubs() {
                 if (pendingSubs != null) args.put("subtitles", JSONArray(pendingSubs.await().map {
                     JSONObject().put("url", it.url).put("lang", it.lang).put("label", it.label)
@@ -278,6 +285,7 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
                             val bridge = DubSession(first.r, first.plan) { analysis?.cancel() }
                             session = bridge
                             DubSession.publish(bridge)
+                            selectDub(first)
                             args.put("dub", first.toJson().put("session", bridge.token)).put("dubFirst", true)
                             phase = null
                             sink(ctx, args)
@@ -298,6 +306,7 @@ class Starter(private val ctx: WatchCtx, private val sink: (WatchCtx, JSONObject
                 currentCoroutineContext().ensureActive()
                 session?.let { it.finish(res.r, res.plan); return }
                 attachSubs()
+                selectDub(res)
                 args.put("dub", res.toJson()).put("dubFirst", true)
             } catch (e: CancellationException) {
                 throw e
@@ -351,12 +360,14 @@ object Playback {
     private var current: WatchCtx? = null
     /** a fonte aberta (para marcar como errada ou conferida quando o player disser) */
     private var currentMark: String? = null
+    private var selection: String? = null
     private var switching: Job? = null
     /** o episódio aberto está com o dublado sincronizado: o próximo também tenta */
     private var synced = false
 
     fun launch(ctx: WatchCtx, args: JSONObject) {
         current = ctx
+        selection = args.str("selection")
         currentMark = args.optString("markId").ifBlank { null }
         synced = args.has("dub")
         // a tela de fontes sai da pilha: ao fechar o player, volta para o título
@@ -365,11 +376,12 @@ object Playback {
     }
 
     private fun save(ctx: WatchCtx, r: JSONObject) {
-        val pos = r.optDouble("position")
+        if (r.optString("verify") == "different") return
+        val pos = r.optDouble("position", 0.0)
         val dur = r.optDouble("duration")
         val finished = r.optBoolean("ended") || (dur > 0 && pos / dur > 0.9)
         if (dur > 0 || finished) {
-            Store.saveProgress(Progress(ctx.item, ctx.epKey, ctx.season, ctx.episode, ctx.label, ctx.thumb, if (finished) 0.0 else pos, dur, System.currentTimeMillis(), finished))
+            Store.saveProgress(Progress(ctx.item, ctx.epKey, ctx.season, ctx.episode, ctx.label, ctx.thumb, if (finished) 0.0 else pos, dur, System.currentTimeMillis(), finished, selection))
         }
     }
 
@@ -405,7 +417,7 @@ object Playback {
         switching?.cancel()
         switching = RowCache.scope.launch {
             val r = runCatching { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report, synced) }
-            r.onSuccess { args -> current = target; currentMark = args.optString("markId").ifBlank { null }; synced = args.has("dub"); done(args.toString(), null) }
+            r.onSuccess { args -> current = target; selection = args.str("selection"); currentMark = args.optString("markId").ifBlank { null }; synced = args.has("dub"); done(args.toString(), null) }
                 .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) done(null, Http.friendly(e)) }
         }
     }

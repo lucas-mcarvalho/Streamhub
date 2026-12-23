@@ -95,7 +95,7 @@ fun ProfilesScreen() {
     }
     val compact = panelEnabled
     Box(
-        if (compact) Modifier.fillMaxSize().nightSky(Store.settings.panelMist) else Modifier.fillMaxSize().background(Brush.radialGradient(listOf(C.surface, C.base), radius = 1400f)),
+        if (compact) Modifier.fillMaxSize().nightSky(Store.settings.panelMist) else if (C.amoled) Modifier.fillMaxSize().background(C.base) else Modifier.fillMaxSize().background(Brush.radialGradient(listOf(C.surface, C.base), radius = 1400f)),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -205,7 +205,7 @@ private fun ProfileEditor(start: Profile, isNew: Boolean, onDone: (Profile?) -> 
                         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
                         border = ClickableSurfaceDefaults.border(
                             border = if (i == avatar) Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(14.dp)) else Border.None,
-                            focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(14.dp)),
+                            focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(14.dp)),
                         ),
                     ) { AvatarView(i, 58.dp) }
                 }

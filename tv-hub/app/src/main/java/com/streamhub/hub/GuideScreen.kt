@@ -63,7 +63,9 @@ private val TOPICS = listOf(
     )),
     Topic("Início", "De onde você parou e o que assistir", listOf(
         "Destaque" to "o topo mostra o título em foco, com os botões para assistir, guardar na lista e ver detalhes.",
-        "Continuar assistindo" to "OK abre direto as fontes de onde você parou. Segure OK para tirar da fileira.",
+        "Cinema" to "em Ajustes → Aparência, escolha a interface E. Use as setas para explorar o Top 10. Suba até o destaque para assistir ou ver detalhes.",
+        "Continuar assistindo" to "OK retoma o vídeo de onde você parou. Segure OK para tirar da fileira.",
+        "Retomar na mesma fonte" to "em Ajustes → Reprodução, escolha se quer repetir a fonte do filme ou episódio. Para mudar uma vez, abra os detalhes e use Escolher outra fonte.",
         "Minha lista" to "os títulos que você guardou.",
         "Recomendados" to "sugestões a partir do que você assistiu e guardou.",
         "Fileiras" to "em alta, lançamentos e outras; andando para a direita, carregam mais.",
@@ -78,7 +80,7 @@ private val TOPICS = listOf(
         "Resultados" to "aparecem separados em Filmes, Séries e Animes.",
     )),
     Topic("Tela do filme ou série", "Informações, episódios e elenco", listOf(
-        "Assistir ou Continuar" to "abre as fontes do filme, ou do episódio em que você parou.",
+        "Assistir ou Continuar" to "retoma o filme ou episódio. Se a fonte anterior não estiver disponível, escolha outra.",
         "Minha lista" to "guarda ou tira o título.",
         "Informações" to "nota, ano, duração, sinopse e direção (ou roteiro, quando não há o diretor).",
         "Temporadas e episódios" to "escolha a temporada e o episódio; ✓ Visto marca os que você terminou.",
@@ -108,7 +110,7 @@ private val TOPICS = listOf(
     Topic("Ajustes", "Reprodução, aparência e addons", listOf(
         "Áudio" to "Dublado ou Legendado, separado para filmes e séries e para animes.",
         "Reprodução" to "próximo episódio automático, pular abertura, torrents, tamanho da legenda e tradução das sinopses.",
-        "Aparência" to "Escolha B (menu lateral), C (abas no topo) ou D (Nebulosa). Confirme com OK. A escolha vale para o perfil atual.",
+        "Aparência" to "escolha o menu lateral, as abas, a Nebulosa ou o Cinema. Em Tema de fundo, escolha Branco, Escuro, Preto, Preto (AMOLED) ou Automático. Confirme com OK para salvar no perfil.",
         "TorBox e Rotten Tomatoes" to "as chaves ficam só nesta TV.",
         "Addons" to "importar do PC, adicionar pelo link, ligar, desligar ou remover.",
     )),

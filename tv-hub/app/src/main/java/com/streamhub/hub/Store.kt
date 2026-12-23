@@ -24,16 +24,18 @@ data class Settings(
     val accent: String = "menta",
     val translate: Boolean = true,
     /** Identificador de HomeLayout salvo por perfil. */
-    val ui: String = "b",
+    val ui: String = HomeLayout.SIDE.id,
     val panelColumns: Int = 7,
     val panelClock: Boolean = true,
     val panelMist: Boolean = true,
+    val reuseSource: Boolean = true,
+    val theme: String = "",
 ) {
     fun dub(kind: Kind) = (if (kind == Kind.ANIME) audioAnime else audioVideo) == "dub"
 
     fun toJson(): JSONObject = JSONObject().put("audioVideo", audioVideo).put("audioAnime", audioAnime).put("autoNext", autoNext)
         .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate).put("ui", ui)
-        .put("panelColumns", panelColumns).put("panelClock", panelClock).put("panelMist", panelMist)
+        .put("panelColumns", panelColumns).put("panelClock", panelClock).put("panelMist", panelMist).put("reuseSource", reuseSource).put("theme", theme)
 
     companion object {
         fun from(o: JSONObject?): Settings {
@@ -44,7 +46,7 @@ data class Settings(
                 o.optBoolean("autoSkip", d.autoSkip), o.optBoolean("torrents", d.torrents), o.optString("subtitleSize", d.subtitleSize),
                 o.optString("accent", d.accent), o.optBoolean("translate", d.translate), o.optString("ui", d.ui),
                 o.optInt("panelColumns", d.panelColumns).takeIf { it in 5..8 } ?: d.panelColumns,
-                o.optBoolean("panelClock", d.panelClock), o.optBoolean("panelMist", d.panelMist),
+                o.optBoolean("panelClock", d.panelClock), o.optBoolean("panelMist", d.panelMist), o.optBoolean("reuseSource", d.reuseSource), o.optString("theme", d.theme),
             )
         }
     }
@@ -62,17 +64,18 @@ data class Saved(val item: Item, val added: Long)
 data class Progress(
     val item: Item, val epKey: Int, val season: Int?, val episode: Int?, val label: String, val thumb: String?,
     val position: Double, val duration: Double, val updated: Long, val finished: Boolean,
+    val source: String? = null,
 ) {
     val fraction get() = if (duration > 0) (position / duration).coerceIn(0.0, 1.0).toFloat() else 0f
 
     fun toJson(): JSONObject = JSONObject().put("item", item.toJson()).put("epKey", epKey).put("season", season ?: JSONObject.NULL)
         .put("episode", episode ?: JSONObject.NULL).put("label", label).put("thumb", thumb ?: JSONObject.NULL).put("position", position)
-        .put("duration", duration).put("updated", updated).put("finished", finished)
+        .put("duration", duration).put("updated", updated).put("finished", finished).put("source", source)
 
     companion object {
         fun from(o: JSONObject) = Progress(
             Item.from(o.getJSONObject("item")), o.optInt("epKey"), o.int("season"), o.int("episode"), o.optString("label"), o.str("thumb"),
-            o.optDouble("position", 0.0), o.optDouble("duration", 0.0), o.optLong("updated"), o.optBoolean("finished"),
+            o.optDouble("position", 0.0), o.optDouble("duration", 0.0), o.optLong("updated"), o.optBoolean("finished"), o.str("source"),
         )
     }
 }
@@ -127,6 +130,10 @@ object Store {
         prefs = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
         profiles = arr("profiles").objects().mapNotNull { runCatching { Profile.from(it) }.getOrNull() }
         if (profiles.isEmpty()) {
+            // A instalação nova abre em Cinema. Mantém o visual de quem está atualizando.
+            if (!prefs.contains("settings") && !prefs.contains("history")) {
+                putString("settings", Settings(ui = HomeLayout.CINEMA.id).toJson().toString())
+            }
             profiles = listOf(Profile("main", "Você", 0))
             saveProfiles()
         }
@@ -223,6 +230,9 @@ object Store {
     // ------------------------------------------------------------------ progresso
 
     fun progressOf(ref: String) = history.firstOrNull { it.item.ref == ref }
+
+    fun lastSource(ref: String, episode: Int): String? =
+        log.firstOrNull { it.item.ref == ref && it.epKey == episode }?.source
 
     fun position(ref: String, epKey: Int): Double = prefs.getFloat(k("pos:$ref:$epKey"), 0f).toDouble()
 
