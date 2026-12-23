@@ -102,7 +102,7 @@ fun ProfilesScreen() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (!compact) Lume(if (managing) Pose.POINT else Pose.WAVE, 86.dp)
                 Column {
-                    if (!compact) Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                    if (!compact && !cinemaEnabled) Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                     Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall, color = C.fg)
                 }
             }
@@ -189,7 +189,7 @@ private fun ProfileEditor(start: Profile, isNew: Boolean, onDone: (Profile?) -> 
         Row(verticalAlignment = Alignment.CenterVertically) {
             AvatarView(avatar, 84.dp)
             Spacer(Modifier.width(20.dp))
-            TvTextField(name, { name = it.take(20) }, "Nome do perfil", Modifier.fillMaxWidth().focusRequester(nameF), down = firstAvatar)
+            TvTextField(name, { name = it }, "Nome do perfil", Modifier.fillMaxWidth().focusRequester(nameF), down = firstAvatar, limit = 20)
         }
         Spacer(Modifier.height(18.dp))
         Text("Escolha um avatar", style = MaterialTheme.typography.titleSmall, color = C.muted)

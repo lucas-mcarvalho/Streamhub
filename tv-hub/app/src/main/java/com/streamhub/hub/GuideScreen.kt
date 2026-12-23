@@ -63,7 +63,7 @@ private val TOPICS = listOf(
     )),
     Topic("Início", "De onde você parou e o que assistir", listOf(
         "Destaque" to "o topo mostra o título em foco, com os botões para assistir, guardar na lista e ver detalhes.",
-        "Cinema" to "em Ajustes → Aparência, escolha a interface E. Use as setas para explorar o Top 10. Suba até o destaque para assistir ou ver detalhes.",
+        "Cinema" to "em Ajustes → Aparência, escolha a interface E. Escolha a seção no topo. Passe pelas miniaturas para ver os destaques e desça para expandir o catálogo.",
         "Continuar assistindo" to "OK retoma o vídeo de onde você parou. Segure OK para tirar da fileira.",
         "Retomar na mesma fonte" to "em Ajustes → Reprodução, escolha se quer repetir a fonte do filme ou episódio. Para mudar uma vez, abra os detalhes e use Escolher outra fonte.",
         "Minha lista" to "os títulos que você guardou.",
@@ -76,7 +76,7 @@ private val TOPICS = listOf(
         "Fileiras" to "os catálogos de cada tipo, logo abaixo das categorias.",
     )),
     Topic("Buscar", "Achar pelo nome", listOf(
-        "Digitar" to "escreva o nome em português ou no original e aperte OK no teclado.",
+        "Digitar" to "use as setas e OK no teclado do StreamHub. Aa alterna maiúsculas, ÁÇ mostra acentos e #+= abre símbolos. Buscar leva aos resultados.",
         "Resultados" to "aparecem separados em Filmes, Séries e Animes.",
     )),
     Topic("Tela do filme ou série", "Informações, episódios e elenco", listOf(

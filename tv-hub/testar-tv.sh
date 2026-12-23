@@ -6,14 +6,19 @@ export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 avd=StreamHubTV
 mkdir -p dist
-./gradlew -PpublicApk=true :app:testReleaseUnitTest :app:assembleRelease
-apk=app/build/outputs/apk/release/app-release.apk
-test -s "$apk"
-if unzip -Z1 "$apk" | grep -Fx 'assets/personal-addons.json' >/dev/null; then
+if [[ "${1:-}" == "--instalar" ]]; then
+    apk=dist/StreamHub-TV.apk
+else
+    ./gradlew -PpublicApk=true :app:testReleaseUnitTest :app:assembleRelease
+    apk=app/build/outputs/apk/release/app-release.apk
+fi
+[[ -s "$apk" ]] || { echo "APK ausente em $apk"; exit 1; }
+assets=$(unzip -Z1 "$apk")
+if grep -Fx 'assets/personal-addons.json' >/dev/null <<< "$assets"; then
     echo "O APK inclui dados pessoais. Confira os assets."
     exit 1
 fi
-cp "$apk" dist/StreamHub-TV.apk
+if [[ "$apk" != dist/StreamHub-TV.apk ]]; then cp "$apk" dist/StreamHub-TV.apk; fi
 if ! emulator -list-avds | grep -Fx "$avd" >/dev/null; then
     avdmanager create avd -n "$avd" -k 'system-images;android-34;android-tv;x86' -d tv_1080p <<< no
 fi

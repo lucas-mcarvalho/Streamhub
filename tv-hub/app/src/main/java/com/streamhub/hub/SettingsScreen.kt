@@ -33,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -346,7 +345,7 @@ private fun AddAddonDialog(onClose: () -> Unit) {
     val f = firstFocus()
     val add = remember { FocusRequester() }
     TvDialog("Adicionar addon", onClose) {
-        TvTextField(url, { url = it }, "https://…/manifest.json", Modifier.fillMaxWidth().focusRequester(f), keyboard = KeyboardType.Uri, down = add)
+        TvTextField(url, { url = it }, "https://…/manifest.json", Modifier.fillMaxWidth().focusRequester(f), uri = true, down = add)
         msg?.let { Text(it, Modifier.padding(top = 10.dp), color = C.bad) }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -403,7 +402,7 @@ private fun ImportDialog(onClose: () -> Unit) {
     TvDialog("Importar addons do StreamHub do PC", onClose) {
         Text("Os mesmos addons do site, com a configuração de cada um. Os links ficam só nesta TV.", color = C.muted, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(12.dp))
-        TvTextField(server, { server = it }, "Endereço do StreamHub (ex.: 192.168.0.10)", Modifier.fillMaxWidth().focusRequester(f), keyboard = KeyboardType.Uri, down = userF)
+        TvTextField(server, { server = it }, "Endereço do StreamHub (ex.: 192.168.0.10)", Modifier.fillMaxWidth().focusRequester(f), uri = true, down = userF)
         Spacer(Modifier.height(10.dp))
         TvTextField(user, { user = it }, "Usuário do site", Modifier.fillMaxWidth().focusRequester(userF), down = passF)
         Spacer(Modifier.height(10.dp))

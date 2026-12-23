@@ -105,7 +105,7 @@ internal fun PanelHome(focus: Map<Int, FocusRequester>, onContent: (Boolean) -> 
                 Text(menu.first { it.tab == selected }.label, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = C.fg)
                 Spacer(Modifier.weight(1f))
                 TopIcon(Icons.Default.Search, "Buscar", selected == 4, remember { FocusRequester() }, "panel:search") { e.tab = 4 }
-                if (Store.settings.panelClock) PanelClock()
+                if (Store.settings.panelClock) TvClock()
                 TopIcon(Icons.Default.Settings, "Ajustes", selected == 7, remember { FocusRequester() }, "panel:settings") { e.tab = 7 }
             }
             key(selected) {
@@ -123,7 +123,7 @@ internal fun PanelHome(focus: Map<Int, FocusRequester>, onContent: (Boolean) -> 
 }
 
 @Composable
-private fun PanelClock() {
+internal fun TvClock() {
     val label by produceState("") {
         val format = SimpleDateFormat("HH:mm", Locale.getDefault())
         while (true) {
