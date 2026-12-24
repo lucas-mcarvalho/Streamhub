@@ -180,7 +180,7 @@ private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (In
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, C.fg), shape = CircleShape)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-        ) { AvatarView(Store.profile.avatar, 42.dp) }
+        ) { AvatarView(Store.profile, 42.dp) }
     }
 }
 
@@ -271,7 +271,7 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = C.fg, focusedContentColor = C.base),
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AvatarView(Store.profile.avatar, 36.dp)
+                AvatarView(Store.profile, 36.dp)
                 if (open) {
                     Spacer(Modifier.width(12.dp))
                     Column {

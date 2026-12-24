@@ -40,6 +40,7 @@ class HubApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        AvatarImages.init(this)
         Addons.init(this)
         Http.init(cacheDir)
         Device.init(this)
@@ -114,7 +115,6 @@ private fun HubPage(entry: Entry) {
             is Screen.Anime -> AnimeScreen(s.item, s.resume)
             is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon, s.resumeLast)
             is Screen.Category -> CategoryScreen(s.kind, s.genre)
-            Screen.Guide -> GuideScreen()
         }
     }
 }

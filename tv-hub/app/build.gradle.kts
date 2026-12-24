@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 21
-        versionName = (findProperty("appVersionName") as String?) ?: "1.16.0"
+        versionCode = 22
+        versionName = (findProperty("appVersionName") as String?) ?: "1.17.0"
     }
     sourceSets["main"].apply {
         if (project.findProperty("publicApk") == "true") {
@@ -34,6 +34,8 @@ android {
         } else {
             assets.srcDirs("src/main/assets", File(anime, "common-assets"))
         }
+        // imagens próprias de perfil, só no APK pessoal (scripts/build-tv-pessoal.sh); a release publicada não leva
+        if (project.findProperty("personalAvatars") == "true") assets.srcDir(rootProject.file("pessoal"))
         java.srcDir(File(anime, "app/src/main/java"))
         res.srcDirs(File(anime, "app/src/main/res"), "src/main/res")
     }

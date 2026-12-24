@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.streamhub.anime.R
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Avatar pronto: um bicho, símbolo ou personagem original sobre um fundo em degradê (sem imagens de terceiros). */
 @Immutable
@@ -82,6 +86,18 @@ val AVATARS = listOf(
     Avatar("", Color(0xFFCA8A04), Color(0xFF3F2A04), R.drawable.avatar_mumia),
     Avatar("", Color(0xFF0F766E), Color(0xFF052E2B), R.drawable.avatar_detetive),
     Avatar("", Color(0xFF7C3AED), Color(0xFF1E0B3B), R.drawable.avatar_abobora),
+    Avatar("", Color(0xFFB91C1C), Color(0xFF3B0A0A), R.drawable.avatar_kitsune),
+    Avatar("", Color(0xFF1D4ED8), Color(0xFF0A1238), R.drawable.avatar_oni),
+    Avatar("", Color(0xFF475569), Color(0xFF0F172A), R.drawable.avatar_mecha),
+    Avatar("", Color(0xFFEC4899), Color(0xFF5B1150), R.drawable.avatar_magica),
+    Avatar("", Color(0xFF0D9488), Color(0xFF042F2E), R.drawable.avatar_espadachim),
+    Avatar("", Color(0xFF111827), Color(0xFF4C0519), R.drawable.avatar_cyber),
+    Avatar("", Color(0xFF0369A1), Color(0xFF082F49), R.drawable.avatar_slime),
+    Avatar("", Color(0xFF65A30D), Color(0xFF1A2E05), R.drawable.avatar_onigiri),
+    Avatar("", Color(0xFFF97316), Color(0xFF7C1D12), R.drawable.avatar_pipoca),
+    Avatar("", Color(0xFF334155), Color(0xFF020617), R.drawable.avatar_claquete),
+    Avatar("", Color(0xFF8B5CF6), Color(0xFF1E1065), R.drawable.avatar_fones),
+    Avatar("", Color(0xFFDC2626), Color(0xFF3F0D05), R.drawable.avatar_dragao),
 )
 
 @Composable
@@ -94,6 +110,14 @@ fun AvatarView(index: Int, size: Dp, modifier: Modifier = Modifier) {
         if (a.art != null) Image(painterResource(a.art), null, Modifier.fillMaxSize())
         else Text(a.emoji, fontSize = (size.value * 0.5f).sp)
     }
+}
+
+/** A imagem que a pessoa escolheu; sem ela (ou se foi apagada), o avatar pronto. */
+@Composable
+fun AvatarView(p: Profile, size: Dp) {
+    val file = AvatarImages.file(p.image)
+    if (file == null) AvatarView(p.avatar, size)
+    else Img(file.toURI().toString(), size, size, Modifier.size(size).clip(RoundedCornerShape(size * .24f)))
 }
 
 /** Entra no perfil e abre a tela inicial dele. */
@@ -132,7 +156,7 @@ fun ProfilesScreen() {
             Spacer(Modifier.height(24.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 30.dp), verticalAlignment = Alignment.Top) {
                 for (p in Store.profiles) {
-                    ProfileTile(p.name, p.avatar, "profile:${p.id}", first = p.id == Store.profile.id, managing = managing) {
+                    ProfileTile(p, "profile:${p.id}", first = p.id == Store.profile.id, managing = managing) {
                         if (managing) editing = p else enter(p)
                     }
                 }
@@ -145,15 +169,13 @@ fun ProfilesScreen() {
             OutlinedButton(onClick = { managing = !managing }, modifier = Modifier.focusMemory("manage")) {
                 Text(if (managing) "Pronto" else "Gerenciar perfis")
             }
-            Spacer(Modifier.height(12.dp))
-            if (!compact) Text("Para conhecer os atalhos, abra Ajustes → Guia do Lume", style = MaterialTheme.typography.bodySmall, color = C.muted)
         }
     }
     editing?.let { p -> ProfileEditor(p, isNew = Store.profiles.none { it.id == p.id }) { saved -> editing = null; if (saved != null && !managing) enter(saved) } }
 }
 
 @Composable
-private fun ProfileTile(name: String, avatar: Int, key: String, first: Boolean, managing: Boolean, onClick: () -> Unit) {
+private fun ProfileTile(p: Profile, key: String, first: Boolean, managing: Boolean, onClick: () -> Unit) {
     val size = if (panelEnabled) 82.dp else 130.dp
     var focused by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (panelEnabled) 104.dp else 140.dp)) {
@@ -166,14 +188,14 @@ private fun ProfileTile(name: String, avatar: Int, key: String, first: Boolean, 
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f))),
         ) {
             Box(Modifier.fillMaxSize()) {
-                AvatarView(avatar, size)
+                AvatarView(p, size)
                 if (managing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                     Text("✎", color = Color.White, fontSize = 40.sp)
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text(name, color = if (focused) C.fg else C.muted, fontSize = if (panelEnabled) 13.sp else 18.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+        Text(p.name, color = if (focused) C.fg else C.muted, fontSize = if (panelEnabled) 13.sp else 18.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
@@ -204,40 +226,48 @@ private fun AddTile(onClick: () -> Unit) {
 private fun ProfileEditor(start: Profile, isNew: Boolean, onDone: (Profile?) -> Unit) {
     var name by remember { mutableStateOf(start.name) }
     var avatar by remember { mutableStateOf(start.avatar) }
+    var image by remember { mutableStateOf(start.image) }
+    var adding by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val nameF = remember { FocusRequester() }
     val firstAvatar = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { nameF.requestFocus() } }
+    if (adding) ImageDialog { got -> adding = false; got?.let { image = it } }
     TvDialog(if (isNew) "Novo perfil" else "Editar perfil", { onDone(null) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarView(avatar, 84.dp)
+            AvatarView(Profile(start.id, name, avatar, image), 84.dp)
             Spacer(Modifier.width(20.dp))
             TvTextField(name, { name = it }, "Nome do perfil", Modifier.fillMaxWidth().focusRequester(nameF), down = firstAvatar, limit = 20)
         }
         Spacer(Modifier.height(18.dp))
         Text("Escolha um avatar", style = MaterialTheme.typography.titleSmall, color = C.muted)
         Spacer(Modifier.height(10.dp))
-        for (row in AVATARS.indices.chunked(11)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 9.dp)) {
-                for (i in row) {
-                    Surface(
-                        onClick = { avatar = i },
-                        modifier = Modifier.size(44.dp).then(if (i == 0) Modifier.focusRequester(firstAvatar) else Modifier),
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(11.dp)),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
-                        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-                        border = ClickableSurfaceDefaults.border(
-                            border = if (i == avatar) Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(11.dp)) else Border.None,
-                            focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(11.dp)),
-                        ),
-                    ) { AvatarView(i, 44.dp) }
+        // as imagens da pessoa primeiro; a lista rola quando não cabe
+        val own = AvatarImages.names
+        Column(Modifier.heightIn(max = 216.dp).verticalScroll(rememberScrollState()).padding(4.dp)) {
+            for (row in (listOf<Any>(Unit) + own + AVATARS.indices.toList()).chunked(11)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    for (choice in row) when (choice) {
+                        is Int -> AvatarChoice(image == null && choice == avatar, Modifier, onClick = { avatar = choice; image = null }) { AvatarView(choice, 44.dp) }
+                        is String -> AvatarChoice(choice == image, Modifier, onLongClick = {
+                            if (Store.profiles.none { it.image == choice }) { if (image == choice) image = null; AvatarImages.remove(choice) }
+                        }, onClick = { image = choice }) { AvatarView(Profile("", "", 0, choice), 44.dp) }
+                        else -> AvatarChoice(false, Modifier.focusRequester(firstAvatar), onClick = { adding = true }) {
+                            Box(Modifier.size(44.dp).background(C.surface2), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("+", color = C.fg, fontSize = 17.sp, lineHeight = 17.sp)
+                                    Text("Imagem", color = C.muted, fontSize = 9.sp, lineHeight = 11.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = {
-                val p = Profile(start.id, name.trim().ifBlank { "Perfil ${Store.profiles.size + if (isNew) 1 else 0}" }, avatar)
+                val p = Profile(start.id, name.trim().ifBlank { "Perfil ${Store.profiles.size + if (isNew) 1 else 0}" }, avatar, AvatarImages.file(image)?.name)
                 Store.saveProfile(p)
                 onDone(if (isNew) p else null)
             }) { Text(if (isNew) "Criar perfil" else "Salvar") }
@@ -247,5 +277,50 @@ private fun ProfileEditor(start: Profile, isNew: Boolean, onDone: (Profile?) -> 
             OutlinedButton(onClick = { onDone(null) }) { Text("Cancelar") }
         }
         if (confirmDelete) Text("Apaga a lista, o histórico e o progresso deste perfil.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = C.warn)
+    }
+}
+
+@Composable
+private fun AvatarChoice(selected: Boolean, modifier: Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(11.dp)
+    Surface(
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier.size(44.dp),
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+        border = ClickableSurfaceDefaults.border(
+            border = if (selected) Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = shape) else Border.None,
+            focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = shape),
+        ),
+    ) { content() }
+}
+
+/** Traz imagens da pessoa por um link. Devolve a primeira, já para o perfil (ou null ao cancelar). */
+@Composable
+private fun ImageDialog(onDone: (String?) -> Unit) {
+    var url by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val add = remember { FocusRequester() }
+    val f = firstFocus()
+    TvDialog("Usar uma imagem sua", { onDone(null) }) {
+        Text("Cole o link de uma imagem ou digite o endereço do PC mostrado por avatares-da-tv.sh. Ela fica só nesta TV; para apagar, segure OK nela.",
+            color = C.muted, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(12.dp))
+        TvTextField(url, { url = it }, "Link da imagem", Modifier.fillMaxWidth().focusRequester(f), uri = true, down = add)
+        msg?.let { Text(it, Modifier.padding(top = 10.dp), color = C.bad) }
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                if (busy) return@Button
+                busy = true; msg = null
+                scope.launch {
+                    runCatching { AvatarImages.add(url) }.onSuccess { onDone(it.first()) }.onFailure { msg = Http.friendly(it) }
+                    busy = false
+                }
+            }, modifier = Modifier.focusRequester(add)) { Text(if (busy) "Baixando…" else "Adicionar") }
+            OutlinedButton(onClick = { onDone(null) }) { Text("Cancelar") }
+        }
     }
 }

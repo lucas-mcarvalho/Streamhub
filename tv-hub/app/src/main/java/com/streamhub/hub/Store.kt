@@ -83,13 +83,13 @@ data class Progress(
     }
 }
 
-/** Perfil: cada um tem a sua lista, histórico, progresso e preferências. {@code avatar}: índice em [AVATARS]. */
+/** Perfil: cada um tem a sua lista, histórico, progresso e preferências. {@code avatar}: índice em [AVATARS]; {@code image}: imagem da pessoa, em [AvatarImages]. */
 @Immutable
-data class Profile(val id: String, val name: String, val avatar: Int) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("avatar", avatar)
+data class Profile(val id: String, val name: String, val avatar: Int, val image: String? = null) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("avatar", avatar).put("image", image ?: JSONObject.NULL)
 
     companion object {
-        fun from(o: JSONObject) = Profile(o.getString("id"), o.optString("name"), o.optInt("avatar"))
+        fun from(o: JSONObject) = Profile(o.getString("id"), o.optString("name"), o.optInt("avatar"), o.str("image"))
     }
 }
 

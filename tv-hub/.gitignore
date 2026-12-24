@@ -8,3 +8,6 @@ dist/
 
 # links pessoais dos addons (chaves): só dentro do APK, nunca no git
 app/src/main/assets/personal-addons.json
+
+# imagens próprias de perfil: só no APK pessoal, nunca no git
+pessoal/

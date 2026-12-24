@@ -89,7 +89,7 @@ internal fun CinemaBar(selected: Int, focus: Map<Int, FocusRequester>, select: (
         }
         Surface(onClick = { Nav.push(Screen.Profiles) }, modifier = Modifier.padding(start = 6.dp).size(32.dp).focusMemory("nav:profile"),
             shape = round, border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = CircleShape))) {
-            AvatarView(Store.profile.avatar, 32.dp)
+            AvatarView(Store.profile, 32.dp)
         }
     }
 }

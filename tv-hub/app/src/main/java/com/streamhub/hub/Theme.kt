@@ -118,7 +118,6 @@ fun HubTheme(content: @Composable () -> Unit) {
 sealed interface Screen {
     data object Profiles : Screen
     data object Home : Screen
-    data object Guide : Screen
     data class Title(val item: Item, val resume: Boolean = false) : Screen
     data class Anime(val item: Item, val resume: Boolean = false) : Screen
     data class Sources(val ctx: WatchCtx, val autoAddon: String? = null, val resumeLast: Boolean = false) : Screen

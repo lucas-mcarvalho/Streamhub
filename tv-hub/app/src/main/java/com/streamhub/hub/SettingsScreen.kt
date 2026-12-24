@@ -103,15 +103,11 @@ fun SettingsTab(section: String? = null) {
             state = e.list(section?.let { "settings:$it" } ?: "settings"), modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = if (section == null) 48.dp else 16.dp, end = if (section == null) 160.dp else 20.dp, top = 8.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (section == null || section == "Ajuda") {
-                item { Section("Ajuda") }
-                item { SettingRow("Guia do Lume", null, "set:guide", "Conheça as telas e os atalhos do controle remoto", first = true) { Nav.push(Screen.Guide) } }
-            }
             if (section == null || section == "Reprodução") {
                 item { Section("Reprodução") }
                 item {
                     SettingRow("Áudio de filmes e séries", if (s.audioVideo == "dub") "Dublado" else "Legendado", "set:audioVideo",
-                        "Dublado: versões com áudio em português na frente, sem legenda. Legendado: áudio original com legenda PT-BR.") {
+                        "Dublado: versões com áudio em português na frente, sem legenda. Legendado: áudio original com legenda PT-BR.", first = true) {
                         Store.update { it.copy(audioVideo = if (it.audioVideo == "dub") "sub" else "dub") }
                     }
                 }

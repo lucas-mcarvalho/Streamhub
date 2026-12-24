@@ -97,13 +97,17 @@ internal fun TvKeyboard(
             runCatching { first.requestFocus() }
         }
     }
-    fun insert(s: String) = update(input.put(s, limit))
+    // Teclas rápidas chegam antes da próxima composição: cada uma parte do último texto, e não do que está na tela.
+    val latest = remember { arrayOf(input) }
+    SideEffect { latest[0] = input }
+    fun edit(change: (KeyboardInput) -> KeyboardInput) { latest[0] = change(latest[0]); update(latest[0]) }
+    fun insert(s: String) = edit { it.put(s, limit) }
     val gap = Arrangement.spacedBy(5.dp)
     Column(Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
         // Teclados físicos também funcionam. Setas e OK continuam com a navegação da TV.
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         when (event.key) {
-            Key.Backspace -> update(input.erase())
+            Key.Backspace -> edit { it.erase() }
             Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> return@onPreviewKeyEvent false
             else -> {
                 val code = event.nativeKeyEvent.unicodeChar
@@ -146,9 +150,9 @@ internal fun TvKeyboard(
             PadKey(if (page == KeyPage.SIGNS) "ABC" else "#+=", Modifier.weight(1f), selected = page == KeyPage.SIGNS) {
                 page = if (page == KeyPage.SIGNS) KeyPage.LETTERS else KeyPage.SIGNS
             }
-            PadKey("←", Modifier.weight(1f)) { update(input.move(-1)) }
-            PadKey("→", Modifier.weight(1f)) { update(input.move(1)) }
-            PadKey("Apagar", Modifier.weight(1.65f)) { update(input.erase()) }
+            PadKey("←", Modifier.weight(1f)) { edit { it.move(-1) } }
+            PadKey("→", Modifier.weight(1f)) { edit { it.move(1) } }
+            PadKey("Apagar", Modifier.weight(1.65f)) { edit { it.erase() } }
         }
         if (uri) Row(horizontalArrangement = gap) {
             for (part in listOf("https://", "http://", ".com", "/manifest.json")) {
@@ -156,7 +160,7 @@ internal fun TvKeyboard(
             }
         }
         Row(horizontalArrangement = gap) {
-            PadKey("Limpar", Modifier.weight(1f)) { update(KeyboardInput()) }
+            PadKey("Limpar", Modifier.weight(1f)) { edit { KeyboardInput() } }
             PadKey("Espaço", Modifier.weight(1.25f)) { insert(" ") }
             if (!search) PadKey("Colar", Modifier.weight(1f)) { clipboard.getText()?.text?.let { insert(it) } }
             PadKey(if (search) "Buscar" else "Pronto", Modifier.weight(1.25f), action = true, click = submit)

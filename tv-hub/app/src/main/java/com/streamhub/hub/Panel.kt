@@ -89,7 +89,7 @@ internal fun PanelHome(focus: Map<Int, FocusRequester>, onContent: (Boolean) -> 
         Column(Modifier.width(138.dp).fillMaxHeight().background(C.surface.copy(.96f)).focusGroup()
             .padding(horizontal = 9.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PanelButton("StreamHub", false, Modifier.focusMemory("nav:profile"), { Nav.push(Screen.Profiles) }) {
-                AvatarView(Store.profile.avatar, 21.dp)
+                AvatarView(Store.profile, 21.dp)
             }
             Spacer(Modifier.height(7.dp))
             menu.forEach { n ->
@@ -155,7 +155,7 @@ private fun Groups(tab: Int, groups: List<Group>, current: Group) {
 @Composable
 private fun PanelSettings() {
     val e = LocalEntry.current
-    val groups = remember { listOf("Aparência", "Reprodução", "TorBox", "Addons", "Ajuda", "Sobre").map { Group(it, it) } }
+    val groups = remember { listOf("Aparência", "Reprodução", "TorBox", "Addons", "Sobre").map { Group(it, it) } }
     val current = groups.find { it.id == e.panelSelections[7] } ?: groups.first()
     Row {
         Groups(7, groups, current)
