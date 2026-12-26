@@ -91,10 +91,12 @@ fun HubTheme(content: @Composable () -> Unit) {
         primary = accent, onPrimary = onAccent(accent), background = colors.base, onBackground = colors.fg,
         surface = colors.surface, onSurface = colors.fg, surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
         border = accent, secondary = accent,
+        onPrimaryContainer = accent,   // fundo da aba escolhida em foco: o padrão (lilás claro) sumia com o texto
     ) else darkColorScheme(
         primary = accent, onPrimary = onAccent(accent), background = colors.base, onBackground = colors.fg,
         surface = colors.surface, onSurface = colors.fg, surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
         border = accent, secondary = accent,
+        onPrimaryContainer = accent,   // fundo da aba escolhida em foco: o padrão (lilás claro) sumia com o texto
     )
     val t = Typography()
     val typography = Typography(
@@ -123,6 +125,8 @@ sealed interface Screen {
     data class Sources(val ctx: WatchCtx, val autoAddon: String? = null, val resumeLast: Boolean = false) : Screen
     /** Todos os títulos de uma categoria (gênero) de filmes, séries ou animes. */
     data class Category(val kind: Kind, val genre: String) : Screen
+    /** Filmes e séries de um ator ou atriz. */
+    data class Person(val name: String, val photo: String?) : Screen
 }
 
 class Entry(val screen: Screen) {

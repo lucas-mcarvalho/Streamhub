@@ -357,7 +357,9 @@ object Prefetch {
  */
 object Playback {
     var launcher: ((String) -> Unit)? = null
-    private var current: WatchCtx? = null
+    /** o que está tocando (na tela cheia ou na janela da tela do título) */
+    var current by mutableStateOf<WatchCtx?>(null)
+        private set
     /** a fonte aberta (para marcar como errada ou conferida quando o player disser) */
     private var currentMark: String? = null
     private var selection: String? = null
@@ -366,6 +368,7 @@ object Playback {
     private var synced = false
 
     fun launch(ctx: WatchCtx, args: JSONObject) {
+        Mini.close()   // outro vídeo: o da janela fecha antes (guarda o progresso e libera o decodificador)
         current = ctx
         selection = args.str("selection")
         currentMark = args.optString("markId").ifBlank { null }
@@ -385,11 +388,17 @@ object Playback {
         }
     }
 
-    fun closed(json: String?) {
+    /** Guarda onde o vídeo da janela está, sem fechá-lo. */
+    fun checkpoint(state: JSONObject) { current?.let { save(it, state) } }
+
+    /** {@code quiet}: a pessoa saiu do título com o vídeo na janela, então nada abre sozinho. */
+    fun closed(json: String?, quiet: Boolean = false) {
+        // sem dados: é só o aviso atrasado de um player que já tinha fechado na janela
+        if (json == null) return
         switching?.cancel()
         val ctx = current ?: return
         current = null
-        val r = runCatching { JSONObject(json ?: return) }.getOrNull() ?: return
+        val r = runCatching { JSONObject(json) }.getOrNull() ?: return
         save(ctx, r)
         // o player conferiu a fonte: a errada vai para o fim da lista com o aviso, e as fontes abrem de novo para trocar
         val mark = currentMark
@@ -397,11 +406,11 @@ object Playback {
         when (r.optString("verify")) {
             "different" -> {
                 mark?.let { SourceMatch.mark(ctx.video, it, "bad") }
-                if (!r.optBoolean("ended")) { Nav.push(Screen.Sources(ctx)); return }
+                if (!r.optBoolean("ended") && !quiet) { Nav.push(Screen.Sources(ctx)); return }
             }
             "same" -> mark?.let { SourceMatch.mark(ctx.video, it, "ok") }
         }
-        if (ctx.hasNext && (r.optBoolean("next") || (r.optBoolean("ended") && Store.settings.autoNext))) {
+        if (!quiet && ctx.hasNext && (r.optBoolean("next") || (r.optBoolean("ended") && Store.settings.autoNext))) {
             ctx.next()?.let { Nav.push(Screen.Sources(it, Store.string("lastAddon:${ctx.item.ref}"))) }
         }
     }
@@ -414,11 +423,48 @@ object Playback {
         val ctx = current ?: return done(null, "O episódio atual não está mais aberto.")
         val target = (if (key < 0) ctx.next() else ctx.forEpisode(key)) ?: return done(null, "Esse episódio ainda não está disponível.")
         save(ctx, state)
+        swap(target, done) { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report, synced) }
+    }
+
+    private fun swap(target: WatchCtx, done: (String?, String?) -> Unit, find: suspend () -> JSONObject) {
         switching?.cancel()
         switching = RowCache.scope.launch {
-            val r = runCatching { AutoPlay.resolve(target, Store.string("lastAddon:${ctx.item.ref}"), report, synced) }
-            r.onSuccess { args -> current = target; selection = args.str("selection"); currentMark = args.optString("markId").ifBlank { null }; synced = args.has("dub"); done(args.toString(), null) }
+            runCatching { find() }
+                .onSuccess { args -> current = target; selection = args.str("selection"); currentMark = args.optString("markId").ifBlank { null }; synced = args.has("dub"); done(args.toString(), null) }
                 .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) done(null, Http.friendly(e)) }
+        }
+    }
+
+    /** "Trocar fonte" no player: as fontes do vídeo aberto, na ordem recomendada, e a troca por uma delas. */
+    val sources = object : com.streamhub.anime.PlayerActivity.SourceSwitcher {
+        private var offered: AutoPlay.Options? = null
+        private var video: String? = null
+
+        override fun list(done: (String?, String?) -> Unit) {
+            val ctx = current ?: return done(null, "O vídeo atual não está mais aberto.")
+            RowCache.scope.launch {
+                runCatching { AutoPlay.options(ctx) }.onSuccess { o ->
+                    offered = o
+                    video = ctx.video
+                    done(JSONArray(o.sources.mapIndexed { i, s ->
+                        JSONObject().put("key", i).put("title", (Streams.packFile(s) ?: s.description.lineSequence().firstOrNull { it.isNotBlank() } ?: s.name).trim())
+                            .put("detail", s.description.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" · ") { it.trim() })
+                            .put("tags", listOfNotNull(s.addon, s.resLabel.takeIf { it != "?" }, Fmt.size(s.sizeBytes).ifEmpty { null },
+                                if (s.dub) "Dublado" else if (s.ptbr) "Legenda PT" else null, if (o.instant(s)) "⚡ TorBox" else if (s.torrent) "Baixa o arquivo" else null).joinToString(" · "))
+                            .put("current", SourceMatch.ident(s) == currentMark)
+                    }).toString(), null)
+                }.onFailure { done(null, Http.friendly(it)) }
+            }
+        }
+
+        override fun pick(key: Int, state: JSONObject, report: (String) -> Unit, done: (String?, String?) -> Unit) {
+            val ctx = current ?: return done(null, "O vídeo atual não está mais aberto.")
+            val o = offered.takeIf { video == ctx.video }
+            val s = o?.sources?.getOrNull(key) ?: return done(null, "A lista mudou: abra de novo.")
+            // a nova começa no mesmo ponto; a que era outro vídeo fica marcada e não conta como progresso
+            if (state.optString("verify") == "different") currentMark?.let { SourceMatch.mark(ctx.video, it, "bad") }
+            save(ctx, state)
+            swap(ctx, done) { AutoPlay.open(ctx, s, o.instant(s), SourceMatch.references(s, o.sources, ctx.expect, SourceMatch.marks(ctx.video)), report) }
         }
     }
 
@@ -450,25 +496,64 @@ object AutoPlay {
             val tb = if (TorBox.on) runCatching { TorBox.cached(sources.mapNotNull { if (it.torrent) it.hash else null }) }.getOrDefault(emptySet()) else emptySet()
             fun instant(s: Source) = s.torrent && s.hash in tb
             val marks = SourceMatch.marks(ctx.video)
-            val best = sources.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles)
-                    && SourceMatch.verdict(it, ctx.expect, marks).verdict != SourceMatch.Verdict.BAD }
-                .sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
-                .take(3)
+            val expect = ctx.expect
+            // fora da thread da tela: são centenas de nomes para conferir, com o vídeo tocando
+            val best = withContext(Dispatchers.Default) {
+                sources.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles)
+                        && SourceMatch.verdict(it, expect, marks).verdict != SourceMatch.Verdict.BAD }
+                    .sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
+                    .take(3)
+            }
             for (s in best) {
-                val args = kotlinx.coroutines.CompletableDeferred<JSONObject>()
-                val starter = Starter(ctx) { _, a -> args.complete(a) }
-                report("Abrindo ${ctx.label} · ${s.addon}…")
-                starter.start(s, instant(s), refs = SourceMatch.references(s, sources, ctx.expect, marks))
-                while (!args.isCompleted) {
-                    val p = starter.phase
-                    if (p?.step == "error") { lastError = p.error; break }
-                    p?.let { report(stepText(it, ctx)) }
-                    delay(300)
-                }
-                if (args.isCompleted) return args.await()
+                try { return open(ctx, s, instant(s), SourceMatch.references(s, sources, expect, marks), report) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { lastError = e.message }
             }
         }
         throw IllegalStateException(lastError ?: "Nenhuma fonte de ${ctx.label} abriu.")
+    }
+
+    /** Abre uma fonte e devolve os dados para o player. */
+    suspend fun open(ctx: WatchCtx, s: Source, instant: Boolean, refs: List<com.streamhub.anime.SourceVerify.Ref>, report: (String) -> Unit): JSONObject {
+        val args = kotlinx.coroutines.CompletableDeferred<JSONObject>()
+        val starter = Starter(ctx) { _, a -> args.complete(a) }
+        report("Abrindo ${ctx.label} · ${s.addon}…")
+        starter.start(s, instant, refs = refs)
+        try {
+            while (!args.isCompleted) {
+                val p = starter.phase
+                if (p?.step == "error") throw IllegalStateException(p.error ?: "a fonte não abriu")
+                p?.let { report(stepText(it, ctx)) }
+                delay(300)
+            }
+            return args.await()
+        } finally {
+            if (!args.isCompleted) starter.cancel()
+        }
+    }
+
+    class Options(val sources: List<Source>, private val ready: Set<String>) {
+        fun instant(s: Source) = s.torrent && s.hash in ready
+    }
+
+    /** Todas as fontes que servem para o vídeo, a melhor primeiro. Um addon lento (mais de 10 s) fica de fora. */
+    suspend fun options(ctx: WatchCtx): Options {
+        val settings = Store.settings
+        val wanted = if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet()
+        val all = coroutineScope {
+            Addons.active(ctx.kind).filter { it.has("stream") }.map { a -> async(Dispatchers.IO) { within(10_000, null) { Addons.streamsFor(a, ctx.lookup) } } }.awaitAll()
+        }.filterNotNull().flatMap { it.sources }
+        val ready = if (TorBox.on) runCatching { TorBox.cached(all.mapNotNull { if (it.torrent) it.hash else null }) }.getOrDefault(emptySet()) else emptySet()
+        fun instant(s: Source) = s.torrent && s.hash in ready
+        val marks = SourceMatch.marks(ctx.video)
+        val expect = ctx.expect
+        return withContext(Dispatchers.Default) {   // fora da thread da tela: o vídeo continua tocando
+            Options(all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles)
+                    && SourceMatch.verdict(it, expect, marks).verdict != SourceMatch.Verdict.BAD }
+                .distinctBy { it.key }
+                .sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), settings.dub(ctx.kind), ctx.kind == Kind.ANIME) }.thenByDescending { it.sizeBytes ?: 0L })
+                .take(60), ready)
+        }
     }
 
     /** Próximo episódio com o dublado sincronizado: a melhor fonte sem dublagem (o mesmo addon antes) com uma dublada. */

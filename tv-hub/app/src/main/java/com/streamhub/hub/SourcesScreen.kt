@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,9 +50,11 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private enum class Filter(val label: String) {
     ALL("Todas"), DUB("Dublado"), SYNC("🎙 Dublado sincronizado"), PT("Português"), TB("⚡ TorBox"),
@@ -63,10 +71,15 @@ private fun Filter.matches(s: Source, instant: Boolean): Boolean = when (this) {
     Filter.DIRECT -> direct(s, instant); Filter.TORRENT -> !direct(s, instant)
 }
 
+private const val RESUME_SECONDS = 6
+private val ARROWS = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
+
 internal fun hasSavedSource(ref: String, episode: Int) =
     Store.settings.reuseSource && Store.lastSource(ref, episode) != null
 
 internal fun watch(ctx: WatchCtx) {
+    // já está tocando na janela: volta à tela cheia
+    if (Mini.player != null && Playback.current?.video == ctx.video) { Mini.expand(); return }
     Nav.push(Screen.Sources(ctx, resumeLast = hasSavedSource(ctx.item.ref, ctx.epKey)))
 }
 
@@ -91,14 +104,27 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
     val settings = Store.settings
     val preferDub = settings.dub(ctx.kind)
 
+    val expect = remember { ctx.expect }
+    // anime: sem as fontes que são claramente de outro episódio (ou de um especial "1100.5")
+    val wanted = remember { if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet() }
+
     LaunchedEffect(round) {
         results.clear()
         // o que já foi buscado de antemão (ao abrir o título) chega na hora: as respostas ficam no cache por 10 min
-        addons.map { a -> async { results[a.url] = Addons.streamsFor(a, ctx.lookup) } }.awaitAll()
+        addons.map { a ->
+            async {
+                val r = Addons.streamsFor(a, ctx.lookup)
+                // conferir o nome de centenas de fontes trava a TV: é feito aqui, fora da tela, antes de a lista aparecer
+                results[a.url] = withContext(Dispatchers.Default) {
+                    r.copy(sources = r.sources.filter { !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
+                        .onEach { SourceMatch.verdict(it, expect, emptyMap()) })
+                }
+            }
+        }.awaitAll()
     }
     val all = results.values.flatMap { it.sources }
     // com o TorBox, pergunta quais torrents já estão prontos lá conforme cada addon responde
-    val hashes = if (TorBox.on) all.mapNotNull { if (it.torrent) it.hash else null }.toSortedSet().joinToString(",") else ""
+    val hashes = remember(all, TorBox.on) { if (TorBox.on) all.mapNotNull { if (it.torrent) it.hash else null }.toSortedSet().joinToString(",") else "" }
     LaunchedEffect(hashes) {
         if (hashes.isEmpty()) { tb = emptySet(); tbChecked = ""; return@LaunchedEffect }
         delay(300)
@@ -108,17 +134,16 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
     fun instant(s: Source) = s.torrent && s.hash in tb
     // conferência do nome das fontes e as marcadas (erradas ou conferidas pelo áudio): a errada vai para o fim com o aviso
     var marks by remember { mutableStateOf(SourceMatch.marks(ctx.video)) }
-    val expect = remember { ctx.expect }
     val checks = remember(all, marks) { all.associate { it.key to SourceMatch.verdict(it, expect, marks) } }
     fun bad(s: Source) = checks[s.key]?.verdict == SourceMatch.Verdict.BAD
-    // anime: sem as fontes que são claramente de outro episódio (ou de um especial "1100.5")
-    val wanted = remember { if (ctx.kind == Kind.ANIME && ctx.episode != null) setOfNotNull(ctx.lookup.episode, ctx.lookup.absolute, ctx.lookup.seasonEpisode) else emptySet() }
-    val playable = all.filter { (it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent)) && !Streams.notThisEpisode(it, wanted, ctx.lookup.titles) }
-    val shown = playable.filter {
-        (addon == null || it.addonUrl == addon) && filter.matches(it, instant(it))
-    }.sortedWith(compareByDescending<Source> { Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) - if (bad(it)) 1000 else 0 }.thenByDescending { it.sizeBytes ?: 0L })
+    val playable = remember(all, tb, settings.torrents) { all.filter { it.kind == "HTTP" || instant(it) || (settings.torrents && it.torrent) } }
+    val ranked = remember(playable, tb, checks, preferDub) {
+        playable.map { it to Streams.score(it, instant(it), preferDub, ctx.kind == Kind.ANIME) - if (bad(it)) 1000 else 0 }
+            .sortedWith(compareByDescending<Pair<Source, Double>> { it.second }.thenByDescending { it.first.sizeBytes ?: 0L }).map { it.first }
+    }
+    val shown = remember(ranked, tb, addon, filter) { ranked.filter { (addon == null || it.addonUrl == addon) && filter.matches(it, instant(it)) } }
     // dublado sincronizado: a imagem de uma fonte boa sem dublagem com o áudio de uma dublada (link direto)
-    val dubs = DubAnalyzer.candidates(playable.filter { !bad(it) })
+    val dubs = remember(playable, checks) { DubAnalyzer.candidates(playable.filter { !bad(it) }) }
     val pending = addons.filter { it.url !in results }
     val errors = results.values.filter { it.error != null }
 
@@ -129,9 +154,16 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
     if (restoring && saved != null) {
         val waiting = pending.any { LastSource.needs(saved, it.url) } ||
             (saved.startsWith("box:") && hashes != tbChecked)
-        LaunchedEffect(waiting) {
+        // a fonte costuma ser achada na hora: sem esta contagem, não dava tempo de escolher outra com o controle.
+        // Mexer nas setas para a contagem
+        var left by remember { mutableStateOf(RESUME_SECONDS) }
+        var held by remember { mutableStateOf(false) }
+        LaunchedEffect(held) { while (!held && left > 0) { delay(1000); if (!held) left-- } }
+        val due by remember { derivedStateOf { left == 0 } }   // a tela não se refaz a cada segundo
+        LaunchedEffect(waiting, due) {
             if (waiting) return@LaunchedEffect
             val match = LastSource.resolve(saved, playable.filter { !bad(it) }, ::instant)
+            if (match != null && !due) return@LaunchedEffect
             restoring = false
             val audio = match?.audio
             if (match == null || (match.video.torrent && !match.torBox && !settings.torrents) ||
@@ -143,13 +175,20 @@ fun SourcesScreen(ctx: WatchCtx, autoAddon: String?, resumeLast: Boolean = false
             starter.start(match.video, instant = match.torBox, dubs = listOfNotNull(audio),
                 refs = SourceMatch.references(match.video, playable, expect, marks))
         }
-        if (waiting) {
-            TvDialog("Procurando a última fonte…", onClose = { restoring = false }) {
-                val focus = firstFocus()
-                Text(ctx.item.title + " · " + ctx.label, color = C.muted, maxLines = 2)
-                Button(onClick = { restoring = false }, modifier = Modifier.padding(top = 12.dp).focusRequester(focus)) {
-                    Text("Escolher outra fonte")
-                }
+        TvDialog("Continuar na mesma fonte?", onClose = { restoring = false }) {
+            val focus = firstFocus()
+            Text(ctx.item.title + " · " + ctx.label, color = C.fg, maxLines = 2)
+            Text(when {
+                left == 0 -> "Procurando a última fonte…"
+                held -> "Escolha uma opção."
+                else -> "Abre sozinho em $left s."
+            }, Modifier.padding(top = 6.dp), color = C.muted, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.padding(top = 18.dp).onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.key in ARROWS) held = true
+                false
+            }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { restoring = false }, modifier = Modifier.focusRequester(focus)) { Text("Escolher outra fonte") }
+                OutlinedButton(onClick = { left = 0 }) { Text("Continuar agora") }
             }
         }
         return

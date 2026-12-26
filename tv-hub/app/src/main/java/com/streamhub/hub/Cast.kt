@@ -70,19 +70,19 @@ fun creditsLine(m: JSONObject?): String? {
     return if (writers.isNotEmpty()) "Roteiro: " + writers.joinToString(", ") else null
 }
 
-/** Fileira "Elenco": foto redonda, nome e personagem. */
+/** Fileira "Elenco": foto redonda, nome e personagem. OK abre os filmes e séries da pessoa. */
 @Composable
 fun CastRow(people: List<Person>) {
     if (people.isEmpty()) return
     val e = LocalEntry.current
     Column {
         Spacer(Modifier.height(20.dp))
-        RowTitle("Elenco")
+        RowTitle("Elenco", "OK mostra os filmes e séries")
         LazyRow(state = e.list("cast"), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             itemsIndexed(people.take(20), key = { i, p -> "$i:${p.name}" }) { i, p ->
                 Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Card(
-                        onClick = {}, modifier = Modifier.size(96.dp).focusMemory("cast:$i"),
+                        onClick = { Nav.push(Screen.Person(p.name, p.photo)) }, modifier = Modifier.size(96.dp).focusMemory("cast:$i"),
                         shape = CardDefaults.shape(CircleShape), scale = CardDefaults.scale(focusedScale = 1.1f),
                         border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = CircleShape)),
                         colors = CardDefaults.colors(containerColor = C.surface2),

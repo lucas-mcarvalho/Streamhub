@@ -3,6 +3,8 @@ package com.streamhub.hub
 import androidx.compose.runtime.Immutable
 import org.json.JSONObject
 
+private val BTIH = Regex("btih:([0-9a-fA-F]{40})")
+
 @Immutable
 data class Source(
     val key: String, val addon: String, val addonUrl: String, val kind: String,
@@ -12,7 +14,9 @@ data class Source(
     val infoHash: String? = null, val fileIdx: Int? = null, val trackers: List<String> = emptyList(), val magnet: String? = null,
 ) {
     val torrent get() = kind == "TORRENT"
-    val hash: String? get() = (infoHash ?: magnet?.let { Regex("btih:([0-9a-fA-F]{40})").find(it)?.groupValues?.get(1) })?.lowercase()
+    val hash: String? = (infoHash ?: magnet?.let { BTIH.find(it)?.groupValues?.get(1) })?.lowercase()
+    /** A mesma fonte entre uma consulta e outra (ver [SourceMatch.ident]). */
+    val ident: String by lazy { SourceMatch.identOf(this) }
     val resLabel get() = when { resolution >= 2160 -> "4K"; resolution > 0 -> "${resolution}p"; else -> "?" }
 }
 
@@ -74,11 +78,24 @@ object Streams {
         return line.takeIf { Regex("\\.(mkv|mp4|avi|webm)$", I).containsMatchIn(it) }
     }
 
-    fun parse(s: JSONObject, a: Addon, kind: Kind): Source? {
+    private val FILE = Regex("\\.(mkv|mp4|avi|webm|m4v)$", I)
+
+    /** O magnet dentro de um link "…/resolve/torbox/…?magnet=…"; null nos outros links. */
+    fun relayedMagnet(url: String?): String? {
+        if (url == null || !url.contains("/resolve/torbox/", true)) return null
+        val raw = Regex("[?&]magnet=([^&#]+)").find(url)?.groupValues?.get(1) ?: return null
+        val m = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrNull() ?: return null
+        return m.takeIf { Regex("^magnet:\\?.*btih:[0-9a-f]{40}", I).containsMatchIn(it) }
+    }
+
+    fun parse(s: JSONObject, a: Addon, kind: Kind, torBox: Boolean = false): Source? {
         if (s.str("ytId") != null) return null
         val hints = s.obj("behaviorHints")
         val text = listOfNotNull(s.str("name"), s.str("title"), s.str("description"), hints?.str("filename")).joinToString("\n")
-        val url = s.str("url")
+        // links do Brasil RD (e parecidos) que passam pelo servidor deles e, com o pacote ainda não pronto, tocam um vídeo de
+        // aviso: com o magnet que vem no link, o TorBox da pessoa acha o episódio certo. Sem TorBox, o link fica como está
+        val magnet = if (torBox) relayedMagnet(s.str("url")) else null
+        val url = magnet ?: s.str("url")
         val k = when {
             url != null && Regex("^https?://", I).containsMatchIn(url) -> "HTTP"
             s.str("infoHash") != null || url?.startsWith("magnet:") == true -> "TORRENT"
@@ -101,13 +118,13 @@ object Streams {
         val headers = HashMap<String, String>()
         hints?.obj("proxyHeaders")?.obj("request")?.let { h -> h.keys().forEach { key -> headers[key] = h.optString(key) } }
         val desc = (s.str("title") ?: s.str("description") ?: "").trim()
-        val idx = s.int("fileIdx")
+        val idx = if (magnet == null) s.int("fileIdx") else null   // no pacote de temporada, o deles é sempre o primeiro
         val torrent = k == "TORRENT"
         return Source(
             key = a.url + "|" + (url ?: s.str("infoHash")) + "|" + (idx ?: ""),
             addon = a.name, addonUrl = a.url, kind = k, name = (s.str("name") ?: a.name).replace('\n', ' '), description = desc,
             url = if (k == "HTTP") url else null, headers = headers,
-            filename = hints?.str("filename") ?: if (torrent) torrentFilename(desc) else null,
+            filename = hints?.str("filename")?.takeIf { magnet == null || FILE.containsMatchIn(it) } ?: if (torrent) torrentFilename(desc) else null,
             resolution = resolutionOf(text), sizeBytes = hints?.long("videoSize")?.takeIf { it > 0 } ?: sizeOf(text),
             seeders = seed?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).toIntOrNull() },
             ptbr = pt || (kind != Kind.ANIME && dub), dub = dub, noPtbr = !pt && FLAGS.containsMatchIn(text) && !(kind != Kind.ANIME && dub),

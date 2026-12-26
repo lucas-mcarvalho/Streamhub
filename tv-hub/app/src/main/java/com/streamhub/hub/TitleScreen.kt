@@ -28,6 +28,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
@@ -59,6 +61,7 @@ import java.util.Locale
 @Composable
 fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
     val panel = panelEnabled
+    val page = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().background(if (panel) C.surface else C.base)) {
         if (panel) {
             Box(Modifier.fillMaxWidth().height(200.dp)) {
@@ -67,10 +70,11 @@ fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
             }
         } else if (cinemaEnabled) CinemaBackdrop(backdrop) else Backdrop(backdrop)
         // aqui a rolagem é a padrão (só o necessário): o cabeçalho fica inteiro na tela enquanto o foco está nos botões
-        LazyColumn(state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = if (panel) 24.dp else 48.dp, bottom = 80.dp), content = content)
+        LazyColumn(Modifier.focusRequester(page), state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = if (panel) 24.dp else 48.dp, bottom = 80.dp), content = content)
         if (panel) IconButton(onClick = { Nav.pop() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
             Icon(Icons.Default.Close, "Fechar detalhes")
         }
+        MiniVideo(Modifier.align(Alignment.TopEnd), page)
     }
 }
 
@@ -85,7 +89,7 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
         }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Img(item.poster, 92.dp, 138.dp, Modifier.size(92.dp, 138.dp).clip(RoundedCornerShape(8.dp)))
-                Column(Modifier.weight(1f).padding(end = 26.dp)) {
+                Column(Modifier.weight(1f).padding(end = if (Mini.on(LocalEntry.current.screen)) 262.dp else 26.dp)) {
                     Text(item.title, style = MaterialTheme.typography.headlineSmall, color = C.fg,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))

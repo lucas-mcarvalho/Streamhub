@@ -2,6 +2,7 @@ package com.streamhub.hub
 
 import org.json.JSONObject
 import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A fonte é mesmo do título escolhido? Os addons às vezes devolvem outro filme (o "Corra!" de 2017 que vinha como
@@ -11,7 +12,11 @@ import java.text.Normalizer
  * As mesmas regras de frontend/src/lib/sourceMatch.ts (web e app de filmes).
  */
 object SourceMatch {
-    class Expect(val titles: List<String>, val year: Int?, val season: Int?, val episode: Int?, val movie: Boolean)
+    class Expect(val titles: List<String>, val year: Int?, val season: Int?, val episode: Int?, val movie: Boolean) {
+        internal val variants: List<String> by lazy { SourceMatch.variants(titles) }
+        /** O nome de cada fonte é conferido uma vez só: são centenas delas, e a tela consulta isto a cada addon que responde. */
+        internal val checked = ConcurrentHashMap<String, Check>()
+    }
 
     enum class Verdict { OK, BAD, UNKNOWN }
 
@@ -21,10 +26,19 @@ object SourceMatch {
 
     private val I = RegexOption.IGNORE_CASE
 
-    private fun fold(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(Regex("[\\u0300-\\u036f]"), "").lowercase()
+    private val ACCENTS = Regex("[\\u0300-\\u036f]")
+    private val SYMBOLS = Regex("[^\\p{L}\\p{N}]+")
+    private val SPACES = Regex("\\s+")
+    private val LEAD = Regex("^[^\\p{L}\\p{N}\\[(]+")
+    private val ARTICLE = Regex("^(the|a|an|o|os|as) ")
+    private val AND = Regex("\\band\\b")
+    private val DOTS = Regex("[._]")
+    private val DOWNLOAD = Regex("\\bdownload\\b|⬇", I)
+
+    private fun fold(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
 
     /** Só letras e números, separados por um espaço. */
-    fun words(t: String) = fold(t).replace("&", " and ").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    fun words(t: String) = fold(t).replace("&", " and ").replace(SYMBOLS, " ").trim()
 
     private val TAGS = Regex("\\b(2160p|1440p|1080[pi]|720p|576p|540p|480p|360p|4k|uhd|fhd|hdr10|hdr|dv|web.?dl|webrip|web|bluray|blu.?ray|bdrip|brrip|remux|hdtv|x26[45]|h.?26[45]|hevc|avc|aac|ac3|dts|dual|dublado|legendado|nacional|multi|mkv|mp4|avi|m2ts)\\b", I)
     private val NUM = Regex("\\b\\d+\\b")
@@ -32,7 +46,7 @@ object SourceMatch {
     /** Sobra um nome depois de tirar qualidade e extensão? ("2160p" sozinho não é nome de arquivo; "1917 2019" é.) */
     private fun named(t: String): Boolean {
         val w = words(t.replace(TAGS, " "))
-        return w.replace(NUM, " ").replace(Regex("\\s+"), "").length >= 2 || NUM.findAll(w).count() >= 2
+        return w.replace(NUM, " ").replace(SPACES, "").length >= 2 || NUM.findAll(w).count() >= 2
     }
 
     /** O nome do lançamento que dá para conferir: o do arquivo ou, nos torrents, a primeira linha da descrição. */
@@ -40,7 +54,7 @@ object SourceMatch {
         val file = s.filename?.split('/', '\\')?.last()?.trim()
         if (!file.isNullOrEmpty() && named(file)) return file
         if (s.torrent) {
-            val line = s.description.lineSequence().firstOrNull()?.replace(Regex("^[^\\p{L}\\p{N}\\[(]+"), "")?.trim()
+            val line = s.description.lineSequence().firstOrNull()?.replace(LEAD, "")?.trim()
             if (!line.isNullOrEmpty() && named(line)) return line
         }
         return null
@@ -52,8 +66,8 @@ object SourceMatch {
             val w = words(t)
             if (w.length < 2) continue
             out += w
-            out += w.replace(Regex("^(the|a|an|o|os|as) "), "")
-            out += w.replace(Regex("\\band\\b"), "e")
+            out += w.replace(ARTICLE, "")
+            out += w.replace(AND, "e")
         }
         return out.filter { it.length >= 2 }
     }
@@ -63,7 +77,7 @@ object SourceMatch {
 
     /** Temporada e episódios (S01E05, S01E05-E06, 1x05) no nome; nulo se não houver. */
     fun episodeOf(name: String): Triple<Int, Int, Int>? {
-        val m = SXE.find(fold(name).replace(Regex("[._]"), " ")) ?: return null
+        val m = SXE.find(fold(name).replace(DOTS, " ")) ?: return null
         val g = m.groupValues
         if (g[4].isNotEmpty()) return Triple(g[4].toInt(), g[5].toInt(), g[5].toInt())
         val from = g[2].toInt()
@@ -72,9 +86,11 @@ object SourceMatch {
     }
 
     /** Confere o nome da fonte com o título, o ano (filme) e o episódio (série). */
-    fun check(s: Source, e: Expect): Check {
+    fun check(s: Source, e: Expect): Check = e.checked.getOrPut(s.key) { compare(s, e) }
+
+    private fun compare(s: Source, e: Expect): Check {
         val release = releaseName(s) ?: return Check.UNKNOWN
-        val titles = variants(e.titles)
+        val titles = e.variants
         val w = " " + words(release) + " "
         val titled = titles.any { w.contains(" $it ") }
         if (!e.movie && e.season != null && e.episode != null) {
@@ -100,7 +116,9 @@ object SourceMatch {
     // ------------------------------------------------------------------ fontes marcadas (erradas ou conferidas)
 
     /** Identidade da fonte entre uma consulta e outra (o link muda a cada vez): o torrent, ou o que o addon mostra. */
-    fun ident(s: Source): String = s.hash?.let { "${s.addon}|$it|${s.fileIdx ?: ""}" }
+    fun ident(s: Source): String = s.ident
+
+    internal fun identOf(s: Source): String = s.hash?.let { "${s.addon}|$it|${s.fileIdx ?: ""}" }
         ?: "${s.addon}|" + words(listOfNotNull(s.name, s.description, s.filename).joinToString(" "))
 
     private const val KEY = "sourceMarks"
@@ -139,7 +157,7 @@ object SourceMatch {
      */
     fun references(s: Source, all: List<Source>, e: Expect?, marks: Map<String, String>): List<com.streamhub.anime.SourceVerify.Ref> {
         if (e == null || verdict(s, e, marks).verdict == Verdict.OK) return emptyList()
-        return all.filter { it.key != s.key && it.kind == "HTTP" && !it.url.isNullOrBlank() && !Regex("\\bdownload\\b|⬇", I).containsMatchIn(it.name) &&
+        return all.filter { it.key != s.key && it.kind == "HTTP" && !it.url.isNullOrBlank() && !DOWNLOAD.containsMatchIn(it.name) &&
             verdict(it, e, marks).verdict == Verdict.OK }
             .sortedWith(compareBy<Source> { if (it.dub == s.dub) 0 else 1 }.thenBy { it.sizeBytes ?: Long.MAX_VALUE })
             .distinctBy { it.url }.take(2)

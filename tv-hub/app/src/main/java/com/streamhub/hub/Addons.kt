@@ -257,7 +257,7 @@ object Addons {
         return try {
             // 15 s: um addon lento não segura a lista (os outros já aparecem antes)
             val d = Http.json(resourceUrl(a, "stream", chosen.first, chosen.second), timeoutMs = 15_000, ttlMs = 10 * 60_000L)
-            Result(a, d.arr("streams").objects().mapNotNull { Streams.parse(it, a, kind) })
+            Result(a, d.arr("streams").objects().mapNotNull { Streams.parse(it, a, kind, TorBox.on) })
         } catch (e: Exception) {
             Result(a, emptyList(), error = Http.friendly(e))
         }

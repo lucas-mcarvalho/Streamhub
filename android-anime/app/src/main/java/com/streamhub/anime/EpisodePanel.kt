@@ -23,8 +23,8 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * Lista de episódios por cima do vídeo (Voltar no player abre, como nos apps de IPTV): fileira com a imagem de cada
- * episódio e, acima dela, o nome e a sinopse do que está em foco. OK abre o episódio; ↑ volta ao vídeo; Voltar sai.
+ * Lista de episódios por cima do vídeo (a seta para baixo no player abre, como nos apps de IPTV): fileira com a imagem de cada
+ * episódio e, acima dela, o nome e a sinopse do que está em foco. OK abre o episódio; ↑ ou Voltar fecha a lista.
  */
 class EpisodePanel(private val ctx: Context, private val accent: Int, private val http: OkHttpClient, private val onPick: (Int) -> Unit) {
     class Item(val key: Int, val label: String, val title: String?, val overview: String?, val thumb: String?, val date: String?,
@@ -67,7 +67,7 @@ class EpisodePanel(private val ctx: Context, private val accent: Int, private va
         addView(overview, LinearLayout.LayoutParams((ctx.resources.displayMetrics.widthPixels * 0.62f).toInt(), dp(66)).apply { topMargin = dp(6) })
         addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         addView(TextView(ctx).apply {
-            text = "OK: assistir   ·   ↑: voltar ao vídeo   ·   Voltar: sair do player"
+            text = "OK: assistir   ·   ↑ ou Voltar: fechar a lista"
             setTextColor(0x99FFFFFF.toInt()); textSize = 12f
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
     }

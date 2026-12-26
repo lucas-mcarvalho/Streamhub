@@ -3,6 +3,7 @@ package com.streamhub.hub
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -73,6 +75,8 @@ class HubActivity : ComponentActivity() {
         Playback.launcher = { json -> player.launch(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.ARGS, json)) }
         // lista de episódios no player: trocar de episódio sem sair dele (a fonte é escolhida aqui, sem a tela de fontes)
         PlayerActivity.switcher = PlayerActivity.EpisodeSwitcher { key, state, report, done -> Playback.switchTo(key, state, report, done) }
+        PlayerActivity.sources = Playback.sources
+        PlayerActivity.miniHost = Mini
         lifecycleScope.launch { runCatching { Addons.installDefaults() } }
         lifecycleScope.launch { Updates.check() }
         // tela cheia: sem barra de status nem de navegação (as TVs não têm; algumas TV boxes genéricas mostram)
@@ -85,6 +89,8 @@ class HubActivity : ComponentActivity() {
         setContent {
             HubTheme {
                 val top = Nav.top
+                // saiu do título do vídeo que está na janela: ele para
+                LaunchedEffect(Nav.stack.size, top) { Mini.check() }
                 // uma tela por vez; Voltar desce a pilha (a tela inicial trata o próprio Voltar)
                 BackHandler(Nav.stack.size > 1) { Nav.pop() }
                 val modal = panelEnabled && (top.screen is Screen.Title || top.screen is Screen.Anime)
@@ -102,16 +108,34 @@ class HubActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        Mini.shown()
+    }
+
+    /** Teclas de mídia do controle com o vídeo na janela. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val media = event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        val p = Mini.player
+        if (!media || p == null) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) p.togglePlay()
+        return true
+    }
+
     /** Ao sair (ou abrir o player), os dados vão para a cópia em Documentos/StreamHub. */
     override fun onStop() {
         super.onStop()
+        Mini.hidden()
         HubBackup.autoSave(applicationContext)
     }
 
     override fun onDestroy() {
+        Mini.close()
         if (isFinishing) Torrents.cancel()
         Playback.launcher = null
         PlayerActivity.switcher = null
+        PlayerActivity.sources = null
+        PlayerActivity.miniHost = null
         super.onDestroy()
     }
 }
@@ -126,6 +150,7 @@ private fun HubPage(entry: Entry) {
             is Screen.Anime -> AnimeScreen(s.item, s.resume)
             is Screen.Sources -> SourcesScreen(s.ctx, s.autoAddon, s.resumeLast)
             is Screen.Category -> CategoryScreen(s.kind, s.genre)
+            is Screen.Person -> PersonScreen(s.name, s.photo)
         }
     }
 }

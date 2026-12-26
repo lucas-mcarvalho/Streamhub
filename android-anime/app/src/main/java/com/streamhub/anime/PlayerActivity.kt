@@ -52,6 +52,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -70,6 +71,28 @@ class PlayerActivity : ComponentActivity() {
 
         /** Registrado pelo app de TV; os apps de celular não usam (o player fecha e volta ao app, como antes). */
         @JvmStatic var switcher: EpisodeSwitcher? = null
+        /** Também só do app de TV: trocar a fonte com o vídeo aberto e a miniatura na tela do título. */
+        @JvmStatic var sources: SourceSwitcher? = null
+        @JvmStatic var miniHost: MiniHost? = null
+    }
+
+    /** As fontes do vídeo aberto ({@code list} devolve um JSON com {key, title, detail, tags, current}) e a troca por uma delas. */
+    interface SourceSwitcher {
+        fun list(done: (String?, String?) -> Unit)
+        fun pick(key: Int, state: JSONObject, report: (String) -> Unit, done: (String?, String?) -> Unit)
+    }
+
+    /**
+     * Voltar na TV: em vez de fechar, o vídeo continua tocando numa janela na tela do título. Esta tela fica viva atrás,
+     * com tudo o que é do player (dublagem, próximo episódio, torrent); só a imagem vai para a outra.
+     */
+    interface MiniHost {
+        /** Traz a tela do título para a frente; false se não der (o player então fecha, como antes). */
+        fun shrink(player: PlayerActivity, state: JSONObject): Boolean
+        /** O player voltou à tela cheia. */
+        fun expanded()
+        /** O player fechou enquanto estava na janela (o vídeo acabou ou a pessoa saiu do título). */
+        fun closed(result: String)
     }
 
     /**
@@ -118,6 +141,15 @@ class PlayerActivity : ComponentActivity() {
     private var currentKey = 0
     private var switching = false
     private var panel: EpisodePanel? = null
+    private var sourcePanel: SourcePanel? = null
+    private lateinit var sourceBtn: TextView
+    /** tocando na janela da tela do título; {@code miniView} é onde a imagem aparece lá */
+    private var shrunk = false
+    private var miniView: PlayerView? = null
+    /** a janela saiu da tela (outra página, tela inicial da TV): pausado até ela voltar */
+    private var suspended = false
+    private var resumeAfter = false
+    private var released = false
     /** dublagem de outra fonte tocando junto (dublado sincronizado do app de TV) */
     @Volatile private var dub: DubAudio? = null
     /** conferência da fonte (é mesmo o título?): duração e áudio contra uma fonte de nome conferido ("verify" nos args) */
@@ -147,6 +179,7 @@ class PlayerActivity : ComponentActivity() {
         notice = findViewById(R.id.notice)
         skipBtn = findViewById(R.id.skip)
         nextBtn = findViewById(R.id.next)
+        sourceBtn = findViewById(R.id.source)
         showTitle()
         findViewById<ImageButton>(R.id.back).setOnClickListener { finishWithResult() }
         findViewById<ImageButton>(R.id.fit).setOnClickListener {
@@ -161,9 +194,22 @@ class PlayerActivity : ComponentActivity() {
         skipBtn.setOnClickListener { currentSkip()?.let { seekTo((it.end * 1000).toLong()) } }
         // aviso de fonte errada: tocar nele fecha o player (o app volta às fontes)
         notice.setOnClickListener { if (notice.tag == "verify") finishWithResult() }
+        if (sources != null) {
+            sourceBtn.visibility = View.VISIBLE
+            fun paint(on: Boolean) { sourceBtn.background = GradientDrawable().apply { cornerRadius = 999f; setColor(if (on) accent else 0x66000000); if (!on) setStroke(2, 0x66FFFFFF) } }
+            paint(false)
+            sourceBtn.setOnFocusChangeListener { _, on -> paint(on) }
+            sourceBtn.setOnClickListener { showSources() }
+        }
         nextBtn.setOnClickListener { if (switcher != null) switchEpisode(-1) else { wantNext = true; finishWithResult() } }
 
         readArgs()
+        if (tv) {
+            view.controllerShowTimeoutMs = 7000
+            view.controllerAutoShow = false   // ao abrir, a primeira seta já vale (↓ mostra os episódios)
+            top.visibility = View.GONE
+            flash(args.optString("subtitle").ifBlank { args.optString("title") })
+        }
         setupPlayer()
         setupGestures()
         styleControls()
@@ -173,14 +219,15 @@ class PlayerActivity : ComponentActivity() {
             if (v == View.VISIBLE) immersive()
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            // na TV, o primeiro Voltar esconde os controles; com a lista de episódios, o seguinte a abre e o outro fecha o player
+            // na TV, Voltar fecha o que estiver por cima (listas, controles); sem nada por cima, o vídeo vai para a janela
+            // da tela do título e continua tocando. A lista de episódios abre com a seta para baixo
             override fun handleOnBackPressed() = when {
                 // aviso de fonte errada na tela: Voltar fecha o player para escolher outra
                 verdict == "different" && notice.visibility == View.VISIBLE && notice.tag == "verify" -> finishWithResult()
-                panel?.visible == true -> finishWithResult()
+                sourcePanel?.visible == true -> hideSources()
+                panel?.visible == true -> hidePanel()
                 tv && view.isControllerFullyVisible -> view.hideController()
-                episodes.isNotEmpty() && switcher != null && !switching -> showPanel()
-                else -> finishWithResult()
+                else -> shrinkOrFinish()
             }
         })
         ui.post(ticker)
@@ -212,6 +259,8 @@ class PlayerActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ lista de episódios e troca sem sair
 
+    private fun canShowPanel() = episodes.isNotEmpty() && switcher != null && !switching
+
     private fun showPanel() {
         val p = panel ?: EpisodePanel(this, accent, Net.client, { key -> onPickEpisode(key) }).also {
             panel = it
@@ -237,27 +286,121 @@ class PlayerActivity : ComponentActivity() {
     private fun switchEpisode(key: Int) {
         val sw = switcher
         if (sw == null) { wantNext = true; finishWithResult(); return }
+        val label = episodes.firstOrNull { it.key == key }?.label ?: "o próximo episódio"
+        swap("Abrindo $label…", "Volte e escolha a fonte na tela do título.") { state, report, done -> sw.switchTo(key, state, report, done) }
+    }
+
+    /** Outro episódio ou outra fonte: pausa o atual, espera o app achar o novo e troca. Sem sucesso, o atual continua. */
+    private fun swap(text: String, advice: String, ask: (JSONObject, (String) -> Unit, (String?, String?) -> Unit) -> Unit) {
         if (switching || done) return
         switching = true
         dub?.suspendPlayback()
         hidePanel()
+        hideSources()
         exo.pause()
-        val label = episodes.firstOrNull { it.key == key }?.label ?: "o próximo episódio"
-        showNotice("Abrindo $label…", "switch", 0)
-        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        val state = JSONObject().put("position", exo.currentPosition / 1000.0).put("duration", dur / 1000.0).put("ended", ended)
-        sw.switchTo(key, state, { text -> runOnUiThread { if (switching && !done) showNotice(text, "switch", 0) } }) { next, error ->
+        showNotice(text, "switch", 0)
+        ask(state(), { t -> runOnUiThread { if (switching && !done) showNotice(t, "switch", 0) } }) { next, error ->
             runOnUiThread {
                 if (done) return@runOnUiThread
                 switching = false
                 if (next != null) {
                     reload(JSONObject(next))
                 } else {
-                    showNotice("Não deu para abrir: ${error ?: "sem fonte"}.\nVolte e escolha a fonte na tela do título.", "error", 9000)
-                    if (ended) finishWithResult() else exo.play()
+                    showNotice("Não deu para abrir: ${error ?: "sem fonte"}.\n$advice", "error", 9000)
+                    if (ended) finishWithResult() else if (suspended) resumeAfter = true else exo.play()
                 }
             }
         }
+    }
+
+    /** Onde o vídeo está agora, para o app guardar o progresso. */
+    fun state(): JSONObject {
+        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        return JSONObject().put("position", exo.currentPosition / 1000.0).put("duration", dur / 1000.0).put("ended", ended)
+            .put("verify", verdict ?: JSONObject.NULL)
+    }
+
+    // ------------------------------------------------------------------ trocar de fonte sem sair
+
+    private fun showSources() {
+        val sw = sources ?: return
+        if (switching || done) return
+        val p = sourcePanel ?: SourcePanel(this, accent) { key ->
+            swap("Abrindo a outra fonte…", "O vídeo segue na fonte de antes.") { state, report, done -> sw.pick(key, state, report, done) }
+        }.also {
+            sourcePanel = it
+            (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as FrameLayout).addView(it.root,
+                FrameLayout.LayoutParams(it.width, -1, android.view.Gravity.END))
+        }
+        hidePanel()
+        view.hideController()
+        view.useController = false
+        p.loading()
+        sw.list { json, error ->
+            runOnUiThread { if (!done && p.visible) { if (json != null) p.fill(JSONArray(json)) else p.message(error ?: "Nenhuma fonte encontrada.") } }
+        }
+    }
+
+    private fun hideSources() {
+        if (sourcePanel?.visible != true) return
+        sourcePanel?.hide()
+        view.useController = !inPip
+    }
+
+    // ------------------------------------------------------------------ janela na tela do título
+
+    private fun shrinkOrFinish() {
+        val host = miniHost
+        val ok = tv && host != null && readyOnce && !switching && !ended && exo.playerError == null
+        if (ok) shrunk = true
+        if (!ok || !host!!.shrink(this, state())) { shrunk = false; finishWithResult() }
+    }
+
+    /** A janela da tela do título está pronta: a imagem passa para ela sem parar o vídeo. */
+    fun attachWindow(target: PlayerView) {
+        if (done || !shrunk) return
+        val old = miniView ?: view
+        miniView = target
+        if (old !== target) PlayerView.switchTargetView(exo, old, target)
+        resumeShrunk()
+    }
+
+    /** A janela saiu da tela: pausa e espera ela voltar. */
+    fun detachWindow(target: PlayerView) {
+        if (miniView !== target) return
+        miniView = null
+        target.player = null
+        if (shrunk) suspendShrunk()
+    }
+
+    fun suspendShrunk() {
+        if (suspended || done) return
+        suspended = true
+        resumeAfter = exo.playWhenReady || switching
+        dub?.suspendPlayback()
+        exo.pause()
+    }
+
+    fun resumeShrunk() {
+        if (!suspended || done) return
+        suspended = false
+        if (resumeAfter && !switching) exo.play()
+    }
+
+    fun togglePlay() { if (!done && !switching) { if (exo.playWhenReady) exo.pause() else exo.play() } }
+
+    fun closeShrunk() { if (shrunk) finishWithResult() }
+
+    override fun onStart() {
+        super.onStart()
+        if (!shrunk || done) return
+        shrunk = false
+        val from = miniView
+        miniView = null
+        if (from != null) PlayerView.switchTargetView(exo, from, view) else view.player = exo
+        resumeShrunk()
+        immersive()
+        miniHost?.expanded()
     }
 
     /** Outro episódio no mesmo player: solta o vídeo atual (e o torrent dele, se for outro) e abre o novo. */
@@ -321,7 +464,7 @@ class PlayerActivity : ComponentActivity() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), dubSpec == null)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        view.player = exo
+        (miniView ?: view).player = exo
         this.selector = selector
 
         val url = args.optString("url")
@@ -411,7 +554,8 @@ class PlayerActivity : ComponentActivity() {
         })
         exo.setMediaItem(item.build(), args.optLong("startMs", 0))
         exo.prepare()
-        exo.playWhenReady = true
+        exo.playWhenReady = !suspended
+        if (suspended) resumeAfter = true
         if (dubSpec != null) {
             dub = DubAudio(this, exo, dubSpec, Net.client, onNote = { msg -> showNotice(msg, "dubNote", 6000) }) { msg ->
                 dub = null
@@ -572,16 +716,22 @@ class PlayerActivity : ComponentActivity() {
 
     /**
      * Com os controles escondidos: ←/→ voltam e avançam 10 s (segurar soma), OK pausa (ou aperta "Pular abertura" /
-     * "Próximo episódio" quando estão na tela) e ↑/↓ mostram os controles. Com os controles à mostra, as setas andam
-     * entre os botões, como de costume. As teclas de mídia do controle funcionam sempre.
+     * "Próximo episódio" quando estão na tela), ↓ abre a lista de episódios e ↑ mostra os controles. Com os controles à
+     * mostra, as setas andam entre os botões: ↑ chega a "Trocar fonte" e ↓, depois do último, abre os episódios. As
+     * teclas de mídia do controle funcionam sempre.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        sourcePanel?.takeIf { it.visible }?.let { p ->
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { if (event.action == KeyEvent.ACTION_DOWN) hideSources(); return true }
+            return p.key(event) || super.dispatchKeyEvent(event)
+        }
         // lista de episódios aberta: as setas andam nela; ↑ fecha e volta ao vídeo
         if (panel?.visible == true) {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) { if (event.action == KeyEvent.ACTION_DOWN) hidePanel(); return true }
             return super.dispatchKeyEvent(event)
         }
         if (switching) return super.dispatchKeyEvent(event)
+        if (tv && !inPip && view.isControllerFullyVisible) return controlsKey(event)
         if (inPip || view.isControllerFullyVisible) return super.dispatchKeyEvent(event)
         val k = event.keyCode
         val center = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
@@ -601,9 +751,34 @@ class PlayerActivity : ComponentActivity() {
                     if (!exo.playWhenReady) view.showController()
                 }
             }
-            k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN -> view.showController()
+            k == KeyEvent.KEYCODE_DPAD_DOWN && canShowPanel() -> showPanel()
+            k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                view.showController()
+                if (tv) view.post { view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() }
+            }
         }
         return true
+    }
+
+    /** Controles à mostra na TV: cada tecla renova o tempo deles (antes sumiam com o foco nos botões do topo). */
+    private fun controlsKey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (event.keyCode != KeyEvent.KEYCODE_BACK) view.showController()
+        val focus = currentFocus
+        val inTop = focus != null && focus.parent === top
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (inTop) return true
+                val next = focus?.focusSearch(View.FOCUS_UP)
+                if (sourceBtn.visibility == View.VISIBLE && (next == null || next === focus || next.parent === top)) { sourceBtn.requestFocus(); return true }
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (inTop) { view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus(); return true }
+                val next = focus?.focusSearch(View.FOCUS_DOWN)
+                if ((next == null || next === focus || next === skipBtn || next === nextBtn) && canShowPanel()) { showPanel(); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     // ------------------------------------------------------------------ gestos
@@ -724,6 +899,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (shrunk) return   // o vídeo segue na janela da tela do título
         dub?.suspendPlayback()
         // janelinha fechada no X: encerra e devolve o progresso ao app
         if (inPip || (Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode)) finishWithResult()
@@ -733,29 +909,40 @@ class PlayerActivity : ComponentActivity() {
     private fun finishWithResult() {
         if (done) return
         done = true
-        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        val result = JSONObject()
-            .put("position", exo.currentPosition / 1000.0)
-            .put("duration", dur / 1000.0)
-            .put("ended", ended)
+        val result = state()
             .put("next", wantNext)
             .put("width", videoW)
             .put("height", videoH)
-            .put("verify", verdict ?: JSONObject.NULL)
-        setResult(RESULT_OK, Intent().putExtra(RESULT, result.toString()))
+        // na janela, a tela do título está na frente e o Android só entregaria o resultado mais tarde: vai direto
+        if (!shrunk) setResult(RESULT_OK, Intent().putExtra(RESULT, result.toString()))
         exo.pause()
         dub?.suspendPlayback()
         if (torrent) { exo.stop(); Torrents.stopHash(args.optString("torrentHash")) }
         stopVerify()
+        if (shrunk) {
+            // o decodificador da TV fica livre já para o próximo vídeo (o onDestroy de uma tela de trás demora)
+            miniView?.player = null
+            miniView = null
+            releasePlayer()
+            miniHost?.closed(result.toString())
+        }
         finish()
+    }
+
+    private fun releasePlayer() {
+        if (released) return
+        released = true
+        dub?.release()
+        exo.release()
     }
 
     override fun onDestroy() {
         stopVerify()
         ui.removeCallbacksAndMessages(null)
         panel?.release()
-        dub?.release()
-        exo.release()
+        // o Android fechou esta tela enquanto o vídeo estava na janela: o progresso não se perde
+        if (shrunk && !done) { done = true; val last = state(); miniView?.player = null; releasePlayer(); miniHost?.closed(last.toString()) }
+        releasePlayer()
         // assistido (ou desistiu): o torrent sai e o arquivo é apagado
         if (torrent) Torrents.stopHash(args.optString("torrentHash"))
         super.onDestroy()
