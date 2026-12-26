@@ -150,6 +150,7 @@ const TOPICS: Topic[] = [
       <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes (os que estão prontos no TorBox aparecem sempre).</Li>
       <Li><B>TorBox</B>: a chave da sua assinatura, para os torrents prontos lá tocarem na hora.</Li>
       {!isDesktop && <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>}
+      {isAndroid && <Li><B>Backup</B>: ao sair do app, a lista, o histórico, o progresso e os ajustes são copiados para Documentos/StreamHub, pasta que continua no celular se você apagar o app. Depois de instalar de novo, toque em Recuperar e escolha o arquivo mais recente. Por segurança, a chave do TorBox e os addons com link pessoal ficam de fora.</Li>}
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
     </ul>,
   },

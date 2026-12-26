@@ -29,6 +29,7 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.streamhub.anime.Backup
 import com.streamhub.anime.Net
 import com.streamhub.anime.PlayerActivity
 import com.streamhub.anime.Torrents
@@ -59,8 +60,12 @@ class HubActivity : ComponentActivity() {
         Playback.closed(r.data?.getStringExtra(PlayerActivity.RESULT))
     }
 
+    private val storage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 10 e anteriores: a cópia automática precisa da permissão de armazenamento (pede uma vez, com algo para salvar)
+        if (HubBackup.hasData(Store.snapshot()) && Backup.takePermissionPrompt(this)) storage.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
         Torrents.init(this)
         if (savedInstanceState == null) Updater.cleanup(this)
         // abre em "Quem está assistindo?" (como nos streamings)
@@ -95,6 +100,12 @@ class HubActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Ao sair (ou abrir o player), os dados vão para a cópia em Documentos/StreamHub. */
+    override fun onStop() {
+        super.onStop()
+        HubBackup.autoSave(applicationContext)
     }
 
     override fun onDestroy() {

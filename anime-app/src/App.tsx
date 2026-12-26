@@ -12,6 +12,8 @@ import More from './pages/More'
 import Guide from './pages/Guide'
 import Browse from './pages/Browse'
 import Welcome from './components/Welcome'
+import { RestoredNotice } from './components/Backup'
+import { askPermission, autoBackup } from './lib/backup'
 import { backStack } from './components/ui'
 import { installDefaults } from './lib/addons'
 import { checkUpdate } from './lib/update'
@@ -87,6 +89,11 @@ function Shell() {
   }, [])
   const [first, setFirst] = useState(() => !localStorage.getItem('anime.welcomed'))
   useEffect(() => { installDefaults(); checkUpdate() }, [])
+  useEffect(() => {
+    if (!isAndroid) return
+    window.__backup = () => { autoBackup().catch(() => {}) }
+    askPermission().catch(() => {})
+  }, [])
   return (
     <div className="mx-auto min-h-dvh max-w-2xl pb-20">
       <BackHandler />
@@ -102,6 +109,7 @@ function Shell() {
         <Route path="/guia" element={<Guide />} />
       </Routes>
       <TabBar />
+      <RestoredNotice />
       {first && <Welcome onDone={() => { localStorage.setItem('anime.welcomed', '1'); setFirst(false) }} />}
     </div>
   )

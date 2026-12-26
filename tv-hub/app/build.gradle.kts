@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 23
-        versionName = (findProperty("appVersionName") as String?) ?: "1.17.1"
+        versionCode = 24
+        versionName = (findProperty("appVersionName") as String?) ?: "1.18.0"
     }
     sourceSets["main"].apply {
         if (project.findProperty("publicApk") == "true") {
@@ -86,6 +86,8 @@ val media3 = "1.5.1"
 val libtorrent = "2.1.0-39"
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // o org.json do Android não funciona nos testes da JVM
+    testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.activity:activity-compose:1.9.3")

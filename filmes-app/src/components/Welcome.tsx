@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { BookOpen, Check, Palette, PlayCircle, Puzzle } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
+import { RestoreLink } from './Backup'
 import { btn } from './ui'
 
 /** Boas-vindas da primeira abertura: o que o app faz e a escolha do tema e da cor. */
@@ -51,6 +52,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       <div className="flex justify-end pt-3"><button className="text-sm font-semibold text-muted" onClick={onDone}>Pular</button></div>
       <div className="premiere-content flex flex-1 flex-col justify-center">{steps[step]}</div>
       <div className="flex justify-center gap-1.5 pb-4">{steps.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i === step ? 'w-6 bg-accent-500' : 'w-1.5 bg-line'}`} />)}</div>
+      {isAndroid && step === 0 && <RestoreLink />}
       <button className={btn + ' mb-6 w-full py-3.5 text-base'} onClick={() => (last ? onDone() : setStep(step + 1))}>{last ? 'Começar' : 'Continuar'}</button>
     </div>
   )

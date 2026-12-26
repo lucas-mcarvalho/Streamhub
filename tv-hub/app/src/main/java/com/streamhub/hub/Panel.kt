@@ -155,7 +155,7 @@ private fun Groups(tab: Int, groups: List<Group>, current: Group) {
 @Composable
 private fun PanelSettings() {
     val e = LocalEntry.current
-    val groups = remember { listOf("Aparência", "Reprodução", "TorBox", "Addons", "Sobre").map { Group(it, it) } }
+    val groups = remember { listOf("Aparência", "Reprodução", "TorBox", "Addons", "Backup", "Sobre").map { Group(it, it) } }
     val current = groups.find { it.id == e.panelSelections[7] } ?: groups.first()
     Row {
         Groups(7, groups, current)

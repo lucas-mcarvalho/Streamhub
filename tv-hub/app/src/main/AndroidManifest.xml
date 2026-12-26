@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- instalar a atualização baixada da release do GitHub -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- cópia de segurança em Documentos/StreamHub: só o Android 10 e anteriores pedem esta permissão -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- a TV não tem seletor de arquivos: para recuperar o backup de outra instalação (Android 11+), a pessoa libera
+         o acesso aos arquivos, só quando pede para recuperar -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <!-- feito para a TV, mas também abre em aparelhos sem a interface de TV (TV boxes genéricas, emulador) -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -17,6 +22,7 @@
     <application
         android:name="com.streamhub.hub.HubApp"
         android:allowBackup="true"
+        android:requestLegacyExternalStorage="true"
         android:icon="@drawable/ic_launcher_tv"
         android:roundIcon="@drawable/ic_launcher_tv"
         android:banner="@drawable/tv_banner"

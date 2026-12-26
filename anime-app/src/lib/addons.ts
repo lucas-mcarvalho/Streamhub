@@ -16,6 +16,7 @@ export type Manifest = {
 export type Addon = { url: string; manifest: Manifest; enabled: boolean }
 
 const KEY = 'anime.addons.v1'
+export const ADDONS_KEY = KEY
 
 export type Suggestion = {
   id: string; url: string; name: string; why: string; kind: 'fontes' | 'torrent' | 'catálogo' | 'legendas'
@@ -56,7 +57,7 @@ export function installed(): Addon[] { return load<Addon[]>(KEY, []) }
 export function saveAddons(list: Addon[]) { save(KEY, list) }
 
 /** Sugestões já oferecidas a este aparelho: as novas de cada versão entram sozinhas, as removidas não voltam. */
-const OFFERED = 'anime.addons.offered'
+export const OFFERED = 'anime.addons.offered'
 /** As que já vinham na versão 0.6 (aparelhos dessa versão não guardavam a lista acima). */
 const OFFERED_IN_06 = ['net.animesfhd.stremio', 'br.nika.beamup.anime', 'org.stremio.animesbr', 'community.anime.kitsu', 'org.stremio.opensubtitlesv3']
 
@@ -85,6 +86,14 @@ async function runInstallDefaults() {
     if (add.length) saveAddons(first ? add.map((x) => x.a) : [...now, ...add.map((x) => x.a)])
   }
   save(OFFERED, [...offered])
+}
+
+/**
+ * Backup: addons com link pessoal não vão no arquivo. Devolve a marca (em {@link OFFERED}) dos que o app sabe instalar de
+ * novo sozinho (os que geram um token por aparelho), ou null para os que a pessoa precisa adicionar.
+ */
+export function reinstalls(a: { id: string; name: string }): string | null {
+  return SUGGESTED.find((s) => s.token && s.id === a.id)?.id ?? null
 }
 
 /** Endereço base: o do manifest sem "/manifest.json". Aceita stremio:// e links sem o /manifest.json. */

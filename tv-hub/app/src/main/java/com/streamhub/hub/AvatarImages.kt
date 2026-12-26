@@ -61,6 +61,17 @@ internal object AvatarImages {
 
     fun file(name: String?): File? = name?.takeIf { it in names }?.let { File(dir, it) }
 
+    private val NAME = Regex("[0-9a-f]{24}\\.jpg")
+
+    /** As imagens guardadas, para o backup: nome → arquivo. */
+    fun all(): Map<String, ByteArray> = dir.listFiles { f -> NAME.matches(f.name) }.orEmpty().sortedBy { it.name }
+        .mapNotNull { f -> runCatching { f.name to f.readBytes() }.getOrNull() }.toMap()
+
+    /** Repõe as imagens de um backup (as que já existem ficam como estão). */
+    fun restore(images: Map<String, ByteArray>) {
+        for ((name, bytes) in images) if (NAME.matches(name) && !File(dir, name).exists()) File(dir, name).writeBytes(bytes)
+    }
+
     fun remove(name: String) {
         file(name)?.delete()
         refresh()

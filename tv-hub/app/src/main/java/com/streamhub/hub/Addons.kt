@@ -81,8 +81,8 @@ object Addons {
         Suggestion("opensubtitles", "https://opensubtitles-v3.strem.io/manifest.json", "OpenSubtitles", "Legendas em português para quase tudo: o player escolhe PT-BR sozinho.", Scope.ALL),
     )
 
-    private const val KEY = "addons"
-    private const val OFFERED = "addons.offered"
+    const val KEY = "addons"
+    const val OFFERED = "addons.offered"
 
     var list by mutableStateOf<List<Addon>>(emptyList())
         private set
@@ -154,6 +154,11 @@ object Addons {
         if (add.isNotEmpty()) save(list + add)
         Store.putString(OFFERED, JSONArray(offered.toList()).toString())
     }
+
+    /** Os addons que este APK traz embutidos, pela marca deles em [OFFERED]. */
+    fun bundledSids(): Set<String> = runCatching {
+        JSONArray(appContext!!.assets.open("personal-addons.json").bufferedReader().use { it.readText() }).objects().map { "web:" + it.optString("manifestId") }.toSet()
+    }.getOrDefault(emptySet())
 
     suspend fun install(s: Suggestion): Addon {
         var url = s.url

@@ -171,6 +171,8 @@ fun ProfilesScreen() {
             }
         }
     }
+    var later by remember { mutableStateOf(false) }
+    if (Store.askRestore && !later) RestoreDialog(welcome = true) { later = true }
     editing?.let { p -> ProfileEditor(p, isNew = Store.profiles.none { it.id == p.id }) { saved -> editing = null; if (saved != null && !managing) enter(saved) } }
 }
 

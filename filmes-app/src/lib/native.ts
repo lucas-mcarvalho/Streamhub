@@ -21,6 +21,8 @@ declare global {
     __nativeDone?: (id: string, ok: boolean, data: string) => void
     __playerClosed?: (json: string) => void
     __nativeBack?: () => boolean
+    /** o app foi para segundo plano: hora da cópia automática dos dados */
+    __backup?: () => void
     /** o player do computador está aberto (ele cuida do teclado) */
     __playerOpen?: boolean
   }

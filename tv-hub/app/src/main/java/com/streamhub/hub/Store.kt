@@ -129,6 +129,16 @@ object Store {
     var log by mutableStateOf<List<Progress>>(emptyList())
         private set
 
+    /** Instalação nova: a primeira tela pergunta se é para recuperar o backup de uma instalação anterior. */
+    var askRestore by mutableStateOf(false)
+        private set
+    const val ASK_RESTORE = "restore.ask"
+
+    fun restoreAnswered() {
+        askRestore = false
+        putString(ASK_RESTORE, null)
+    }
+
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
         profiles = arr("profiles").objects().mapNotNull { runCatching { Profile.from(it) }.getOrNull() }
@@ -136,11 +146,13 @@ object Store {
             // A instalação nova abre em Cinema. Mantém o visual de quem está atualizando.
             if (!prefs.contains("settings") && !prefs.contains("history")) {
                 putString("settings", Settings(ui = HomeLayout.CINEMA.id).toJson().toString())
+                putString(ASK_RESTORE, "1")
             }
             profiles = listOf(Profile("main", "Você", 0))
             saveProfiles()
         }
         profile = profiles.firstOrNull { it.id == string("profile.last") } ?: profiles.first()
+        askRestore = prefs.contains(ASK_RESTORE)
         torboxKey = prefs.getString("torbox", "") ?: ""
         omdbKey = prefs.getString("omdb", "") ?: ""
         loadProfile()
@@ -193,10 +205,31 @@ object Store {
         if (profile.id == p.id) select(profiles.first())
     }
 
+    // ------------------------------------------------------------------ backup
+
+    /** Tudo o que está guardado, para o backup ([HubBackup]). */
+    fun snapshot(): Map<String, Any?> = prefs.all
+
+    /**
+     * Grava os dados recuperados. Daqui até o app reabrir nada mais é gravado: uma instalação de addons em andamento
+     * escreveria por cima do que voltou.
+     */
+    fun restore(values: Map<String, Any?>) {
+        val e = prefs.edit()
+        for ((key, v) in values) when (v) {
+            null -> e.remove(key)
+            is Float -> e.putFloat(key, v)
+            is String -> e.putString(key, v)
+        }
+        check(e.commit()) { "Sem espaço para guardar os dados" }
+        frozen = true
+    }
+    private var frozen = false
+
     // ------------------------------------------------------------------ leitura e escrita crua
 
     fun string(key: String): String? = prefs.getString(key, null)
-    fun putString(key: String, v: String?) = prefs.edit().apply { if (v == null) remove(key) else putString(key, v) }.apply()
+    fun putString(key: String, v: String?) = if (frozen) Unit else prefs.edit().apply { if (v == null) remove(key) else putString(key, v) }.apply()
     fun long(key: String, def: Long = 0) = prefs.getLong(key, def)
     fun putLong(key: String, v: Long) = prefs.edit().putLong(key, v).apply()
     fun obj(key: String): JSONObject? = string(key)?.let { runCatching { JSONObject(it) }.getOrNull() }
