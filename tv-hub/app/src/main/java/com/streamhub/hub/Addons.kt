@@ -284,7 +284,8 @@ object Addons {
      */
     private suspend fun bridge(a: Addon, q: Lookup): List<Pair<String, String>> = coroutineScope {
         val movie = q.episode == null
-        val cats = a.catalogs.filter { it.searchable && (if (movie) it.type == "movie" else it.type != "movie") }
+        // "tv" e "channel" são canais ao vivo (King Cine): nunca têm o episódio procurado
+        val cats = a.catalogs.filter { it.searchable && (if (movie) it.type == "movie" else it.type !in setOf("movie", "tv", "channel")) }
         val titles = q.titles.filter { it.isNotBlank() }.distinct()
         val exact = titles.map { norm(it) }.filter { it.length >= 2 }.toSet()
         val bases = if (movie) emptySet() else titles.map { baseTitle(it) }.filter { it.length >= 2 && it !in exact }.toSet()
