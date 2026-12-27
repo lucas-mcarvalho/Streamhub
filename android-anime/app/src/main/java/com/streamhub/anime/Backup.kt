@@ -1,12 +1,15 @@
 package com.streamhub.anime
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import org.json.JSONObject
@@ -24,12 +27,12 @@ import java.util.zip.GZIPOutputStream
  * Backup dos dados do app (listas, histórico, progresso e ajustes), usado pelos três apps. Ao sair, uma cópia vai para
  * `Documentos/StreamHub`, pasta que o Android não apaga ao desinstalar. Cada app monta e junta os próprios dados; aqui
  * fica só o arquivo: um JSON compactado (gzip). Chaves (TorBox, OMDb, links pessoais de addons) não entram, porque
- * outros apps podem ler essa pasta.
+ * outros apps podem ler essa pasta. Não há o que ajustar nem exportar: a única opção nos ajustes é apagar tudo ([wipe]).
  */
 object Backup {
     const val FORMAT = 1
     const val FOLDER = "StreamHub"
-    const val MIME = "application/octet-stream"
+    private const val MIME = "application/octet-stream"
     private const val EXT = ".shbak"
     private const val TAG = "Backup"
     /** Um backup normal tem poucos MB: acima disso o arquivo não é nosso. */
@@ -46,7 +49,7 @@ object Backup {
         else -> "Animes"
     } + "-backup"
 
-    fun suggestedName(ctx: Context) = "${prefix(ctx.packageName)}-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}$EXT"
+    private fun fileName(ctx: Context) = "${prefix(ctx.packageName)}-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}$EXT"
 
     // ------------------------------------------------------------------ formato do arquivo
 
@@ -82,12 +85,6 @@ object Backup {
     fun read(ctx: Context, uri: Uri): JSONObject =
         (ctx.contentResolver.openInputStream(uri) ?: throw Failure("Não foi possível abrir o arquivo.")).use { decode(ctx.packageName, it) }
 
-    /** Salva uma cópia no lugar escolhido pela pessoa (inclusive Google Drive). */
-    fun export(ctx: Context, uri: Uri, data: JSONObject) {
-        val bytes = encode(ctx.packageName, version(ctx), data, System.currentTimeMillis())
-        (ctx.contentResolver.openOutputStream(uri, "wt") ?: throw Failure("Não foi possível gravar neste lugar.")).use { it.write(bytes) }
-    }
-
     // ------------------------------------------------------------------ cópia automática
 
     /** Até o Android 10 a pasta Documentos é usada direto e pede permissão; do 11 em diante o app grava nela sem pedir. */
@@ -96,33 +93,31 @@ object Backup {
     fun needsPermission(ctx: Context) = direct &&
         ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
 
-    /** Se é hora de pedir a permissão sozinho: uma vez por instalação (depois, só pelos ajustes). */
+    /** Se é hora de pedir a permissão sozinho: uma vez por instalação. */
     fun takePermissionPrompt(ctx: Context): Boolean {
         if (!needsPermission(ctx) || device(ctx).getBoolean("asked", false)) return false
         device(ctx).edit().putBoolean("asked", true).apply()
         return true
     }
 
-    fun status(ctx: Context): JSONObject = JSONObject().put("savedAt", device(ctx).getLong("at", 0))
-        .put("error", device(ctx).getString("error", null) ?: JSONObject.NULL).put("needsPermission", needsPermission(ctx))
+    /** Os dados estão sendo apagados: nada mais é gravado até o Android fechar o app. */
+    private var wiping = false
 
-    /** Atualiza a cópia em `Documentos/StreamHub`, se algo mudou. Nunca lança: o erro aparece em [status]. */
+    /** Atualiza a cópia em `Documentos/StreamHub`, se algo mudou. Nunca lança: na próxima saída ele tenta de novo. */
     @Synchronized
     fun autoSave(ctx: Context, data: JSONObject) {
-        if (needsPermission(ctx)) return
+        if (wiping || needsPermission(ctx)) return
         val d = device(ctx)
         try {
             val hash = MessageDigest.getInstance("SHA-256").digest(data.toString().toByteArray()).joinToString("") { "%02x".format(it) }
             val current = d.getString("uri", null)?.let(Uri::parse)
             if (current != null && hash == d.getString("hash", null) && exists(ctx, current)) return
-            val now = System.currentTimeMillis()
-            val bytes = encode(ctx.packageName, version(ctx), data, now)
+            val bytes = encode(ctx.packageName, version(ctx), data, System.currentTimeMillis())
             val uri = current?.takeIf { exists(ctx, it) && write(ctx, it, bytes) }
                 ?: newFile(ctx).also { if (!write(ctx, it, bytes)) throw Failure("sem acesso à pasta Documentos") }
-            d.edit().putString("uri", uri.toString()).putString("hash", hash).putLong("at", now).remove("error").apply()
+            d.edit().putString("uri", uri.toString()).putString("hash", hash).apply()
         } catch (e: Exception) {
             Log.w(TAG, "Backup automático falhou", e)
-            d.edit().putString("error", e.message ?: e.javaClass.simpleName).apply()
         }
     }
 
@@ -141,7 +136,7 @@ object Backup {
 
     /** Cada instalação tem o seu arquivo: o da instalação anterior fica como estava. */
     private fun newFile(ctx: Context): Uri {
-        val name = suggestedName(ctx)
+        val name = fileName(ctx)
         if (direct) {
             val dir = folder().apply { mkdirs() }
             return Uri.fromFile(generateSequence(1) { it + 1 }.map { File(dir, if (it == 1) name else name.removeSuffix(EXT) + " ($it)$EXT") }.first { !it.exists() })
@@ -158,16 +153,61 @@ object Backup {
     @Suppress("DEPRECATION")
     private fun folder() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), FOLDER)
 
+    /**
+     * O arquivo recuperado passa a ser o desta instalação: a pasta fica com um arquivo só, e [wipe] consegue apagá-lo.
+     * Vale só para o que está em `Documentos/StreamHub`; de outro lugar (Download, Google Drive) o app só lê.
+     */
+    fun adopt(ctx: Context, uri: Uri) {
+        if (device(ctx).contains("uri")) return
+        runCatching {
+            if (uri.authority != "com.android.externalstorage.documents" || !DocumentsContract.getDocumentId(uri).startsWith("primary:Documents/$FOLDER/")) return
+            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            device(ctx).edit().putString("uri", uri.toString()).remove("hash").apply()
+        }.onFailure { Log.w(TAG, "O arquivo recuperado não pôde ser reaproveitado", it) }
+    }
+
+    // ------------------------------------------------------------------ apagar tudo
+
+    /**
+     * Apaga as cópias deste app em `Documentos/StreamHub` e todos os dados dele, como "Limpar dados" nas configurações
+     * do Android, que fecha o app em seguida. As cópias de instalações anteriores só saem se o app puder vê-las.
+     */
+    @Synchronized
+    fun wipe(ctx: Context) {
+        wiping = true
+        try {
+            device(ctx).getString("uri", null)?.let(Uri::parse)?.let { uri ->
+                if (exists(ctx, uri) && !delete(ctx, uri)) throw Failure("A cópia em Documentos/$FOLDER não pôde ser apagada. Nada mais foi apagado.")
+            }
+            if (canSearch(ctx)) copies(ctx, folder()).forEach { it.delete() }
+            if (!ctx.getSystemService(ActivityManager::class.java).clearApplicationUserData()) throw Failure("O Android não deixou apagar os dados do app.")
+        } catch (e: Exception) {
+            wiping = false
+            throw e
+        }
+    }
+
+    private fun delete(ctx: Context, uri: Uri): Boolean = runCatching {
+        when {
+            uri.scheme == "file" -> File(uri.path!!).delete()
+            DocumentsContract.isDocumentUri(ctx, uri) -> DocumentsContract.deleteDocument(ctx.contentResolver, uri)
+            else -> ctx.contentResolver.delete(uri, null, null) > 0
+        }
+    }.getOrDefault(false)
+
     // ------------------------------------------------------------------ achar os backups sozinho (TV, que não tem seletor de arquivos)
 
     /** Se o app consegue ler os arquivos de uma instalação anterior sem a pessoa apontar cada um. */
     fun canSearch(ctx: Context) = if (direct) !needsPermission(ctx) else Environment.isExternalStorageManager()
 
+    private fun copies(ctx: Context, dir: File) =
+        dir.listFiles { f -> f.name.startsWith(prefix(ctx.packageName)) && f.name.contains(EXT) && !f.name.endsWith(".tmp") }.orEmpty().toList()
+
     /** Os backups deste app em Documentos/StreamHub e em Download, do mais novo ao mais antigo, já lidos e conferidos. */
     @Suppress("DEPRECATION")
     fun search(ctx: Context): List<JSONObject> =
         listOf(folder(), Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
-            .flatMap { it.listFiles { f -> f.name.startsWith(prefix(ctx.packageName)) && f.name.contains(EXT) && !f.name.endsWith(".tmp") }.orEmpty().toList() }
+            .flatMap { copies(ctx, it) }
             .sortedByDescending { it.lastModified() }.take(8)
             .mapNotNull { f -> runCatching { f.inputStream().use { decode(ctx.packageName, it) } }.getOrNull() }
             .sortedByDescending { it.optLong("createdAt") }

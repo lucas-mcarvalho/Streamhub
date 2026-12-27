@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -42,21 +41,38 @@ import java.util.Locale
 
 private fun dateTime(at: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale("pt", "BR")).format(Date(at))
 
-/** Ajustes → Backup: situação da cópia automática; OK faz uma cópia agora (ou pede a permissão, no Android antigo). */
+/** Ajustes → Apagar todos os dados: inclusive a cópia em Documentos/StreamHub, depois de confirmar. */
 @Composable
-internal fun BackupRow() {
+internal fun WipeDialog(onClose: () -> Unit) {
     val ctx = LocalContext.current
-    var version by remember { mutableStateOf(0) }
-    val status = remember(version) { Backup.status(ctx) }
-    fun saveNow() = HubBackup.autoSave(ctx.applicationContext) { android.os.Handler(android.os.Looper.getMainLooper()).post { version++ } }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { version++; if (it) saveNow() }
-    val denied = status.optBoolean("needsPermission")
-    val at = status.optLong("savedAt")
-    SettingRow(
-        "Cópia automática", if (denied) "Permitir" else if (at > 0) dateTime(at) else "Ainda não há cópia", "set:backup",
-        status.str("error")?.let { "A última cópia falhou: $it" }
-            ?: "Ao sair, perfis, listas, histórico e ajustes vão para Documentos/StreamHub, que continua na TV se você apagar o app. As chaves não entram.",
-    ) { if (denied) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else saveNow() }
+    val scope = rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun wipe() {
+        if (working) return
+        working = true
+        error = null
+        scope.launch {
+            // dando certo, o Android fecha o app
+            withContext(Dispatchers.IO) { runCatching { Backup.wipe(ctx.applicationContext) } }.onFailure {
+                error = it.message ?: "Não deu para apagar"
+                working = false
+            }
+        }
+    }
+    TvDialog("Apagar todos os dados?", { if (!working) onClose() }) {
+        val f = firstFocus()
+        Text(
+            if (working) "Apagando…" else "Perfis, listas, histórico, ajustes, addons, chaves e a cópia em Documentos/StreamHub serão apagados. Não dá para desfazer. O app vai fechar.",
+            Modifier.padding(bottom = 18.dp), color = C.muted, style = MaterialTheme.typography.bodyMedium,
+        )
+        error?.let { Text(it, Modifier.padding(bottom = 18.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        // o foco começa em Cancelar: um OK a mais no controle não apaga nada
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { if (!working) onClose() }, modifier = Modifier.focusRequester(f)) { Text("Cancelar") }
+            OutlinedButton(onClick = { wipe() }) { Text("Apagar tudo") }
+        }
+    }
 }
 
 private sealed interface Step {
@@ -70,13 +86,13 @@ private sealed interface Step {
 
 /**
  * Recuperar os dados de uma instalação anterior. A TV não tem seletor de arquivos: o app procura sozinho em
- * Documentos/StreamHub, depois que a pessoa libera o acesso. {@code welcome}: primeira abertura, com "Começar do zero".
+ * Documentos/StreamHub, depois que a pessoa libera o acesso. Aparece só na primeira abertura, com "Começar do zero".
  */
 @Composable
-internal fun RestoreDialog(welcome: Boolean, onClose: () -> Unit) {
+internal fun RestoreDialog(onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf<Step>(if (welcome) Step.Ask else Step.Working) }
+    var step by remember { mutableStateOf<Step>(Step.Ask) }
     var noScreen by remember { mutableStateOf(false) }
 
     fun search() {
@@ -99,11 +115,10 @@ internal fun RestoreDialog(welcome: Boolean, onClose: () -> Unit) {
                 .fold({ Step.Done(it) }, { Step.Failed(it.message ?: "Não deu para recuperar") })
         }
     }
-    LaunchedEffect(Unit) { if (!welcome) search() }
 
     // com os dados já gravados, só resta reabrir
     val close = { if (step is Step.Done) HubBackup.restart(ctx) else if (step != Step.Working) onClose() }
-    TvDialog(if (step is Step.Done) "Dados recuperados" else if (welcome) "Já usava o StreamHub TV?" else "Recuperar dados", close) {
+    TvDialog(if (step is Step.Done) "Dados recuperados" else "Já usava o StreamHub TV?", close) {
         // cada passo começa com o foco no primeiro botão
         key(step) {
             val f = firstFocus()
@@ -131,7 +146,7 @@ internal fun RestoreDialog(welcome: Boolean, onClose: () -> Unit) {
                         Say("Não achei nenhuma cópia em Documentos/StreamHub. Se ela está em outro aparelho, copie o arquivo “StreamHub-TV-backup” para essa pasta ou para Download.")
                         Buttons {
                             Button(onClick = { search() }, modifier = Modifier.focusRequester(f)) { Text("Procurar de novo") }
-                            OutlinedButton(onClick = { if (welcome) Store.restoreAnswered(); onClose() }) { Text(if (welcome) "Começar do zero" else "Fechar") }
+                            OutlinedButton(onClick = { Store.restoreAnswered(); onClose() }) { Text("Começar do zero") }
                         }
                     } else {
                         Say("Escolha a cópia:")

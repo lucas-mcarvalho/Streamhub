@@ -144,11 +144,10 @@ internal object HubBackup {
     // ------------------------------------------------------------------ no aparelho
 
     /** Grava a cópia automática em segundo plano. App vazio não grava nada. */
-    fun autoSave(ctx: Context, done: () -> Unit = {}) {
+    fun autoSave(ctx: Context) {
         thread(name = "backup") {
             val prefs = Store.snapshot()
             if (hasData(prefs)) Backup.autoSave(ctx, pack(prefs, AvatarImages.all().mapValues { Base64.encodeToString(it.value, Base64.NO_WRAP) }))
-            done()
         }
     }
 

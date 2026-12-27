@@ -80,7 +80,7 @@ private sealed interface Dlg {
     data object OmdbKey : Dlg
     data object AddAddon : Dlg
     data object Import : Dlg
-    data object Restore : Dlg
+    data object Wipe : Dlg
     data class AddonMenu(val a: Addon) : Dlg
 }
 
@@ -191,13 +191,6 @@ fun SettingsTab(section: String? = null) {
                     SettingRow(a.name, if (a.enabled) "Ligado" else "Desligado", "addon:${a.url}", "$what · usado em $where") { dialog = Dlg.AddonMenu(a) }
                 }
             }
-            if (section == null || section == "Backup") {
-                item { Section("Backup") }
-                item { BackupRow() }
-                item {
-                    SettingRow("Recuperar dados", null, "set:restore", "Traz de volta a cópia de uma instalação anterior. Nada do que já está no app é apagado.") { dialog = Dlg.Restore }
-                }
-            }
             if (section == null || section == "Sobre") {
                 item { Section("Sobre") }
                 item {
@@ -236,6 +229,9 @@ fun SettingsTab(section: String? = null) {
                     }
                 }
                 item {
+                    SettingRow("Apagar todos os dados", null, "set:wipe", "Perfis, listas, histórico, ajustes, addons e chaves. O app fica como recém-instalado.") { dialog = Dlg.Wipe }
+                }
+                item {
                     Text("TV: resolução máxima ${if (Device.maxResolution >= 2160) "4K" else "${Device.maxResolution}p"} · HEVC ${if (Device.hevc) "sim" else "não"} · Dolby Vision ${if (Device.dolbyVision) "sim" else "não"}",
                         Modifier.padding(top = 18.dp), style = MaterialTheme.typography.bodySmall, color = C.muted)
                 }
@@ -261,7 +257,7 @@ fun SettingsTab(section: String? = null) {
         Dlg.OmdbKey -> OmdbDialog { dialog = null }
         Dlg.AddAddon -> AddAddonDialog { dialog = null }
         Dlg.Import -> ImportDialog { dialog = null }
-        Dlg.Restore -> RestoreDialog(welcome = false) { dialog = null }
+        Dlg.Wipe -> WipeDialog { dialog = null }
         is Dlg.AddonMenu -> AddonDialog(d.a) { dialog = null }
         null -> {}
     }

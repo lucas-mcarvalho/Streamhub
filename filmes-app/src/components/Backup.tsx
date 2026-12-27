@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
-import { Loader2, RotateCcw, Save, ShieldCheck } from 'lucide-react'
-import { askPermission, backupStatus, exportBackup, restoreBackup, takeRestored, type BackupStatus } from '../lib/backup'
-import { toast } from '../lib/native'
+import { useState } from 'react'
+import { Loader2, RotateCcw, Trash2 } from 'lucide-react'
+import { restoreBackup, takeRestored, wipeData } from '../lib/backup'
 import { Sheet, btn, btnGhost } from './ui'
 
 /** Ação "recuperar": escolhe o arquivo e junta os dados. Devolve também o andamento e o erro. */
@@ -28,33 +27,33 @@ export function RestoreLink() {
   )
 }
 
-/** Mais → Backup. */
-export function BackupSection() {
-  const [status, setStatus] = useState<BackupStatus>()
-  const [message, setMessage] = useState<string>()
-  const { busy, error, restore } = useRestore()
-  useEffect(() => { backupStatus().then(setStatus).catch(() => {}) }, [])
-  const save = async () => {
-    setMessage(undefined)
-    try { if (await exportBackup()) toast('Cópia salva') } catch (e) { setMessage((e as Error).message) }
+/** Mais → Conteúdo: apaga tudo, inclusive a cópia em Documentos/StreamHub, depois de confirmar. */
+export function WipeButton() {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const wipe = async () => {
+    setBusy(true); setError(undefined)
+    try { await wipeData() } catch (e) { setError((e as Error).message); setBusy(false) }
   }
-  const failure = error ?? message
   return (
-    <div className="space-y-3 px-4 py-3">
-      <div>
-        <p className="text-sm font-semibold">Lista, histórico e ajustes</p>
-        <p className="text-xs text-muted">Ao sair do app, uma cópia é salva em Documentos/StreamHub. Ela continua no celular se você apagar o app: ao instalar de novo, toque em Recuperar. A chave do TorBox e os addons com link pessoal não entram na cópia.</p>
-      </div>
-      {status?.needsPermission
-        ? <button className={btn + ' w-full'} onClick={() => askPermission(true).then((s) => s && setStatus(s))}><ShieldCheck size={15} />Permitir a cópia automática</button>
-        : status && <p className="text-xs">{status.savedAt > 0 ? `Última cópia: ${new Date(status.savedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Ainda não há cópia: ela é criada quando houver algo na lista ou no histórico.'}</p>}
-      {status?.error && <p className="text-xs text-red-500">A última cópia automática falhou: {status.error}</p>}
-      {failure && <p className="text-xs text-red-500">{failure}</p>}
-      <div className="flex gap-2">
-        <button className={btnGhost + ' flex-1'} onClick={save}><Save size={15} />Salvar uma cópia</button>
-        <button className={btnGhost + ' flex-1'} disabled={busy} onClick={restore}><RotateCcw size={15} />Recuperar</button>
-      </div>
-    </div>
+    <>
+      <button className="flex w-full items-center gap-3 px-4 py-3 text-left text-red-500" onClick={() => { setError(undefined); setOpen(true) }}>
+        <Trash2 size={16} /><span className="text-sm font-semibold">Apagar todos os dados</span>
+      </button>
+      {open && (
+        <Sheet title="Apagar todos os dados?" onClose={() => { if (!busy) setOpen(false) }}>
+          <p className="text-sm text-muted">A lista, o histórico, o progresso, os ajustes, os addons, a chave do TorBox e a cópia em Documentos/StreamHub serão apagados. Não dá para desfazer. O app vai fechar.</p>
+          {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
+          <div className="mt-5 flex gap-2">
+            <button className={btnGhost + ' flex-1 py-3'} disabled={busy} onClick={() => setOpen(false)}>Cancelar</button>
+            <button className={btnGhost + ' flex-1 py-3 text-red-500'} disabled={busy} onClick={wipe}>
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}Apagar tudo
+            </button>
+          </div>
+        </Sheet>
+      )}
+    </>
   )
 }
 

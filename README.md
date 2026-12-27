@@ -16,7 +16,7 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 - [App de anime para celular](#app-de-anime-para-celular)
 - [App de filmes e séries para celular](#app-de-filmes-e-séries-para-celular)
 - [StreamHub TV (filmes, séries e animes na TV)](#streamhub-tv-filmes-séries-e-animes-na-tv)
-- [Backup dos apps Android](#backup-dos-apps-android)
+- [Dados dos apps Android](#dados-dos-apps-android)
 - [Configuração](#configuração)
 - [Armazenamento e Docker](#armazenamento-e-docker)
 - [Aceleração de vídeo (GPU)](#aceleração-de-vídeo-gpu)
@@ -243,16 +243,17 @@ Acesse **http://localhost:5173** e entre com `APP_ADMIN_USER` / `APP_ADMIN_PASSW
 - **TorBox:** chave em **Ajustes → TorBox** (fica só na TV). As fontes ⚡ tocam na hora; se o TorBox falhar, **Tocar pela TV** usa o torrent.
 - **Atualização:** releases com a tag `tv-vX.Y.Z` e o APK `StreamHub-TV-*.apk`. A TV procura ao abrir (no máximo a cada 12 h) e em **Ajustes → Atualização do app**, confere o SHA-256 e abre o instalador.
 
-## Backup dos apps Android
+## Dados dos apps Android
 
-Os três APKs (Animes, Filmes e Séries e StreamHub TV) guardam uma cópia dos dados em `Documentos/StreamHub`, pasta que o Android não apaga ao desinstalar. O código do arquivo é o mesmo (`android-anime/.../Backup.kt`); cada app reúne e junta os próprios dados (`src/lib/backup.ts` nos de celular, `HubBackup.kt` na TV).
+Os três APKs (Animes, Filmes e Séries e StreamHub TV) guardam uma cópia dos dados em `Documentos/StreamHub`, pasta que o Android não apaga ao desinstalar. O código do arquivo é o mesmo (`android-anime/.../Backup.kt`), e não há nada para exportar nem configurar; cada app reúne e junta os próprios dados (`src/lib/backup.ts` nos de celular, `HubBackup.kt` na TV).
 
 - **O que entra:** listas, histórico, progresso, episódios vistos, ajustes, fontes marcadas e addons; na TV, também os perfis e as imagens deles. O arquivo é um JSON compactado (gzip), como `Filmes-e-Series-backup-2026-12-26.shbak`.
 - **O que não entra:** as chaves do TorBox e do OMDb e os addons cujo link leva chave, porque outros apps podem ler essa pasta. Os addons pessoais que vêm no APK são instalados de novo por ele; os outros são listados depois da recuperação, para adicionar à mão.
 - **Quando:** ao sair do app, se algo mudou. App vazio não grava nada, e cada instalação tem o seu arquivo. No Android 10 e anteriores, o app pede a permissão de armazenamento uma vez.
-- **Recuperar no celular:** na primeira abertura (**Já usava o app?**) ou em **Mais → Backup**, escolha o arquivo mais recente. Ali também dá para salvar uma cópia em outro lugar, como o Google Drive.
-- **Recuperar na TV:** na primeira abertura ou em **Ajustes → Backup**. A TV não tem seletor de arquivos: o app pede o acesso aos arquivos (Android 11+) só nessa hora e acha as cópias sozinho, em Documentos/StreamHub e em Download.
+- **Recuperar no celular:** na primeira abertura (**Já usava o app?**), escolha o arquivo mais recente. Ele passa a ser o da instalação nova.
+- **Recuperar na TV:** na primeira abertura. A TV não tem seletor de arquivos: o app pede o acesso aos arquivos (Android 11+) só nessa hora e acha as cópias sozinho, em Documentos/StreamHub e em Download.
 - Recuperar **junta** os dados com os do app: nada é apagado, e no mesmo título vale o mais recente.
+- **Apagar todos os dados** (celular: **Mais → Conteúdo**; TV: **Ajustes → Sobre**): deixa o app como recém-instalado e apaga a cópia da pasta. No Android 11 e posteriores, cópias de instalações anteriores que o app não consegue ver ficam lá, e só o gerenciador de arquivos as apaga.
 
 ## Configuração
 

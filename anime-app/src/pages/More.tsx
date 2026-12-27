@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, Check, ChevronRight, DatabaseBackup, Download, Moon, Palette, PlayCircle, Sparkles, Trash2, Zap } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Download, Moon, Palette, PlayCircle, Sparkles, Trash2, Zap } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, save, useSettings, type Settings } from '../lib/store'
 import { appVersion, isAndroid, isDesktop, toast } from '../lib/native'
@@ -8,7 +8,7 @@ import { PageHeader } from '../components/cards'
 import { card } from '../components/ui'
 import { UpdateSection } from '../components/Update'
 import { TorboxSection } from '../components/Torbox'
-import { BackupSection } from '../components/Backup'
+import { WipeButton } from '../components/Backup'
 
 function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -98,10 +98,6 @@ export default function More() {
           <UpdateSection />
         </Section>}
 
-        {isAndroid && <Section icon={DatabaseBackup} title="Backup">
-          <BackupSection />
-        </Section>}
-
         <Section icon={Sparkles} title="Conteúdo">
           <Toggle label="Traduzir sinopses para português" hint="As sinopses do catálogo vêm em inglês" on={s.translate} onChange={(v) => set({ translate: v })} />
           <button className="flex w-full items-center gap-3 px-4 py-3 text-left text-red-500"
@@ -112,6 +108,7 @@ export default function More() {
             onClick={() => { if (confirm('Esvaziar a Minha lista?')) { save(LIST_KEY, []); toast('Lista esvaziada') } }}>
             <Trash2 size={16} /><span className="text-sm font-semibold">Esvaziar Minha lista</span>
           </button>
+          {isAndroid && <WipeButton />}
         </Section>
 
         <p className="pb-4 text-center text-[11px] text-muted">Animes {appVersion()} · catálogo AniList · episódios via addons<br />Tudo fica salvo só neste aparelho.</p>

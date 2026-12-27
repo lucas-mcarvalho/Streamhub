@@ -17,7 +17,6 @@ const belongs = (k: string) => (k.startsWith(APP + '.') || k.startsWith('pos:') 
 
 type Missing = { id: string; name: string }
 export type BackupData = { prefs: Record<string, string>; missing: Missing[] }
-export type BackupStatus = { savedAt: number; error?: string | null; needsPermission: boolean }
 /** O que voltou: títulos na lista ou no histórico, e os addons que a pessoa precisa adicionar de novo. */
 export type Restored = { titles: number; addAgain: string[] }
 
@@ -113,24 +112,18 @@ export function merge(data: BackupData): Restored {
 // ------------------------------------------------------------------ operações do Android
 
 /** Chamada pelo Android ao sair do app. App vazio não grava nada. */
-export async function autoBackup(): Promise<BackupStatus | null> {
+export async function autoBackup() {
   const data = collect()
-  return data && nativeCall<BackupStatus>('backup.auto', { data })
+  if (data) await nativeCall('backup.auto', { data })
 }
 
-export const backupStatus = () => nativeCall<BackupStatus>('backup.status', {})
-
-/** Android 10 e anteriores: pede a permissão de armazenamento (sem {@code force}, uma vez, e só com algo para salvar). */
-export async function askPermission(force = false) {
-  if (force || collect()) return nativeCall<BackupStatus>('backup.permission', { force })
+/** Android 10 e anteriores: pede a permissão de armazenamento, uma vez e só com algo para salvar. */
+export async function askPermission() {
+  if (collect()) await nativeCall('backup.permission', {})
 }
 
-/** Salva uma cópia no lugar escolhido. Devolve false se a pessoa desistiu. */
-export async function exportBackup() {
-  const data = collect()
-  if (!data) throw new Error('Ainda não há nada para salvar: a lista e o histórico estão vazios.')
-  return (await nativeCall<{ ok: boolean }>('backup.export', { data })).ok
-}
+/** Apaga todos os dados do app e a cópia em Documentos/StreamHub. Dando certo, o Android fecha o app. */
+export const wipeData = () => nativeCall('data.wipe', {})
 
 const RESULT = 'backup.restored'
 

@@ -45,7 +45,6 @@ class MainActivity : ComponentActivity() {
     // telas do Android que o backup abre (escolher arquivo, permissão): quem pediu espera a resposta em [ask]
     private val answers = LinkedBlockingQueue<Result<Any?>>()
     private val openBackup = registerForActivityResult(OpenBackup()) { answers.offer(Result.success(it)) }
-    private val createBackup = registerForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { answers.offer(Result.success(it)) }
     private val storage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answers.offer(Result.success(it)) }
 
     /** Abre uma tela do Android e espera a resposta. Chamar fora da thread da tela. */
@@ -56,7 +55,6 @@ class MainActivity : ComponentActivity() {
     }
 
     fun pickBackup() = ask { openBackup.launch(arrayOf("*/*")) } as Uri?
-    fun pickBackupTarget() = ask { createBackup.launch(Backup.suggestedName(this)) } as Uri?
     fun askStorage() { ask { storage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) } }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -191,13 +189,13 @@ class Bridge(private val a: MainActivity) {
                     "update.download" -> true to Updater.download(a, args).toString()
                     "update.status" -> true to Updater.status().toString()
                     "update.install" -> true to Updater.install(a).toString()
-                    "backup.auto" -> { Backup.autoSave(a, args.getJSONObject("data")); true to Backup.status(a).toString() }
-                    "backup.status" -> true to Backup.status(a).toString()
-                    // sem "force", pergunta só uma vez por instalação
-                    "backup.permission" -> { if (args.optBoolean("force") || Backup.takePermissionPrompt(a)) a.askStorage(); true to Backup.status(a).toString() }
-                    // a pessoa pode fechar o seletor sem escolher: a resposta vem sem "data" (ou com "ok" falso)
-                    "backup.open" -> true to (a.pickBackup()?.let { Backup.read(a, it) } ?: JSONObject()).toString()
-                    "backup.export" -> true to JSONObject().put("ok", a.pickBackupTarget()?.let { Backup.export(a, it, args.getJSONObject("data")) } != null).toString()
+                    "backup.auto" -> { Backup.autoSave(a, args.getJSONObject("data")); true to "{}" }
+                    // pergunta só uma vez por instalação
+                    "backup.permission" -> { if (Backup.takePermissionPrompt(a)) a.askStorage(); true to "{}" }
+                    // a pessoa pode fechar o seletor sem escolher: a resposta vem sem "data"
+                    "backup.open" -> true to (a.pickBackup()?.let { uri -> Backup.read(a, uri).also { Backup.adopt(a, uri) } } ?: JSONObject()).toString()
+                    // dando certo, o Android fecha o app antes da resposta
+                    "data.wipe" -> { Backup.wipe(a); true to "{}" }
                     else -> false to "Operação desconhecida"
                 }
             } catch (e: Exception) {
