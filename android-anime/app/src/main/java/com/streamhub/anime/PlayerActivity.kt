@@ -36,9 +36,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -143,6 +145,11 @@ class PlayerActivity : ComponentActivity() {
     private var panel: EpisodePanel? = null
     private var sourcePanel: SourcePanel? = null
     private lateinit var sourceBtn: TextView
+    /** controles da TV (no celular, null: valem os do ExoPlayer) */
+    private var ctl: TvControls? = null
+    private var tracks: TrackPanel? = null
+    /** tamanho da legenda escolhido no player; vale enquanto ele estiver aberto */
+    private var subtitleSize: String? = null
     /** tocando na janela da tela do título; {@code miniView} é onde a imagem aparece lá */
     private var shrunk = false
     private var miniView: PlayerView? = null
@@ -182,11 +189,7 @@ class PlayerActivity : ComponentActivity() {
         sourceBtn = findViewById(R.id.source)
         showTitle()
         findViewById<ImageButton>(R.id.back).setOnClickListener { finishWithResult() }
-        findViewById<ImageButton>(R.id.fit).setOnClickListener {
-            val zoom = view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            view.resizeMode = if (zoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-            flash(if (zoom) "Preencher a tela" else "Imagem inteira")
-        }
+        findViewById<ImageButton>(R.id.fit).setOnClickListener { toggleFit() }
         for (b in listOf(skipBtn, nextBtn)) {
             b.background = GradientDrawable().apply { cornerRadius = 999f; setColor(accent) }
             b.elevation = 8f
@@ -194,19 +197,16 @@ class PlayerActivity : ComponentActivity() {
         skipBtn.setOnClickListener { currentSkip()?.let { seekTo((it.end * 1000).toLong()) } }
         // aviso de fonte errada: tocar nele fecha o player (o app volta às fontes)
         notice.setOnClickListener { if (notice.tag == "verify") finishWithResult() }
-        if (sources != null) {
+        if (tv) setupTvControls()
+        else if (sources != null) {
             sourceBtn.visibility = View.VISIBLE
-            fun paint(on: Boolean) { sourceBtn.background = GradientDrawable().apply { cornerRadius = 999f; setColor(if (on) accent else 0x66000000); if (!on) setStroke(2, 0x66FFFFFF) } }
-            paint(false)
-            sourceBtn.setOnFocusChangeListener { _, on -> paint(on) }
+            sourceBtn.background = GradientDrawable().apply { cornerRadius = 999f; setColor(0x66000000); setStroke(2, 0x66FFFFFF) }
             sourceBtn.setOnClickListener { showSources() }
         }
         nextBtn.setOnClickListener { if (switcher != null) switchEpisode(-1) else { wantNext = true; finishWithResult() } }
 
         readArgs()
         if (tv) {
-            view.controllerShowTimeoutMs = 7000
-            view.controllerAutoShow = false   // ao abrir, a primeira seta já vale (↓ mostra os episódios)
             top.visibility = View.GONE
             flash(args.optString("subtitle").ifBlank { args.optString("title") })
         }
@@ -215,7 +215,7 @@ class PlayerActivity : ComponentActivity() {
         styleControls()
 
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-            top.visibility = if (inPip) View.GONE else v
+            if (ctl == null) top.visibility = if (inPip) View.GONE else v
             if (v == View.VISIBLE) immersive()
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -226,7 +226,8 @@ class PlayerActivity : ComponentActivity() {
                 verdict == "different" && notice.visibility == View.VISIBLE && notice.tag == "verify" -> finishWithResult()
                 sourcePanel?.visible == true -> hideSources()
                 panel?.visible == true -> hidePanel()
-                tv && view.isControllerFullyVisible -> view.hideController()
+                tracks?.visible == true -> hideTracks()
+                tv && controlsVisible() -> hideControls()
                 else -> shrinkOrFinish()
             }
         })
@@ -255,6 +256,148 @@ class PlayerActivity : ComponentActivity() {
         } ?: emptyList()
         panel?.let { (it.root.parent as? android.view.ViewGroup)?.removeView(it.root) }
         panel = null
+        ctl?.available(hasNext, episodes.isNotEmpty() && switcher != null, sources != null)
+    }
+
+    // ------------------------------------------------------------------ controles (na TV, os próprios; no celular, os do ExoPlayer)
+
+    private fun controlsVisible() = ctl?.visible ?: view.isControllerFullyVisible
+    private fun showControls() { val c = ctl; if (c == null) view.showController() else if (!listOpen()) c.show() }
+    private fun hideControls() { val c = ctl; if (c == null) view.hideController() else c.hide() }
+    private fun enableControls(on: Boolean) { if (ctl == null) view.useController = on }
+    /** uma das listas (episódios, fontes, áudio e legendas) está por cima do vídeo */
+    private fun listOpen() = panel?.visible == true || sourcePanel?.visible == true || tracks?.visible == true
+
+    /** Tocando para a pessoa: carregando ou esperando a dublagem conta; parado por erro ou no fim, não. */
+    private fun playing() = dub?.waiting == true ||
+        exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && exo.playbackState != Player.STATE_IDLE
+
+    private fun toggleFit() {
+        val zoom = view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        view.resizeMode = if (zoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        flash(if (zoom) "Preencher a tela" else "Imagem inteira")
+    }
+
+    private fun setupTvControls() {
+        view.useController = false
+        fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+        // título à esquerda e o selo da qualidade à direita, dentro da margem segura da TV
+        findViewById<View>(R.id.back).visibility = View.GONE
+        findViewById<View>(R.id.fit).visibility = View.GONE
+        top.setPadding(dp(40), dp(28), dp(48), dp(56))
+        findViewById<TextView>(R.id.title).textSize = 22f
+        findViewById<TextView>(R.id.subtitle).textSize = 14f
+        quality.textSize = 13f
+        for (b in listOf(skipBtn, nextBtn)) {
+            b.isFocusable = true
+            if (Build.VERSION.SDK_INT >= 26) b.defaultFocusHighlightEnabled = false
+            (b.layoutParams as FrameLayout.LayoutParams).marginEnd = dp(48)
+            b.setOnFocusChangeListener { _, _ -> paintExtra(b) }
+            paintExtra(b)
+        }
+        ctl = TvControls(this, findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as FrameLayout, accent, object : TvControls.Host {
+            override fun player() = exo
+            override fun playing() = this@PlayerActivity.playing()
+            override fun toggle() = toggleByRemote()
+            override fun step(back: Boolean) = stepSeek(if (back) -SEEK_MS else SEEK_MS)
+            override fun seek(ms: Long) = seekTo(ms)
+            override fun fit() = toggleFit()
+            override fun next() { nextBtn.performClick() }
+            override fun episodes() { if (canShowPanel()) showPanel() }
+            override fun tracks() = showTracks()
+            override fun sources() = showSources()
+            override fun visibilityChanged(visible: Boolean) {
+                top.visibility = if (visible) View.VISIBLE else View.GONE
+                // o botão de pular e a legenda sobem para não ficar por baixo dos controles
+                for (b in listOf(skipBtn, nextBtn)) { b.translationY = if (visible) -dp(58).toFloat() else 0f; paintExtra(b) }
+                view.subtitleView?.setBottomPaddingFraction(if (visible) 0.28f else 0.07f)
+                if (visible) immersive()
+                extras()
+            }
+        })
+    }
+
+    /** "Pular abertura" e "Próximo episódio" na TV: na cor do app quando o OK vale para eles. */
+    private fun paintExtra(b: TextView) {
+        val on = b.isFocused || ctl?.visible != true
+        b.background = GradientDrawable().apply { cornerRadius = 999f; setColor(if (on) accent else 0xCC081118.toInt()) }
+        b.setTextColor(if (on) onAccent(accent) else Color.WHITE)
+    }
+
+    /** Pausar e continuar pelo controle; depois de um erro, tenta de novo. */
+    private fun toggleByRemote() {
+        if (switching || done) return
+        if (playing()) { dub?.suspendPlayback(); exo.pause() }
+        else { if (exo.playbackState == Player.STATE_IDLE) notice.visibility = View.GONE; Util.handlePlayButtonAction(exo) }
+    }
+
+    // ------------------------------------------------------------------ áudio, legendas e velocidade (TV)
+
+    private fun showTracks() {
+        if (switching || done) return
+        val p = tracks ?: TrackPanel(this, accent).also {
+            tracks = it
+            (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as FrameLayout).addView(it.root,
+                FrameLayout.LayoutParams(it.width, -1, android.view.Gravity.END))
+        }
+        hideControls()
+        p.fill(trackSections())
+        extras()
+    }
+
+    /** Fechar a lista volta aos controles, no botão dela. */
+    private fun hideTracks(back: Boolean = true) {
+        if (tracks?.visible != true) return
+        tracks?.hide()
+        if (back) { showControls(); ctl?.focusTracks() }
+    }
+
+    private fun trackSections(): List<TrackPanel.Section> {
+        fun refresh() { tracks?.takeIf { it.visible }?.fill(trackSections()) }
+        // português primeiro; o resto na ordem do arquivo e dos addons
+        fun options(type: Int, pick: (Tracks.Group, Int) -> Unit): List<TrackPanel.Option> = exo.currentTracks.groups.filter { it.type == type }.flatMap { g ->
+            (0 until g.length).filter { g.isTrackSupported(it) }.map { i ->
+                val f = g.getTrackFormat(i)
+                val lang = TrackPanel.language(f.language)
+                val label = f.label?.trim().orEmpty()
+                val detail = listOf(label.takeIf { lang.isNotEmpty() && !it.equals(lang, true) }.orEmpty(),
+                    if (type == C.TRACK_TYPE_AUDIO) TrackPanel.audioDetail(f) else "").filter { it.isNotBlank() }.joinToString(" · ")
+                f to TrackPanel.Option(lang.ifEmpty { label.ifEmpty { "Idioma não informado" } }, detail, g.isTrackSelected(i)) { pick(g, i) }
+            }
+        }.sortedBy { (f, _) -> if (f.language?.lowercase()?.startsWith("pt") == true) 0 else 1 }.map { it.second }
+
+        fun choose(g: Tracks.Group, i: Int) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).setTrackTypeDisabled(g.type, false).build()
+        }
+        val audio = ArrayList<TrackPanel.Option>()
+        dub?.let { audio += TrackPanel.Option("Português (dublado)", "Sincronizado · ${it.name}", true) {} }
+        audio += options(C.TRACK_TYPE_AUDIO) { g, i -> dropDub(); choose(g, i) }
+        val texts = options(C.TRACK_TYPE_TEXT) { g, i -> choose(g, i) }
+        val off = TrackPanel.Option("Desligadas", null, texts.none { it.selected }) {
+            exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        }
+        val size = subtitleSize ?: args.optString("subtitleSize")
+        val sizes = listOf("p" to "Pequena", "" to "Média", "g" to "Grande").map { (id, name) ->
+            TrackPanel.Option(name, null, if (id.isEmpty()) size != "p" && size != "g" else size == id) { subtitleSize = id; styleControls(); refresh() }
+        }
+        val now = exo.playbackParameters.speed
+        val speeds = listOf(0.75f to "0,75×", 1f to "Normal", 1.25f to "1,25×", 1.5f to "1,5×").map { (v, name) ->
+            TrackPanel.Option(name, null, abs(now - v) < 0.01f) { exo.setPlaybackSpeed(v); refresh() }
+        }
+        return listOf(TrackPanel.Section("Áudio", audio), TrackPanel.Section("Legendas", listOf(off) + texts),
+            TrackPanel.Section("Tamanho da legenda", sizes, chips = true), TrackPanel.Section("Velocidade", speeds, chips = true))
+    }
+
+    /** Escolheu o áudio do próprio vídeo: a dublagem que tocava junto para. */
+    private fun dropDub() {
+        val d = dub ?: return
+        val resume = d.waiting
+        dub = null
+        d.release()
+        exo.setAudioAttributes(exo.audioAttributes, true)
+        if (resume) exo.play()
     }
 
     // ------------------------------------------------------------------ lista de episódios e troca sem sair
@@ -268,14 +411,15 @@ class PlayerActivity : ComponentActivity() {
                 FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
             it.fill(episodes.map { e -> EpisodePanel.Item(e.key, e.label, e.title, e.overview, e.thumb, e.date, e.watched, e.position) }, currentKey)
         }
-        view.hideController()
-        view.useController = false
+        hideControls()
+        enableControls(false)
         p.show(currentKey)
+        extras()
     }
 
     private fun hidePanel() {
         panel?.hide()
-        view.useController = !inPip
+        enableControls(!inPip)
     }
 
     private fun onPickEpisode(key: Int) {
@@ -297,6 +441,8 @@ class PlayerActivity : ComponentActivity() {
         dub?.suspendPlayback()
         hidePanel()
         hideSources()
+        hideTracks(back = false)
+        ctl?.hide()
         exo.pause()
         showNotice(text, "switch", 0)
         ask(state(), { t -> runOnUiThread { if (switching && !done) showNotice(t, "switch", 0) } }) { next, error ->
@@ -333,9 +479,10 @@ class PlayerActivity : ComponentActivity() {
                 FrameLayout.LayoutParams(it.width, -1, android.view.Gravity.END))
         }
         hidePanel()
-        view.hideController()
-        view.useController = false
+        hideControls()
+        enableControls(false)
         p.loading()
+        extras()
         sw.list { json, error ->
             runOnUiThread { if (!done && p.visible) { if (json != null) p.fill(JSONArray(json)) else p.message(error ?: "Nenhuma fonte encontrada.") } }
         }
@@ -344,7 +491,7 @@ class PlayerActivity : ComponentActivity() {
     private fun hideSources() {
         if (sourcePanel?.visible != true) return
         sourcePanel?.hide()
-        view.useController = !inPip
+        enableControls(!inPip)
     }
 
     // ------------------------------------------------------------------ janela na tela do título
@@ -514,6 +661,7 @@ class PlayerActivity : ComponentActivity() {
 
             /** Igual ao StreamHub da web: avisa quando não há legenda em português (nem no vídeo nem nos addons). */
             override fun onTracksChanged(tracks: Tracks) {
+                this@PlayerActivity.tracks?.takeIf { it.visible }?.fill(trackSections())
                 if (subsChecked || ptbrSource || tracks.groups.isEmpty()) return
                 if (tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) return
                 subsChecked = true
@@ -549,7 +697,7 @@ class PlayerActivity : ComponentActivity() {
                     else -> "Não deu para tocar: ${error.errorCodeName}. Volte e escolha outra fonte."
                 }
                 showNotice(msg, "error", 0)
-                view.showController()
+                showControls()
             }
         })
         exo.setMediaItem(item.build(), args.optLong("startMs", 0))
@@ -618,17 +766,17 @@ class PlayerActivity : ComponentActivity() {
         verdict = "different"
         val how = if (tv) "Aperte Voltar para escolher outra fonte." else "Toque aqui para escolher outra fonte."
         showNotice("⚠ Esta fonte parece ser outro vídeo.\n$why\n$how", "verify", 30_000)
-        view.showController()
+        showControls()
     }
 
     /** Legenda de anime: branca com contorno preto, sem caixa, no tamanho escolhido no app; barra de progresso na cor do app. */
     private fun styleControls() {
         view.subtitleView?.apply {
             setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, Typeface.DEFAULT_BOLD))
-            val factor = when (args.optString("subtitleSize")) { "p" -> 0.85f; "g" -> 1.25f; else -> 1f }
+            val factor = when (subtitleSize ?: args.optString("subtitleSize")) { "p" -> 0.85f; "g" -> 1.25f; else -> 1f }
             setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * factor)
             setApplyEmbeddedFontSizes(false)
-            setBottomPaddingFraction(0.07f)
+            setBottomPaddingFraction(if (ctl?.visible == true) 0.28f else 0.07f)
         }
         view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
             setPlayedColor(accent)
@@ -673,23 +821,28 @@ class PlayerActivity : ComponentActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             if (done) return
-            val s = currentSkip()
-            val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-            val pos = exo.currentPosition
-            val ed = skips.firstOrNull { it.kind == "ed" }
-            val nearEnd = dur > 0 && (if (ed != null) pos >= ed.start * 1000 else dur - pos <= 100_000)
-            val showNext = hasNext && nearEnd && !inPip && !switching
-            if (s != null && autoSkip && s.kind != "ed" && s !in autoSkipped) {
-                autoSkipped += s
-                seekTo((s.end * 1000).toLong())
-                flash(if (s.kind == "recap") "Recapitulação pulada" else "Abertura pulada")
-            }
+            extras()
             if (torrent) torrentInfo()
-            nextBtn.visibility = if (showNext) View.VISIBLE else View.GONE
-            skipBtn.visibility = if (s != null && !showNext && !inPip) View.VISIBLE else View.GONE
-            if (s != null) skipBtn.text = when (s.kind) { "ed" -> "Pular encerramento  ›"; "recap" -> "Pular recapitulação  ›"; else -> "Pular abertura  ›" }
             ui.postDelayed(this, 500)
         }
+    }
+
+    /** "Pular abertura" e "Próximo episódio": somem com uma lista aberta; na TV, os controles já têm o botão do próximo. */
+    private fun extras() {
+        val s = currentSkip()
+        val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        val pos = exo.currentPosition
+        val ed = skips.firstOrNull { it.kind == "ed" }
+        val nearEnd = dur > 0 && (if (ed != null) pos >= ed.start * 1000 else dur - pos <= 100_000)
+        val showNext = hasNext && nearEnd && !inPip && !switching && !listOpen() && ctl?.visible != true
+        if (s != null && autoSkip && s.kind != "ed" && s !in autoSkipped) {
+            autoSkipped += s
+            seekTo((s.end * 1000).toLong())
+            flash(if (s.kind == "recap") "Recapitulação pulada" else "Abertura pulada")
+        }
+        nextBtn.visibility = if (showNext) View.VISIBLE else View.GONE
+        skipBtn.visibility = if (s != null && !showNext && !inPip && !listOpen()) View.VISIBLE else View.GONE
+        if (s != null) skipBtn.text = when (s.kind) { "ed" -> "Pular encerramento  ›"; "recap" -> "Pular recapitulação  ›"; else -> "Pular abertura  ›" }
     }
 
     /** Carregando do torrent: mostra de quantos participantes e a que velocidade, para a pessoa saber que está andando. */
@@ -717,22 +870,26 @@ class PlayerActivity : ComponentActivity() {
     /**
      * Com os controles escondidos: ←/→ voltam e avançam 10 s (segurar soma), OK pausa (ou aperta "Pular abertura" /
      * "Próximo episódio" quando estão na tela), ↓ abre a lista de episódios e ↑ mostra os controles. Com os controles à
-     * mostra, as setas andam entre os botões: ↑ chega a "Trocar fonte" e ↓, depois do último, abre os episódios. As
-     * teclas de mídia do controle funcionam sempre.
+     * mostra, as setas andam entre os botões (TvControls). As teclas de mídia do controle funcionam sempre.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (ctl != null && mediaKey(event)) return true
         sourcePanel?.takeIf { it.visible }?.let { p ->
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { if (event.action == KeyEvent.ACTION_DOWN) hideSources(); return true }
             return p.key(event) || super.dispatchKeyEvent(event)
         }
+        tracks?.takeIf { it.visible }?.let { p -> return p.key(event) { hideTracks() } || super.dispatchKeyEvent(event) }
         // lista de episódios aberta: as setas andam nela; ↑ fecha e volta ao vídeo
         if (panel?.visible == true) {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) { if (event.action == KeyEvent.ACTION_DOWN) hidePanel(); return true }
             return super.dispatchKeyEvent(event)
         }
         if (switching) return super.dispatchKeyEvent(event)
-        if (tv && !inPip && view.isControllerFullyVisible) return controlsKey(event)
-        if (inPip || view.isControllerFullyVisible) return super.dispatchKeyEvent(event)
+        ctl?.takeIf { it.visible }?.let { c ->
+            val extra = listOf(nextBtn, skipBtn).firstOrNull { it.visibility == View.VISIBLE }
+            return c.key(event, extra) { canShowPanel().also { if (it) showPanel() } } || super.dispatchKeyEvent(event)
+        }
+        if (inPip || controlsVisible()) return super.dispatchKeyEvent(event)
         val k = event.keyCode
         val center = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
         val handled = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || center ||
@@ -746,39 +903,36 @@ class PlayerActivity : ComponentActivity() {
                 nextBtn.visibility == View.VISIBLE -> nextBtn.performClick()
                 skipBtn.visibility == View.VISIBLE -> skipBtn.performClick()
                 else -> {
-                    if (exo.isPlaying) exo.pause() else exo.play()
+                    if (ctl != null) toggleByRemote() else if (exo.isPlaying) exo.pause() else exo.play()
                     flash(if (exo.playWhenReady) "▶" else "❚❚")
-                    if (!exo.playWhenReady) view.showController()
+                    if (!exo.playWhenReady) showControls()
                 }
             }
             k == KeyEvent.KEYCODE_DPAD_DOWN && canShowPanel() -> showPanel()
-            k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN -> {
-                view.showController()
-                if (tv) view.post { view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus() }
-            }
+            k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN -> showControls()
         }
         return true
     }
 
-    /** Controles à mostra na TV: cada tecla renova o tempo deles (antes sumiam com o foco nos botões do topo). */
-    private fun controlsKey(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
-        if (event.keyCode != KeyEvent.KEYCODE_BACK) view.showController()
-        val focus = currentFocus
-        val inTop = focus != null && focus.parent === top
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (inTop) return true
-                val next = focus?.focusSearch(View.FOCUS_UP)
-                if (sourceBtn.visibility == View.VISIBLE && (next == null || next === focus || next.parent === top)) { sourceBtn.requestFocus(); return true }
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (inTop) { view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)?.requestFocus(); return true }
-                val next = focus?.focusSearch(View.FOCUS_DOWN)
-                if ((next == null || next === focus || next === skipBtn || next === nextBtn) && canShowPanel()) { showPanel(); return true }
+    /** Teclas de mídia na TV: valem com qualquer coisa por cima do vídeo. */
+    private fun mediaKey(event: KeyEvent): Boolean {
+        val k = event.keyCode
+        val known = k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_HEADSETHOOK || k == KeyEvent.KEYCODE_MEDIA_PLAY ||
+            k == KeyEvent.KEYCODE_MEDIA_PAUSE || k == KeyEvent.KEYCODE_MEDIA_REWIND || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || k == KeyEvent.KEYCODE_MEDIA_NEXT
+        if (!known) return false
+        if (event.action != KeyEvent.ACTION_DOWN || switching) return true
+        when (k) {
+            KeyEvent.KEYCODE_MEDIA_REWIND -> stepSeek(-SEEK_MS)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> stepSeek(SEEK_MS)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> if (hasNext && event.repeatCount == 0) nextBtn.performClick()
+            else -> if (event.repeatCount == 0) {
+                val want = when (k) { KeyEvent.KEYCODE_MEDIA_PLAY -> true; KeyEvent.KEYCODE_MEDIA_PAUSE -> false; else -> !playing() }
+                if (want != playing()) toggleByRemote()
+                flash(if (playing()) "▶" else "❚❚")
+                if (!playing()) showControls()
             }
         }
-        return super.dispatchKeyEvent(event)
+        return true
     }
 
     // ------------------------------------------------------------------ gestos
@@ -793,7 +947,7 @@ class PlayerActivity : ComponentActivity() {
             override fun onDown(e: MotionEvent): Boolean { mode = 0; return true }
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (view.isControllerFullyVisible) view.hideController() else view.showController()
+                if (controlsVisible()) hideControls() else showControls()
                 return true
             }
 
@@ -893,7 +1047,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
-        view.useController = !inPip
+        enableControls(!inPip)
         if (inPip) { top.visibility = View.GONE; skipBtn.visibility = View.GONE; nextBtn.visibility = View.GONE; notice.visibility = View.GONE; panel?.hide() }
     }
 
@@ -940,6 +1094,7 @@ class PlayerActivity : ComponentActivity() {
         stopVerify()
         ui.removeCallbacksAndMessages(null)
         panel?.release()
+        ctl?.release()
         // o Android fechou esta tela enquanto o vídeo estava na janela: o progresso não se perde
         if (shrunk && !done) { done = true; val last = state(); miniView?.player = null; releasePlayer(); miniHost?.closed(last.toString()) }
         releasePlayer()

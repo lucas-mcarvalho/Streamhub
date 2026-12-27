@@ -204,8 +204,12 @@ Acesse **http://localhost:5173** e entre com `APP_ADMIN_USER` / `APP_ADMIN_PASSW
   - o foco numa posição fixa da tela;
   - os perfis de compilação do Compose instalados mesmo fora da Play Store (`profileinstaller`).
 - **Código nativo compartilhado:** o player, o torrent e a atualização são os de `android-anime/`. O player aceita o controle remoto: com os controles escondidos, ←/→ = ±10 s (segurar soma), OK = pausar (ou "Pular abertura"/"Próximo episódio" quando aparecem), ↑ = mostrar os controles. Na TV, ↓ abre a lista de episódios.
+- **Controles do player na TV** (`TvControls.kt`; o celular usa os do ExoPlayer): título e qualidade no topo, linha do tempo com o que falta e, embaixo, pausar, ±10 s, ajustar à tela, **Próximo episódio**, **Episódios**, **Áudio e legendas** e **Trocar fonte**.
+  - ←/→ andam nos botões. ↑ vai à linha do tempo, onde ←/→ avançam e voltam 10 s; ↑ de novo chega a "Pular abertura", quando aparece. As teclas de mídia do controle funcionam sempre.
+  - Somem depois de 7 s sem tecla; com o vídeo pausado, ficam na tela.
+  - **Áudio e legendas** abre uma lista ao lado do vídeo com as faixas, o tamanho da legenda (vale até fechar o player) e a velocidade. Com a dublagem sincronizada, escolher outro áudio para a dublagem; para voltar a ela, abra a fonte de novo.
 - **Voltar sem parar o vídeo:** Voltar no player leva à tela do título com o vídeo ainda tocando numa janela no canto, para ler a sinopse, ver o elenco ou os episódios. OK na janela volta à tela cheia; Voltar de novo sai do título, fecha o vídeo e guarda onde parou. Ao abrir outra página (as fontes, um ator), o vídeo pausa até você voltar.
-- **Trocar fonte no player:** mostre os controles e suba até **Trocar fonte**. A lista abre ao lado do vídeo, que continua tocando, e a fonte escolhida começa no mesmo ponto.
+- **Trocar fonte no player:** mostre os controles (↑) e escolha **Trocar fonte**. A lista abre ao lado do vídeo, que continua tocando, e a fonte escolhida começa no mesmo ponto.
 - **Elenco:** OK em um ator ou atriz mostra os filmes e as séries da pessoa, pelo catálogo do TMDB.
 - **Perfis:** a TV abre em "Quem está assistindo?". Cada perfil tem avatar pronto (desenhado pelo app), lista, histórico, progresso e preferências próprios; addons e TorBox valem para todos. O primeiro perfil fica com os dados de antes.
 - **Sinopses dos animes em português:** traduzidas pelo Google (sem cota diária), com o MyMemory de reserva e, se os dois falharem, a sinopse do TMDB em português. Ficam guardadas na TV.

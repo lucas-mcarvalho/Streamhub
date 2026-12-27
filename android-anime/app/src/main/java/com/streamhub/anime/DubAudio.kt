@@ -44,6 +44,7 @@ class DubAudio(ctx: Context, private val main: ExoPlayer, spec: JSONObject, clie
     private val ui = Handler(Looper.getMainLooper())
     /** o principal está parado esperando o dublado carregar (não foi a pessoa que pausou) */
     private var holding = false
+    val waiting get() = !released && holding
     private var ours = false
     private var failed = false
 
