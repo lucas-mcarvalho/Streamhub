@@ -1,10 +1,13 @@
 package com.streamhub.anime
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -22,6 +25,8 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * Tela principal: o app (React, em assets/www) roda num WebView servido como https://appassets.androidplatform.net.
@@ -36,6 +41,21 @@ class MainActivity : ComponentActivity() {
         val json = r.data?.getStringExtra(PlayerActivity.RESULT) ?: return@registerForActivityResult
         js("window.__playerClosed && window.__playerClosed(${JSONObject.quote(json)})")
     }
+
+    // telas do Android que o backup abre (escolher arquivo, permissão): quem pediu espera a resposta em [ask]
+    private val answers = LinkedBlockingQueue<Result<Any?>>()
+    private val openBackup = registerForActivityResult(OpenBackup()) { answers.offer(Result.success(it)) }
+    private val storage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { answers.offer(Result.success(it)) }
+
+    /** Abre uma tela do Android e espera a resposta. Chamar fora da thread da tela. */
+    private fun ask(launch: () -> Unit): Any? = synchronized(answers) {
+        answers.clear()
+        runOnUiThread { runCatching(launch).onFailure { answers.offer(Result.failure(Backup.Failure("Este aparelho não tem um seletor de arquivos."))) } }
+        answers.poll(10, TimeUnit.MINUTES)?.getOrThrow()
+    }
+
+    fun pickBackup() = ask { openBackup.launch(arrayOf("*/*")) } as Uri?
+    fun askStorage() { ask { storage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) } }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,6 +119,12 @@ class MainActivity : ComponentActivity() {
         web.saveState(outState)
     }
 
+    /** Ao sair do app, o app web manda os dados para a cópia automática (operação backup.auto). */
+    override fun onStop() {
+        super.onStop()
+        js("window.__backup && window.__backup()")
+    }
+
     override fun onDestroy() {
         if (isFinishing) Torrents.cancel()
         web.destroy()
@@ -135,6 +161,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Abre o seletor de arquivos já em Documentos/StreamHub, onde fica a cópia automática. */
+private class OpenBackup : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent = super.createIntent(context, input).putExtra(
+        DocumentsContract.EXTRA_INITIAL_URI,
+        DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/${Backup.FOLDER}"),
+    )
+}
+
 /** window.Native no JavaScript. Os métodos rodam fora da thread da tela; as respostas voltam por __nativeDone. */
 class Bridge(private val a: MainActivity) {
     // o início de um torrent espera até 90 s: um pool que cresce, para não travar as outras requisições
@@ -155,6 +189,13 @@ class Bridge(private val a: MainActivity) {
                     "update.download" -> true to Updater.download(a, args).toString()
                     "update.status" -> true to Updater.status().toString()
                     "update.install" -> true to Updater.install(a).toString()
+                    "backup.auto" -> { Backup.autoSave(a, args.getJSONObject("data")); true to "{}" }
+                    // pergunta só uma vez por instalação
+                    "backup.permission" -> { if (Backup.takePermissionPrompt(a)) a.askStorage(); true to "{}" }
+                    // a pessoa pode fechar o seletor sem escolher: a resposta vem sem "data"
+                    "backup.open" -> true to (a.pickBackup()?.let { uri -> Backup.read(a, uri).also { Backup.adopt(a, uri) } } ?: JSONObject()).toString()
+                    // dando certo, o Android fecha o app antes da resposta
+                    "data.wipe" -> { Backup.wipe(a); true to "{}" }
                     else -> false to "Operação desconhecida"
                 }
             } catch (e: Exception) {

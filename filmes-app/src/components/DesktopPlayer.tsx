@@ -58,9 +58,23 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
 
   const external = [...p.subtitles].sort((a, b) => Number(isPt(b.lang)) - Number(isPt(a.lang))).slice(0, 12)
 
+  // Se o vídeo não abrir em 12 s, tenta de novo pelo repasse local do app (às vezes o link direto trava no navegador)
+  const [viaProxy, setViaProxy] = useState(false)
+  const [waited, setWaited] = useState(0)
+  const ready = useRef(false)
   useEffect(() => {
-    nativeCall<{ url: string }>('media.url', { url: p.url, headers: p.headers }).then((r) => setSrc(r.url)).catch((e) => setError((e as Error).message))
-  }, [p])
+    nativeCall<{ url: string }>('media.url', { url: p.url, headers: p.headers, proxy: viaProxy }).then((r) => setSrc(r.url)).catch((e) => setError((e as Error).message))
+  }, [p, viaProxy])
+  useEffect(() => {
+    const t0 = Date.now()
+    const id = window.setInterval(() => {
+      if (ready.current) { window.clearInterval(id); return }
+      const s = Math.floor((Date.now() - t0) / 1000)
+      setWaited(s)
+      if (s >= 12 && !viaProxy) { window.clearInterval(id); setViaProxy(true) }
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [viaProxy])
 
   const close = useCallback((ended = false, next = false) => {
     if (closed.current) return
@@ -192,6 +206,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       {src && (
         <video ref={video} src={src} autoPlay className="h-full w-full" onClick={toggle} onDoubleClick={() => fullscreen(!full)}
           onLoadedMetadata={(e) => {
+            ready.current = true
             const v = e.currentTarget as Video
             setDuration(v.duration)
             if (p.startMs > 0 && p.startMs / 1000 < v.duration - 5) v.currentTime = p.startMs / 1000
@@ -216,6 +231,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
         style={{ textShadow: '0 0 4px #000, 0 2px 4px #000, 1px 1px 2px #000' }}>{line}</p>}
 
       {loading && !error && <Loader2 className="pointer-events-none absolute left-1/2 top-1/2 -ml-6 -mt-6 animate-spin" size={48} />}
+      {loading && !error && waited >= 3 && !ready.current && <p className="pointer-events-none absolute left-1/2 top-1/2 mt-10 -translate-x-1/2 text-sm text-white/80">Abrindo o vídeo… {waited}s{viaProxy ? ' (pelo repasse do app)' : ''}</p>}
       {error && <div className="absolute inset-0 grid place-items-center p-8 text-center"><p className="max-w-md text-sm">{error}</p></div>}
 
       <div className={'absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent p-4 transition-opacity ' + (show ? '' : 'pointer-events-none opacity-0')}>

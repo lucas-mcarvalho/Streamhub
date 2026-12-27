@@ -81,8 +81,8 @@ object Addons {
         Suggestion("opensubtitles", "https://opensubtitles-v3.strem.io/manifest.json", "OpenSubtitles", "Legendas em português para quase tudo: o player escolhe PT-BR sozinho.", Scope.ALL),
     )
 
-    private const val KEY = "addons"
-    private const val OFFERED = "addons.offered"
+    const val KEY = "addons"
+    const val OFFERED = "addons.offered"
 
     var list by mutableStateOf<List<Addon>>(emptyList())
         private set
@@ -154,6 +154,11 @@ object Addons {
         if (add.isNotEmpty()) save(list + add)
         Store.putString(OFFERED, JSONArray(offered.toList()).toString())
     }
+
+    /** Os addons que este APK traz embutidos, pela marca deles em [OFFERED]. */
+    fun bundledSids(): Set<String> = runCatching {
+        JSONArray(appContext!!.assets.open("personal-addons.json").bufferedReader().use { it.readText() }).objects().map { "web:" + it.optString("manifestId") }.toSet()
+    }.getOrDefault(emptySet())
 
     suspend fun install(s: Suggestion): Addon {
         var url = s.url
@@ -252,7 +257,7 @@ object Addons {
         return try {
             // 15 s: um addon lento não segura a lista (os outros já aparecem antes)
             val d = Http.json(resourceUrl(a, "stream", chosen.first, chosen.second), timeoutMs = 15_000, ttlMs = 10 * 60_000L)
-            Result(a, d.arr("streams").objects().mapNotNull { Streams.parse(it, a, kind) })
+            Result(a, d.arr("streams").objects().mapNotNull { Streams.parse(it, a, kind, TorBox.on) })
         } catch (e: Exception) {
             Result(a, emptyList(), error = Http.friendly(e))
         }
@@ -284,7 +289,8 @@ object Addons {
      */
     private suspend fun bridge(a: Addon, q: Lookup): List<Pair<String, String>> = coroutineScope {
         val movie = q.episode == null
-        val cats = a.catalogs.filter { it.searchable && (if (movie) it.type == "movie" else it.type != "movie") }
+        // "tv" e "channel" são canais ao vivo (King Cine): nunca têm o episódio procurado
+        val cats = a.catalogs.filter { it.searchable && (if (movie) it.type == "movie" else it.type !in setOf("movie", "tv", "channel")) }
         val titles = q.titles.filter { it.isNotBlank() }.distinct()
         val exact = titles.map { norm(it) }.filter { it.length >= 2 }.toSet()
         val bases = if (movie) emptySet() else titles.map { baseTitle(it) }.filter { it.length >= 2 && it !in exact }.toSet()

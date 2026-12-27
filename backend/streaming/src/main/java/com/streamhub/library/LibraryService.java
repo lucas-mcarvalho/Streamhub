@@ -405,11 +405,30 @@ public class LibraryService {
 
     /** O mesmo, a partir de qualquer entrada do ffmpeg (arquivo ou URL); {@code probeInput} serve ao teste da GPU. */
     public Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, int audioIndex) {
-        return startTranscode(input, probeInput, info, start, audioIndex, false);
+        return startTranscode(input, probeInput, info, start, audioIndex, false, null);
+    }
+
+    /**
+     * Áudio que vem de outro arquivo ou URL (a dublagem sincronizada de outra fonte), no lugar das faixas do vídeo.
+     * {@code start}: ponto do outro arquivo que corresponde ao início pedido; negativo quando o áudio começa depois
+     * (o começo fica em silêncio). {@code tempo}: velocidade relativa (1 = igual). {@code filter}: quando o áudio é
+     * montado em pedaços (partes com atrasos diferentes), o filtro do ffmpeg que gera {@code [dub]} a partir da entrada 1,
+     * já posicionada em {@code start}; nesse caso {@code tempo} vai dentro do filtro.
+     */
+    public record ExternalAudio(String input, int track, double start, double tempo, String filter) {}
+
+    /** Vídeo de {@code input} com o áudio de {@code audio}. */
+    public Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, ExternalAudio audio) {
+        return startTranscode(input, probeInput, info, start, 0, false, audio);
+    }
+
+    private Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, int audioIndex, boolean unseekable) {
+        return startTranscode(input, probeInput, info, start, audioIndex, unseekable, null);
     }
 
     /** {@code unseekable}: torrent ainda baixando em ordem, lido do começo sem buscas. */
-    private Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, int audioIndex, boolean unseekable) {
+    private Transcode startTranscode(String input, String probeInput, MediaInfo info, double start, int audioIndex, boolean unseekable,
+                                     ExternalAudio external) {
         boolean copyVideo = "h264".equals(info.videoCodec()) && "yuv420p".equals(info.pixFmt());
         VideoAccel.Plan plan = copyVideo ? null : accel.plan(probeInput, info);
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-v", "error", "-nostdin"));
@@ -417,8 +436,20 @@ public class LibraryService {
         if (plan != null) cmd.addAll(plan.input());
         if (start > 0) cmd.addAll(List.of("-ss", String.valueOf(start)));
         else if (unseekable) cmd.addAll(List.of("-seekable", "0"));
-        cmd.addAll(List.of("-i", input, "-map", "0:v:0"));
-        if (!info.audio().isEmpty()) cmd.addAll(List.of("-map", "0:a:" + Math.max(0, Math.min(audioIndex, info.audio().size() - 1))));
+        cmd.addAll(List.of("-i", input));
+        if (external != null && external.filter() != null) {
+            if (external.start() > 0) cmd.addAll(List.of("-ss", String.format(java.util.Locale.ROOT, "%.3f", external.start())));
+            cmd.addAll(List.of("-i", external.input(), "-filter_complex", external.filter(), "-map", "0:v:0", "-map", "[dub]"));
+        } else if (external != null) {
+            String fmt = String.format(java.util.Locale.ROOT, "%.3f", Math.abs(external.start()));
+            if (external.start() > 0) cmd.addAll(List.of("-ss", fmt));
+            else if (external.start() < 0) cmd.addAll(List.of("-itsoffset", fmt));
+            cmd.addAll(List.of("-i", external.input(), "-map", "0:v:0", "-map", "1:a:" + Math.max(0, external.track())));
+            if (Math.abs(external.tempo() - 1) > 1e-4) cmd.addAll(List.of("-af", String.format(java.util.Locale.ROOT, "atempo=%.6f", external.tempo())));
+        } else {
+            cmd.addAll(List.of("-map", "0:v:0"));
+            if (!info.audio().isEmpty()) cmd.addAll(List.of("-map", "0:a:" + Math.max(0, Math.min(audioIndex, info.audio().size() - 1))));
+        }
         cmd.addAll(plan == null ? List.of("-c:v", "copy") : plan.video());
         cmd.addAll(List.of("-c:a", "aac", "-b:a", "192k", "-ac", "2", "-sn",
             // Envia blocos de até 0,5 s mesmo quando a próxima imagem-chave está distante.

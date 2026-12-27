@@ -4,6 +4,7 @@ import type { Source, Subtitle } from './addons'
 export type Skip = { kind: 'op' | 'ed' | 'recap'; start: number; end: number }
 import { isDesktop } from './native'
 import { getSettings, load, POS_KEY, save, saveProgress, type Progress } from './store'
+import { setMark } from './sourceMatch'
 
 export type DesktopPayload = {
   ref: string; episode?: number
@@ -21,8 +22,16 @@ export type PlayRequest = {
   source: Source; subtitles: Subtitle[]; skips: Skip[]; hasNext: boolean
   /** fonte de torrent já iniciada no aparelho: o player lê pelo endereço local */
   torrent?: { hash: string; url: string }
+  /**
+   * Conferência da fonte no player (é mesmo o título?): a duração contra a do catálogo e o áudio contra fontes de nome
+   * conferido ({@code refs}). {@code mark}: onde guardar o resultado (o vídeo e a identidade da fonte).
+   */
+  verify?: { expectedMin?: number; movie: boolean; refs: { url: string; headers: Record<string, string>; name: string }[] }
+  mark?: { video: string; id: string }
 }
-export type Closed = { position: number; duration: number; ended: boolean; next: boolean; width?: number; height?: number }
+export type Closed = { position: number; duration: number; ended: boolean; next: boolean; width?: number; height?: number
+  /** o player conferiu a fonte: 'different' (parece outro vídeo) ou 'same' (o áudio bate com uma fonte conferida) */
+  verify?: 'same' | 'different' | null }
 
 let onClosed: ((c: Closed, r: PlayRequest) => void) | null = null
 let current: PlayRequest | null = null
@@ -43,6 +52,11 @@ window.__playerClosed = (json: string) => {
     position: pos, duration: c.duration, updated: Date.now(), finished,
   }
   if (c.duration > 0 || finished) saveProgress(p)
+  // a lista de fontes lembra: a errada vai para o fim com o aviso; a conferida ganha o selo
+  if (r.mark && (c.verify === 'different' || c.verify === 'same')) {
+    setMark(r.mark.video, r.mark.id, c.verify === 'different' ? 'bad' : 'ok')
+    window.dispatchEvent(new CustomEvent('sourceMarks'))
+  }
   onClosed?.(c, r)
 }
 
@@ -63,6 +77,7 @@ export function play(r: PlayRequest) {
     hasNext: r.hasNext, autoSkip: false,
     // dublado: áudio em português primeiro e, tocando dublado, sem legenda automática; legendado: áudio original
     audioLangs: s.audio === 'dub' ? ['pt-BR', 'pt'] : [], dubFirst: s.audio === 'dub', subtitleSize: s.subtitleSize, addon: r.source.addon,
+    verify: r.verify ?? null,
   }
   // no computador o player é uma tela do próprio app
   if (isDesktop) { openDesktop?.({ ...payload, ref: r.ref, episode: r.episode, url: url ?? '', headers: payload.headers ?? {} }); return }

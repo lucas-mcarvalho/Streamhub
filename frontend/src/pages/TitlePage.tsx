@@ -311,6 +311,7 @@ function SourcesPanel({ d, source, start, auto, onEpisode }: {
     videoType: result?.type ?? (isMovie ? 'movie' : 'series'), videoId: result?.ids[0], title: item.title, subtitle: label, poster: item.posterUrl,
     back: loc.pathname, kind: item.kind, catalogRef: item.ref, season: isMovie || !bySeason ? null : season, episode: isMovie ? null : episode,
     runtimeMin: item.runtime, captions,
+    titles: [item.title, item.originalTitle].filter((t): t is string => !!t), year: item.year ?? null,
   }
   const select = input + ' !w-auto'
   return (

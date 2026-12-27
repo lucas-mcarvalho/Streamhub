@@ -63,6 +63,11 @@ fun AnimeScreen(base: Item, resume: Boolean) {
         val mp = m ?: return null
         val info = ep?.let { mp.episodes[it] }
         val titles = listOfNotNull(anime.romaji, anime.title)
+        // lista do player: os episódios em volta deste (no One Piece seriam mais de mil)
+        val briefs = if (ep == null) emptyList() else ((ep - 40).coerceAtLeast(1)..minOf(total, ep + 80)).map { n ->
+            val x = mp.episodes[n]
+            EpBrief(n, "Episódio $n", x?.title, x?.overview, x?.image ?: anime.banner ?: item.backdrop, dateBr(x?.airDate))
+        }
         return WatchCtx(
             item,
             Lookup(Kind.ANIME, if (anime.movie) listOf("movie", "anime") else listOf("series", "anime"), AniList.videoIds(anime, mp, ep), titles, anime.year,
@@ -73,12 +78,16 @@ fun AnimeScreen(base: Item, resume: Boolean) {
             // curtas: no One Piece, ele escolheria o "One Piece - 015" de um pacote com todos os episódios
             listOfNotNull(ep, info?.absolute, info?.episode?.takeIf { (info.absolute ?: 0) <= 200 }).distinct(), 0, info?.image ?: item.backdrop,
             mal = anime.idMal ?: mp.mal, hasNext = ep != null && ep < total, next = { ep?.let { ctxFor(it + 1) } },
+            episodes = briefs, forEpisode = { k -> if (k in 1..total) ctxFor(k) else null },
         )
     }
 
     val e = LocalEntry.current
     LaunchedEffect(an, m, resume) {
-        if (resume && an != null && m != null && e.focus == null) ctxFor(if (an.movie) null else nextUp)?.let { Nav.push(Screen.Sources(it)) }
+        if (resume && an != null && m != null && !e.resumeConsumed) {
+            e.resumeConsumed = true
+            ctxFor(if (an.movie) null else nextUp)?.let { watch(it) }
+        }
     }
     // blocos de 50 episódios; nas séries enormes (One Piece), de 100
     val PAGE = if (total > 300) 100 else 50
@@ -96,19 +105,22 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                     an == null || m == null -> Text("Carregando…", color = C.muted)
                     an.movie -> {
                         val pos = Store.position(base.ref, 0)
-                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else "Assistir", "play", primary = true, first = true) {
-                            ctxFor(null)?.let { Nav.push(Screen.Sources(it)) }
+                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else if (progress?.finished == true) "Assistir novamente" else "Assistir", "play", primary = true, first = true) {
+                            ctxFor(null)?.let { watch(it) }
                         }
                         ListButton(item)
                     }
                     else -> {
                         if (total > 0) IconButtonText(Icons.Default.PlayArrow, (if (progress != null) "Continuar " else "Assistir ") + "episódio $nextUp", "play", primary = true, first = true) {
-                            ctxFor(nextUp)?.let { Nav.push(Screen.Sources(it)) }
+                            ctxFor(nextUp)?.let { watch(it) }
                         }
                         ListButton(item)
                     }
                 }
             }
+        }
+        if (an != null && m != null && (an.movie || total > 0) && hasSavedSource(base.ref, if (an.movie) 0 else nextUp)) {
+            item("sources") { ChangeSource { ctxFor(if (an.movie) null else nextUp) } }
         }
         if (an != null && m != null && total > 0) {
             if (total > PAGE) item("ranges") {
@@ -122,22 +134,39 @@ fun AnimeScreen(base: Item, resume: Boolean) {
                 }
                 Spacer(Modifier.height(14.dp))
             }
-            item("episodes:$range") {
-                val list = ((range * PAGE + 1)..minOf(total, (range + 1) * PAGE)).toList()
-                val state = e.list("eps:$range")
-                LaunchedEffect(range) { val i = list.indexOf(nextUp); if (state.firstVisibleItemIndex == 0 && i > 0) state.scrollToItem(i) }
-                ProvidePivot(48.dp) {
-                    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(list, key = { it }, contentType = { "ep" }) { n ->
-                            val info = m.episodes[n]
-                            val pos = Store.position(base.ref, n)
-                            val frac = if (progress?.epKey == n && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
-                            WideCard(
-                                info?.image ?: an.banner ?: item.backdrop, "$n. ${info?.title ?: "Episódio $n"}",
-                                listOfNotNull(dateBr(info?.airDate), info?.runtime?.let { "$it min" }).joinToString(" · ").ifBlank { null },
-                                "ep:$n", progress = frac, dim = n in watched, badge = if (n in watched) "✓ Visto" else null,
-                                onFocus = { focusedEp = n },
-                            ) { ctxFor(n)?.let { Nav.push(Screen.Sources(it)) } }
+            if (panelEnabled) {
+                val numbers = (range * PAGE + 1)..minOf(total, (range + 1) * PAGE)
+                items(numbers.toList(), key = { "episode:$it" }) { n ->
+                    val info = m.episodes[n]
+                    PanelEpisode("ep:$n", info?.image ?: an.banner ?: item.backdrop,
+                        "$n. ${info?.title ?: "Episódio $n"}", info?.overview,
+                        info?.runtime?.let { "$it min" } ?: dateBr(info?.airDate).orEmpty(),
+                        n in watched, onFocus = { focusedEp = n }) {
+                        ctxFor(n)?.let { watch(it) }
+                    }
+                }
+            } else item("episodes:$range") {
+                Column {
+                    val list = ((range * PAGE + 1)..minOf(total, (range + 1) * PAGE)).toList()
+                    val shownEp = focusedEp?.takeIf { it in list } ?: nextUp.takeIf { it in list } ?: list.first()
+                    val si = m.episodes[shownEp]
+                    EpisodeInfo("$shownEp. ${si?.title ?: "Episódio $shownEp"}",
+                        listOfNotNull(dateBr(si?.airDate), si?.runtime?.let { "$it min" }, if (shownEp in watched) "✓ Visto" else null).joinToString(" · "), si?.overview)
+                    val state = e.list("eps:$range")
+                    LaunchedEffect(range) { val i = list.indexOf(nextUp); if (state.firstVisibleItemIndex == 0 && i > 0) state.scrollToItem(i) }
+                    ProvidePivot(48.dp) {
+                        LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(list, key = { it }, contentType = { "ep" }) { n ->
+                                val info = m.episodes[n]
+                                val pos = Store.position(base.ref, n)
+                                val frac = if (progress?.epKey == n && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
+                                WideCard(
+                                    info?.image ?: an.banner ?: item.backdrop, "$n. ${info?.title ?: "Episódio $n"}",
+                                    listOfNotNull(dateBr(info?.airDate), info?.runtime?.let { "$it min" }).joinToString(" · ").ifBlank { null },
+                                    "ep:$n", progress = frac, dim = n in watched, badge = if (n in watched) "✓ Visto" else null,
+                                    onFocus = { focusedEp = n },
+                                ) { ctxFor(n)?.let { watch(it) } }
+                            }
                         }
                     }
                 }

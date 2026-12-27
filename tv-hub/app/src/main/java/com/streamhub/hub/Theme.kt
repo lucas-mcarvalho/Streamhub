@@ -23,25 +23,47 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
+import androidx.tv.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.delay
 
-/** Cores do app (as mesmas do tema escuro dos apps de celular). */
-object C {
-    val base = Color(0xFF101013)
-    val surface = Color(0xFF1C1C21)
-    val surface2 = Color(0xFF28282F)
-    val line = Color(0xFF3A3A44)
-    val fg = Color(0xFFF4F4F6)
-    val muted = Color(0xFFA0A0AC)
-    val good = Color(0xFF22C55E)
-    val warn = Color(0xFFF59E0B)
-    val bad = Color(0xFFEF4444)
+@Immutable
+internal class TvPalette(
+    val base: Color, val surface: Color, val surface2: Color, val line: Color,
+    val fg: Color, val muted: Color, val light: Boolean = false,
+) {
+    val good = if (light) Color(0xFF087443) else Color(0xFF22C55E)
+    val warn = if (light) Color(0xFF8A4900) else Color(0xFFF59E0B)
+    val bad = if (light) Color(0xFFB32031) else Color(0xFFEF4444)
+    val amoled get() = base == Color.Black
 }
+
+private val dark = TvPalette(Color(0xFF081118), Color(0xFF0F1E28), Color(0xFF1A2D39),
+    Color(0xFF334A56), Color(0xFFF2F9F8), Color(0xFFA5BAC2))
+private val black = TvPalette(Color(0xFF090A0D), Color(0xFF19191D), Color(0xFF303036),
+    Color(0xFF414249), Color.White, Color(0xFFCFD0D4))
+private val amoled = TvPalette(Color.Black, Color(0xFF0E0E10), Color(0xFF1A1A1E),
+    Color(0xFF2C2C32), Color(0xFFF4F4F6), Color(0xFFA8A8B2))
+private val light = TvPalette(Color.White, Color(0xFFF5F5F8), Color(0xFFE7E8EF),
+    Color(0xFFCACBD6), Color(0xFF16161C), Color(0xFF515160), light = true)
+
+internal fun palette(mode: Background, darkSystem: Boolean): TvPalette = when (mode.resolve(darkSystem)) {
+    Background.LIGHT -> light
+    Background.AMOLED -> amoled
+    Background.BLACK -> black
+    else -> dark
+}
+
+private val LocalPalette = staticCompositionLocalOf { dark }
+internal val C: TvPalette
+    @Composable get() = LocalPalette.current
 
 @Immutable
 data class Accent(val id: String, val name: String, val color: Color)
 
 val ACCENTS = listOf(
+    Accent("menta", "Menta", Color(0xFF3AE1C1)), Accent("ouro", "Ouro", Color(0xFFFFC14C)),
     Accent("vermelho", "Vermelho", Color(0xFFE50914)), Accent("laranja", "Laranja", Color(0xFFF47521)),
     Accent("amarelo", "Amarelo", Color(0xFFEAB308)), Accent("verde", "Verde", Color(0xFF16A34A)),
     Accent("ciano", "Ciano", Color(0xFF06B6D4)), Accent("azul", "Azul", Color(0xFF2563EB)),
@@ -55,11 +77,26 @@ fun onAccent(c: Color) = if (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue > 
 
 @Composable
 fun HubTheme(content: @Composable () -> Unit) {
-    val accent = accentOf(Store.settings.accent)
-    val scheme = darkColorScheme(
-        primary = accent, onPrimary = onAccent(accent), background = C.base, onBackground = C.fg,
-        surface = C.surface, onSurface = C.fg, surfaceVariant = C.surface2, onSurfaceVariant = C.muted,
+    val settings = Store.settings
+    val colors = palette(Background.from(settings.theme, settings.ui), isSystemInDarkTheme())
+    // A cor de destaque também serve de texto nos ajustes e precisa contrastar com a superfície.
+    val accent = remember(settings.accent, colors) {
+        var color = accentOf(settings.accent)
+        while (colors.light && color.luminance() > .13f) {
+            color = Color(color.red * .9f, color.green * .9f, color.blue * .9f)
+        }
+        color
+    }
+    val scheme = if (colors.light) lightColorScheme(
+        primary = accent, onPrimary = onAccent(accent), background = colors.base, onBackground = colors.fg,
+        surface = colors.surface, onSurface = colors.fg, surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
         border = accent, secondary = accent,
+        onPrimaryContainer = accent,   // fundo da aba escolhida em foco: o padrão (lilás claro) sumia com o texto
+    ) else darkColorScheme(
+        primary = accent, onPrimary = onAccent(accent), background = colors.base, onBackground = colors.fg,
+        surface = colors.surface, onSurface = colors.fg, surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
+        border = accent, secondary = accent,
+        onPrimaryContainer = accent,   // fundo da aba escolhida em foco: o padrão (lilás claro) sumia com o texto
     )
     val t = Typography()
     val typography = Typography(
@@ -71,7 +108,9 @@ fun HubTheme(content: @Composable () -> Unit) {
         bodySmall = t.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
         labelMedium = t.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
     )
-    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    CompositionLocalProvider(LocalPalette provides colors) {
+        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -81,12 +120,13 @@ fun HubTheme(content: @Composable () -> Unit) {
 sealed interface Screen {
     data object Profiles : Screen
     data object Home : Screen
-    data object Guide : Screen
     data class Title(val item: Item, val resume: Boolean = false) : Screen
     data class Anime(val item: Item, val resume: Boolean = false) : Screen
-    data class Sources(val ctx: WatchCtx, val autoAddon: String? = null) : Screen
+    data class Sources(val ctx: WatchCtx, val autoAddon: String? = null, val resumeLast: Boolean = false) : Screen
     /** Todos os títulos de uma categoria (gênero) de filmes, séries ou animes. */
     data class Category(val kind: Kind, val genre: String) : Screen
+    /** Filmes e séries de um ator ou atriz. */
+    data class Person(val name: String, val photo: String?) : Screen
 }
 
 class Entry(val screen: Screen) {
@@ -97,7 +137,9 @@ class Entry(val screen: Screen) {
     /** item em foco (chave), para devolver o foco ao voltar */
     var focus: String? = null
     var restore = false
+    var resumeConsumed = false
     var tab by mutableStateOf(0)
+    val panelSelections = androidx.compose.runtime.mutableStateMapOf<Int, String>()
     /** título em destaque no topo (o cartaz em foco) */
     var hero by mutableStateOf<Item?>(null)
     /** tela de categoria: o gênero e a ordem escolhidos agora (ficam ao voltar de um título) */

@@ -1,140 +1,97 @@
 package com.streamhub.hub
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.focus.FocusDirection
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
+import androidx.tv.material3.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
-/** Campo de texto para o controle remoto: OK abre o teclado da TV. */
-@Composable
-fun TvTextField(
-    value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, password: Boolean = false,
-    keyboard: KeyboardType = KeyboardType.Text, action: ImeAction = ImeAction.Done, onAction: () -> Unit = {},
-    /** para onde vai a seta para baixo (o botão principal do diálogo); sem isso, o item mais perto */
-    down: FocusRequester? = null,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val fm = LocalFocusManager.current
-    val kb = LocalSoftwareKeyboardController.current
-    // com a posição do cursor: ←/→ saem do campo quando o cursor já está no começo ou no fim do texto
-    var tfv by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    if (tfv.text != value) tfv = TextFieldValue(value, TextRange(value.length))
-    BasicTextField(
-        value = tfv, onValueChange = { tfv = it; if (it.text != value) onChange(it.text) }, singleLine = true,
-        textStyle = TextStyle(color = C.fg, fontSize = 18.sp), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = action, autoCorrectEnabled = false),
-        keyboardActions = KeyboardActions(onAny = { onAction(); kb?.hide(); if (down != null) runCatching { down.requestFocus() } else fm.moveFocus(FocusDirection.Down) }),
-        // ↑/↓ do controle saem do campo (para o botão de baixo ou o item de cima), fechando o teclado
-        modifier = modifier.onFocusChanged { focused = it.isFocused }.onPreviewKeyEvent { ev ->
-            val dir = when (ev.key) {
-                Key.DirectionDown -> FocusDirection.Down
-                Key.DirectionUp -> FocusDirection.Up
-                Key.DirectionLeft -> if (tfv.selection.start == 0) FocusDirection.Left else null
-                Key.DirectionRight -> if (tfv.selection.end >= tfv.text.length) FocusDirection.Right else null
-                else -> null
-            }
-            if (dir != null && ev.type == KeyEventType.KeyDown) {
-                kb?.hide()
-                if (dir == FocusDirection.Down && down != null) runCatching { down.requestFocus() } else fm.moveFocus(dir)
-                true
-            } else false
-        },
-        decorationBox = { inner ->
-            Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (focused) C.surface2 else C.surface)
-                    .border(2.dp, if (focused) MaterialTheme.colorScheme.primary else C.line, RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
-            ) {
-                if (value.isEmpty()) Text(placeholder, color = C.muted, fontSize = 18.sp)
-                inner()
-            }
-        },
-    )
-}
-
-/** O que foi buscado fica guardado enquanto o app está aberto. */
 private object SearchState {
-    var query by mutableStateOf("")
-    var results by mutableStateOf<Map<Kind, List<Item>>>(emptyMap())
+    var input by mutableStateOf(KeyboardInput())
+    var results by mutableStateOf<List<Item>>(emptyList())
     var searched by mutableStateOf("")
-    var busy by mutableStateOf(false)
 }
 
 @Composable
 fun SearchTab() {
     val e = LocalEntry.current
-    LaunchedEffect(SearchState.query) {
-        val q = SearchState.query.trim()
-        if (q.length < 2 || q == SearchState.searched) return@LaunchedEffect
-        delay(450)
-        SearchState.busy = true
-        val got = coroutineScope {
-            Kind.entries.map { k -> async { k to runCatching { Rows.search(q, k) }.getOrDefault(emptyList()) } }.awaitAll().toMap()
+    val query = SearchState.input.text.trim()
+    val current = query == SearchState.searched && query.length >= 2
+    val results = if (current) SearchState.results else emptyList()
+    val first = remember { FocusRequester() }
+    val grid = e.grid("search")
+    var jump by remember(query) { mutableStateOf(false) }
+    LaunchedEffect(query, jump) {
+        if (query.length < 2) return@LaunchedEffect
+        if (!current) {
+            if (!jump) delay(360)
+            val found = coroutineScope {
+                Kind.entries.map { k -> async { runCatching { Rows.search(query, k) }.getOrDefault(emptyList()) } }.awaitAll()
+            }
+            // Intercala as categorias para não esconder animes atrás de todos os filmes.
+            val mixed = buildList {
+                for (index in 0 until found.maxOf { it.size }) for (group in found) group.getOrNull(index)?.let { add(it) }
+            }
+            SearchState.results = mixed.distinctBy { it.ref }
+            SearchState.searched = query
         }
-        SearchState.results = got
-        SearchState.searched = q
-        SearchState.busy = false
+        if ((!current || jump) && SearchState.results.isNotEmpty()) {
+            // A grade só é montada depois que chegam os resultados.
+            withFrameNanos { }
+            grid.scrollToItem(0)
+            if (jump) {
+                withFrameNanos { }
+                runCatching { first.requestFocus() }
+            }
+        }
+        jump = false
     }
-    Column(Modifier.fillMaxSize()) {
-        TvTextField(
-            SearchState.query, { SearchState.query = it }, "Nome do filme, série ou anime (em português ou no original)",
-            Modifier.padding(start = 48.dp, end = 48.dp, top = 20.dp, bottom = 12.dp).fillMaxWidth(0.7f).focusMemory("search", first = true),
-            action = ImeAction.Search,
-        )
-        val r = SearchState.results
-        when {
-            SearchState.busy && r.isEmpty() -> Message("Buscando…")
-            SearchState.searched.isNotEmpty() && r.values.all { it.isEmpty() } -> Message("Nada encontrado para \"${SearchState.searched}\".")
-            r.isEmpty() -> Message("Digite e aperte OK no teclado. Filmes e séries vêm do TMDB; animes, da AniList.")
-            else -> ProvidePivot(52.dp) {
-                LazyColumn(state = e.list("search"), contentPadding = PaddingValues(top = 8.dp, bottom = 200.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    for ((k, title) in listOf(Kind.MOVIE to "Filmes", Kind.SERIES to "Séries", Kind.ANIME to "Animes")) {
-                        val list = r[k].orEmpty()
-                        if (list.isNotEmpty()) item("s:$k:${SearchState.searched}") { ItemsRow(title, list, "search-$k") }
+
+    Row(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+        Column(Modifier.width(319.dp)) {
+            TvKeyboard(SearchState.input, { SearchState.input = it }, "Filme, série ou anime") {
+                if (query.length >= 2) jump = true
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            when {
+                query.length < 2 -> Message("Digite pelo menos duas letras.")
+                !current -> Message("Buscando…")
+                results.isEmpty() -> Message("Nada encontrado para “$query”.")
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(114.dp), state = grid,
+                    contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    itemsIndexed(results, key = { _, item -> item.ref }) { index, item ->
+                        Column {
+                            val shape = RoundedCornerShape(8.dp)
+                            Card(onClick = { open(item) },
+                                modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3)
+                                    .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
+                                    .focusMemory("result:${item.ref}"),
+                                shape = CardDefaults.shape(shape), scale = CardDefaults.scale(focusedScale = 1.05f),
+                                border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = shape)),
+                                colors = CardDefaults.colors(containerColor = C.surface2)) {
+                                Img(item.poster ?: item.backdrop, 156.dp, 234.dp, Modifier.fillMaxSize())
+                            }
+                            Text(item.title, Modifier.padding(top = 7.dp), color = C.fg, maxLines = 1,
+                                style = MaterialTheme.typography.titleSmall, overflow = TextOverflow.Ellipsis)
+                            val kind = when (item.kind) { Kind.MOVIE -> "Filme"; Kind.SERIES -> "Série"; Kind.ANIME -> "Anime" }
+                            Text(listOfNotNull(kind, item.year).joinToString(" · "), color = C.muted, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }

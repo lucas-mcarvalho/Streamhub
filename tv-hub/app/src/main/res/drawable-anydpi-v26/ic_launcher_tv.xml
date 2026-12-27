@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Play neon no vermelho do StreamHub (#E50914); o anel fica dentro dos 66dp que nenhum recorte corta -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/base" />
-    <foreground android:drawable="@drawable/ic_launcher_tv_fg" />
+    <background android:drawable="@android:color/black" />
+    <foreground android:drawable="@drawable/ic_launcher_tv_art" />
 </adaptive-icon>

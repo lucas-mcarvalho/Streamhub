@@ -21,15 +21,23 @@ data class Settings(
     val autoSkip: Boolean = false,
     val torrents: Boolean = true,
     val subtitleSize: String = "m",
-    val accent: String = "vermelho",
+    val accent: String = "menta",
     val translate: Boolean = true,
-    /** Interface da tela inicial: "b" (menu lateral) ou "c" (abas no topo, estilo Netflix). */
-    val ui: String = "b",
+    /** Identificador de HomeLayout salvo por perfil. */
+    val ui: String = HomeLayout.SIDE.id,
+    val panelColumns: Int = 7,
+    val panelClock: Boolean = true,
+    val panelMist: Boolean = true,
+    val reuseSource: Boolean = true,
+    val theme: String = "",
+    /** Identificador de SourcesLayout (a tela de escolher a fonte). */
+    val sources: String = SourcesLayout.PANEL.id,
 ) {
     fun dub(kind: Kind) = (if (kind == Kind.ANIME) audioAnime else audioVideo) == "dub"
 
     fun toJson(): JSONObject = JSONObject().put("audioVideo", audioVideo).put("audioAnime", audioAnime).put("autoNext", autoNext)
         .put("autoSkip", autoSkip).put("torrents", torrents).put("subtitleSize", subtitleSize).put("accent", accent).put("translate", translate).put("ui", ui)
+        .put("panelColumns", panelColumns).put("panelClock", panelClock).put("panelMist", panelMist).put("reuseSource", reuseSource).put("theme", theme).put("sources", sources)
 
     companion object {
         fun from(o: JSONObject?): Settings {
@@ -39,6 +47,9 @@ data class Settings(
                 o.optString("audioVideo", d.audioVideo), o.optString("audioAnime", d.audioAnime), o.optBoolean("autoNext", d.autoNext),
                 o.optBoolean("autoSkip", d.autoSkip), o.optBoolean("torrents", d.torrents), o.optString("subtitleSize", d.subtitleSize),
                 o.optString("accent", d.accent), o.optBoolean("translate", d.translate), o.optString("ui", d.ui),
+                o.optInt("panelColumns", d.panelColumns).takeIf { it in 5..8 } ?: d.panelColumns,
+                o.optBoolean("panelClock", d.panelClock), o.optBoolean("panelMist", d.panelMist), o.optBoolean("reuseSource", d.reuseSource), o.optString("theme", d.theme),
+                o.optString("sources", d.sources),
             )
         }
     }
@@ -56,28 +67,29 @@ data class Saved(val item: Item, val added: Long)
 data class Progress(
     val item: Item, val epKey: Int, val season: Int?, val episode: Int?, val label: String, val thumb: String?,
     val position: Double, val duration: Double, val updated: Long, val finished: Boolean,
+    val source: String? = null,
 ) {
     val fraction get() = if (duration > 0) (position / duration).coerceIn(0.0, 1.0).toFloat() else 0f
 
     fun toJson(): JSONObject = JSONObject().put("item", item.toJson()).put("epKey", epKey).put("season", season ?: JSONObject.NULL)
         .put("episode", episode ?: JSONObject.NULL).put("label", label).put("thumb", thumb ?: JSONObject.NULL).put("position", position)
-        .put("duration", duration).put("updated", updated).put("finished", finished)
+        .put("duration", duration).put("updated", updated).put("finished", finished).put("source", source)
 
     companion object {
         fun from(o: JSONObject) = Progress(
             Item.from(o.getJSONObject("item")), o.optInt("epKey"), o.int("season"), o.int("episode"), o.optString("label"), o.str("thumb"),
-            o.optDouble("position", 0.0), o.optDouble("duration", 0.0), o.optLong("updated"), o.optBoolean("finished"),
+            o.optDouble("position", 0.0), o.optDouble("duration", 0.0), o.optLong("updated"), o.optBoolean("finished"), o.str("source"),
         )
     }
 }
 
-/** Perfil: cada um tem a sua lista, histórico, progresso e preferências. {@code avatar}: índice em [AVATARS]. */
+/** Perfil: cada um tem a sua lista, histórico, progresso e preferências. {@code avatar}: índice em [AVATARS]; {@code image}: imagem da pessoa, em [AvatarImages]. */
 @Immutable
-data class Profile(val id: String, val name: String, val avatar: Int) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("avatar", avatar)
+data class Profile(val id: String, val name: String, val avatar: Int, val image: String? = null) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("avatar", avatar).put("image", image ?: JSONObject.NULL)
 
     companion object {
-        fun from(o: JSONObject) = Profile(o.getString("id"), o.optString("name"), o.optInt("avatar"))
+        fun from(o: JSONObject) = Profile(o.getString("id"), o.optString("name"), o.optInt("avatar"), o.str("image"))
     }
 }
 
@@ -117,14 +129,30 @@ object Store {
     var log by mutableStateOf<List<Progress>>(emptyList())
         private set
 
+    /** Instalação nova: a primeira tela pergunta se é para recuperar o backup de uma instalação anterior. */
+    var askRestore by mutableStateOf(false)
+        private set
+    const val ASK_RESTORE = "restore.ask"
+
+    fun restoreAnswered() {
+        askRestore = false
+        putString(ASK_RESTORE, null)
+    }
+
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("hub", Context.MODE_PRIVATE)
         profiles = arr("profiles").objects().mapNotNull { runCatching { Profile.from(it) }.getOrNull() }
         if (profiles.isEmpty()) {
+            // A instalação nova abre em Cinema. Mantém o visual de quem está atualizando.
+            if (!prefs.contains("settings") && !prefs.contains("history")) {
+                putString("settings", Settings(ui = HomeLayout.CINEMA.id).toJson().toString())
+                putString(ASK_RESTORE, "1")
+            }
             profiles = listOf(Profile("main", "Você", 0))
             saveProfiles()
         }
         profile = profiles.firstOrNull { it.id == string("profile.last") } ?: profiles.first()
+        askRestore = prefs.contains(ASK_RESTORE)
         torboxKey = prefs.getString("torbox", "") ?: ""
         omdbKey = prefs.getString("omdb", "") ?: ""
         loadProfile()
@@ -177,10 +205,31 @@ object Store {
         if (profile.id == p.id) select(profiles.first())
     }
 
+    // ------------------------------------------------------------------ backup
+
+    /** Tudo o que está guardado, para o backup ([HubBackup]). */
+    fun snapshot(): Map<String, Any?> = prefs.all
+
+    /**
+     * Grava os dados recuperados. Daqui até o app reabrir nada mais é gravado: uma instalação de addons em andamento
+     * escreveria por cima do que voltou.
+     */
+    fun restore(values: Map<String, Any?>) {
+        val e = prefs.edit()
+        for ((key, v) in values) when (v) {
+            null -> e.remove(key)
+            is Float -> e.putFloat(key, v)
+            is String -> e.putString(key, v)
+        }
+        check(e.commit()) { "Sem espaço para guardar os dados" }
+        frozen = true
+    }
+    private var frozen = false
+
     // ------------------------------------------------------------------ leitura e escrita crua
 
     fun string(key: String): String? = prefs.getString(key, null)
-    fun putString(key: String, v: String?) = prefs.edit().apply { if (v == null) remove(key) else putString(key, v) }.apply()
+    fun putString(key: String, v: String?) = if (frozen) Unit else prefs.edit().apply { if (v == null) remove(key) else putString(key, v) }.apply()
     fun long(key: String, def: Long = 0) = prefs.getLong(key, def)
     fun putLong(key: String, v: Long) = prefs.edit().putLong(key, v).apply()
     fun obj(key: String): JSONObject? = string(key)?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -217,6 +266,9 @@ object Store {
     // ------------------------------------------------------------------ progresso
 
     fun progressOf(ref: String) = history.firstOrNull { it.item.ref == ref }
+
+    fun lastSource(ref: String, episode: Int): String? =
+        log.firstOrNull { it.item.ref == ref && it.epKey == episode }?.source
 
     fun position(ref: String, epKey: Int): Double = prefs.getFloat(k("pos:$ref:$epKey"), 0f).toDouble()
 

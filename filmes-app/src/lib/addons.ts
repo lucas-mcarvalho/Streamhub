@@ -16,6 +16,7 @@ export type Manifest = {
 export type Addon = { url: string; manifest: Manifest; enabled: boolean }
 
 const KEY = 'filmes.addons.v1'
+export const ADDONS_KEY = KEY
 
 export type Suggestion = {
   id: string; url: string; name: string; why: string; kind: 'fontes' | 'torrent' | 'catálogo' | 'legendas'
@@ -53,7 +54,7 @@ export function installed(): Addon[] { return load<Addon[]>(KEY, []) }
 export function saveAddons(list: Addon[]) { save(KEY, list) }
 
 /** Sugestões já oferecidas a este aparelho: as novas de cada versão entram sozinhas, as removidas não voltam. */
-const OFFERED = 'filmes.addons.offered'
+export const OFFERED = 'filmes.addons.offered'
 /** (no app de anime, as que vinham antes de a lista acima existir; aqui, nenhuma) */
 const OFFERED_IN_06: string[] = []
 
@@ -90,7 +91,10 @@ async function runInstallDefaults() {
  * git). Entram no pacote do app na hora do build; sem o arquivo, não há nenhum.
  */
 type Bundled = { name: string; manifestId?: string; url: string; enabled?: boolean; position?: number }
-const BUNDLED = import.meta.glob('../../personal-addons.json', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
+let BUNDLED: Record<string, string> = {}
+try {
+  BUNDLED = import.meta.glob('../../personal-addons.json', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
+} catch { /* fora do Vite (testes no Node) não existe import.meta.glob */ }
 function bundled(): Bundled[] {
   const raw = Object.values(BUNDLED)[0]
   if (!raw) return []
@@ -111,6 +115,16 @@ async function installBundled(offered: Set<string>) {
     if (!now.some((n) => n.url === x.a.url) && !add.some((n) => n.url === x.a.url)) add.push(x.a)
   }
   if (add.length) saveAddons([...now, ...add])
+}
+
+/**
+ * Backup: addons com link pessoal não vão no arquivo. Devolve a marca (em {@link OFFERED}) dos que o app sabe instalar de
+ * novo sozinho (os que geram um token por aparelho e os embutidos no APK), ou null para os que a pessoa precisa adicionar.
+ */
+export function reinstalls(a: { id: string; name: string }): string | null {
+  const b = bundled().find((x) => x.manifestId === a.id && x.name === a.name) ?? bundled().find((x) => x.manifestId === a.id)
+  if (b) return 'web:' + (b.manifestId ?? b.name)
+  return SUGGESTED.find((s) => s.token && s.id === a.id)?.id ?? null
 }
 
 /** Endereço base: o do manifest sem "/manifest.json". Aceita stremio:// e links sem o /manifest.json. */

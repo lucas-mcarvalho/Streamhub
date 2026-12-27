@@ -75,10 +75,10 @@ import java.util.Locale
 /** Largura do menu lateral fechado (só os ícones); aberto, ele passa por cima do conteúdo. */
 val RAIL = 76.dp
 
-private class MenuItem(val tab: Int, val icon: ImageVector, val label: String)
+internal class MenuItem(val tab: Int, val icon: ImageVector, val label: String)
 
 // índices das abas: 0 Início, 1 Filmes, 2 Séries, 3 Animes, 4 Buscar, 5 Minha lista, 6 Histórico, 7 Ajustes
-private val NAV = listOf(
+internal val NAV = listOf(
     MenuItem(4, Icons.Default.Search, "Buscar"),
     MenuItem(0, Icons.Default.Home, "Início"),
     MenuItem(1, Icons.Default.PlayArrow, "Filmes"),
@@ -98,15 +98,39 @@ fun HomeScreen() {
     val navFocus = remember { NAV.associate { it.tab to FocusRequester() } }
     var inContent by remember { mutableStateOf(false) }
     val activity = LocalContext.current as Activity
-    val c = Store.settings.ui == "c"
+    val layout = HomeLayout.from(Store.settings.ui)
+    val c = layout == HomeLayout.TOP
 
     // Voltar: do conteúdo para o menu (na aba atual); do menu para o Início; do Início, sai
-    BackHandler {
+    BackHandler(enabled = Nav.top === e) {
         when {
             inContent -> runCatching { navFocus[e.tab]?.requestFocus() }
             e.tab != 0 -> { e.tab = 0; runCatching { navFocus[0]?.requestFocus() } }
             else -> activity.finish()
         }
+    }
+
+    if (layout == HomeLayout.PANEL) {
+        PanelHome(navFocus) { inContent = it }
+        return
+    }
+
+    if (layout == HomeLayout.CINEMA) {
+        Box(Modifier.fillMaxSize().background(C.base)) {
+            Box(Modifier.fillMaxSize().onFocusChanged { inContent = it.hasFocus }) {
+                if (e.tab <= 3) CinemaCatalog(e.tab)
+                else Column(Modifier.fillMaxSize().padding(top = 58.dp).arrive(e.tab)) {
+                    when (e.tab) {
+                        4 -> { TabHeader("Buscar"); SearchTab() }
+                        5 -> { TabHeader("Minha lista"); MyListTab() }
+                        6 -> HistoryTab()
+                        else -> { TabHeader("Ajustes"); SettingsTab() }
+                    }
+                }
+            }
+            CinemaBar(e.tab, navFocus) { e.tab = it }
+        }
+        return
     }
 
     Box(Modifier.fillMaxSize().background(C.base)) {
@@ -117,7 +141,7 @@ fun HomeScreen() {
             LaunchedEffect(e.hero) { delay(220); shown = e.hero }
             Backdrop(shown?.backdrop)
         }
-        Box(Modifier.fillMaxSize().padding(start = if (c) 0.dp else RAIL, top = if (c) TOP else 0.dp).onFocusChanged { inContent = it.hasFocus }) {
+        Box(Modifier.fillMaxSize().arrive(e.tab).padding(start = if (c) 0.dp else RAIL, top = if (c) TOP else 0.dp).onFocusChanged { inContent = it.hasFocus }) {
             when (e.tab) {
                 0, 1, 2, 3 -> CatalogTab(e.tab, c)
                 4 -> Column { TabHeader("Buscar"); SearchTab() }
@@ -137,7 +161,7 @@ private val TOP = 60.dp
 @Composable
 private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(TOP).background(Brush.verticalGradient(0f to C.base.copy(alpha = 0.92f), 1f to Color.Transparent))
+        Modifier.fillMaxWidth().height(TOP).background(Brush.verticalGradient(0f to C.base.copy(alpha = 0.96f), 1f to C.base.copy(if (C.light) .8f else 0f)))
             .padding(horizontal = 48.dp).focusGroup(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -154,9 +178,9 @@ private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (In
             modifier = Modifier.requiredSize(42.dp).focusMemory("nav:profile"),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-            border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = CircleShape)),
+            border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, C.fg), shape = CircleShape)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-        ) { AvatarView(Store.profile.avatar, 42.dp) }
+        ) { AvatarView(Store.profile, 42.dp) }
     }
 }
 
@@ -167,23 +191,24 @@ private fun TopTab(on: Boolean, label: String, fr: FocusRequester, key: String, 
         modifier = Modifier.height(42.dp).focusRequester(fr).focusMemory(key),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(21.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.primary, contentColor = if (on) C.fg else C.muted, focusedContentColor = MaterialTheme.colorScheme.onPrimary),
     ) {
         Column(Modifier.padding(horizontal = 12.dp).fillMaxHeight(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-            if (on) Box(Modifier.padding(top = 3.dp).width(22.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
+            val marker by animateDpAsState(if (on) 24.dp else 0.dp, tween(180), label = "Aba")
+            Box(Modifier.padding(top = 3.dp).width(marker).height(3.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
         }
     }
 }
 
 @Composable
-private fun TopIcon(icon: ImageVector, label: String, on: Boolean, fr: FocusRequester, key: String, onClick: () -> Unit) {
+internal fun TopIcon(icon: ImageVector, label: String, on: Boolean, fr: FocusRequester, key: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.requiredSize(42.dp).focusRequester(fr).focusMemory(key),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.primary, contentColor = if (on) C.fg else C.muted, focusedContentColor = MaterialTheme.colorScheme.onPrimary),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp)) }
     }
@@ -246,7 +271,7 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = C.fg, focusedContentColor = C.base),
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AvatarView(Store.profile.avatar, 36.dp)
+                AvatarView(Store.profile, 36.dp)
                 if (open) {
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -265,8 +290,8 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(23.dp)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.Transparent, focusedContainerColor = C.fg,
-                    contentColor = if (on) C.fg else C.muted, focusedContentColor = C.base,
+                    containerColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = if (on) C.fg else C.muted, focusedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,8 +323,8 @@ private fun CatalogTab(tab: Int, c: Boolean) {
     val recs = remember(recKeys) { if (tab == 0) Recs.rows() else emptyList() }
     Column(Modifier.fillMaxSize()) {
         if (c) HeroInfo(e.hero, Modifier.padding(top = 14.dp).height(276.dp), actions = true, lines = 2)
-        else HeroInfo(e.hero, Modifier.padding(top = 24.dp).height(304.dp), actions = true)
-        ProvidePivot(52.dp) {
+        else HeroInfo(e.hero, Modifier.padding(top = 12.dp).height(262.dp), actions = true, lines = 2)
+        ProvidePivot(if (c) 52.dp else 44.dp) {
             LazyColumn(state = e.list("tab:$tab"), contentPadding = PaddingValues(top = if (c) 18.dp else 4.dp, bottom = 200.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (tab == 0) {
                     item("continue") { ContinueRow() }
@@ -387,7 +412,7 @@ private fun watchedText(p: Progress): String = when {
 }
 
 @Composable
-private fun HistoryTab() {
+internal fun HistoryTab() {
     var filter by remember { mutableStateOf(HistFilter.ALL) }
     var editing by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -400,8 +425,8 @@ private fun HistoryTab() {
     fun remove(refs: Collection<String>) { Store.removeTitles(refs.toSet()); selected = emptySet(); editing = false }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Histórico", style = MaterialTheme.typography.headlineSmall, color = C.fg)
+        Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = if (panelEnabled) 6.dp else 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!panelEnabled) Text("Histórico", style = MaterialTheme.typography.headlineSmall, color = C.fg)
             Spacer(Modifier.width(24.dp))
             for (f in HistFilter.entries) {
                 androidx.tv.material3.FilterChip(selected = filter == f, onClick = { filter = f }, modifier = Modifier.padding(end = 8.dp).focusMemory("hf:${f.name}")) {
@@ -458,7 +483,7 @@ private fun HistoryCard(p: Progress, editing: Boolean, marked: Boolean, first: B
             shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(12.dp)),
             scale = androidx.tv.material3.CardDefaults.scale(focusedScale = 1.08f),
             border = androidx.tv.material3.CardDefaults.border(
-                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(12.dp)),
             ),
             colors = androidx.tv.material3.CardDefaults.colors(containerColor = C.surface2),
         ) {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp" android:height="100dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:pathData="M80,8 L62,40" android:strokeColor="#E5E7EB" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M56,40 L68,46" android:strokeColor="#FACC15" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M25,60 A25,25 0 1,1 75,60 A25,25 0 1,1 25,60 Z" android:fillColor="#F2C29B" />
+    <path android:pathData="M20,58 L14,40 L26,42 L22,22 L38,30 L46,12 L56,28 L72,16 L72,34 L88,36 L78,58 Q72,44 62,46 L54,40 L46,48 L36,42 Q26,48 20,58 Z" android:fillColor="#1E3A8A" />
+    <path android:pathData="M35.6,61 A4.4,4.4 0 1,1 44.4,61 A4.4,4.4 0 1,1 35.6,61 Z" android:fillColor="#1B1530" />
+    <path android:pathData="M55.6,61 A4.4,4.4 0 1,1 64.4,61 A4.4,4.4 0 1,1 55.6,61 Z" android:fillColor="#1B1530" />
+    <path android:pathData="M39.848,59.6 A1.4520000000000002,1.4520000000000002 0 1,1 42.751999999999995,59.6 A1.4520000000000002,1.4520000000000002 0 1,1 39.848,59.6 Z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M59.848,59.6 A1.4520000000000002,1.4520000000000002 0 1,1 62.751999999999995,59.6 A1.4520000000000002,1.4520000000000002 0 1,1 59.848,59.6 Z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M33,54 L45,56 M67,54 L55,56" android:strokeColor="#1B1530" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M44,75 Q52,77 57,73" android:strokeColor="#1B1530" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M64,66 L70,74" android:strokeColor="#C2410C" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M22,100 Q26,86 50,86 Q74,86 78,100 Z" android:fillColor="#F1F5F9" />
+</vector>

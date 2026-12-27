@@ -28,11 +28,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Close
+import androidx.tv.material3.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,10 +60,21 @@ import java.util.Locale
 
 @Composable
 fun DetailScaffold(backdrop: String?, content: LazyListScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(C.base)) {
-        Backdrop(backdrop)
+    val panel = panelEnabled
+    val page = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(if (panel) C.surface else C.base)) {
+        if (panel) {
+            Box(Modifier.fillMaxWidth().height(200.dp)) {
+                Img(backdrop, 720.dp, 200.dp, Modifier.fillMaxSize(), fade = true)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(C.surface.copy(if (C.light) .88f else .64f), C.surface))))
+            }
+        } else if (cinemaEnabled) CinemaBackdrop(backdrop) else Backdrop(backdrop)
         // aqui a rolagem é a padrão (só o necessário): o cabeçalho fica inteiro na tela enquanto o foco está nos botões
-        LazyColumn(state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = 48.dp, bottom = 80.dp), content = content)
+        LazyColumn(Modifier.focusRequester(page), state = LocalEntry.current.list("detail"), contentPadding = PaddingValues(top = if (panel) 24.dp else 48.dp, bottom = 80.dp), content = content)
+        if (panel) IconButton(onClick = { Nav.pop() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+            Icon(Icons.Default.Close, "Fechar detalhes")
+        }
+        MiniVideo(Modifier.align(Alignment.TopEnd), page)
     }
 }
 
@@ -63,8 +83,29 @@ fun DetailHeader(item: Item, logo: String?, extra: List<String>, description: St
     // ao voltar o foco para os botões, rola até o topo: senão só o botão aparece e o título e a sinopse ficam cortados
     val list = LocalEntry.current.list("detail")
     val scope = rememberCoroutineScope()
+    if (panelEnabled) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp).onFocusChanged {
+            if (it.hasFocus) scope.launch { list.animateScrollToItem(0) }
+        }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Img(item.poster, 92.dp, 138.dp, Modifier.size(92.dp, 138.dp).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.weight(1f).padding(end = if (Mini.on(LocalEntry.current.screen)) 262.dp else 26.dp)) {
+                    Text(item.title, style = MaterialTheme.typography.headlineSmall, color = C.fg,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    MetaLine(item, extra, rt)
+                }
+            }
+            if (!description.isNullOrBlank()) Text(description, Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = C.fg, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            if (!credits.isNullOrBlank()) Text(credits, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                color = C.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(vertical = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { buttons() }
+        }
+        return
+    }
     Column(Modifier.onFocusChanged { if (it.hasFocus) scope.launch { kotlinx.coroutines.delay(120); list.animateScrollToItem(0) } }.fillMaxWidth(0.6f).padding(start = 48.dp).heightIn(min = 300.dp)) {
-        if (logo != null) {
+        if (logo != null && !C.light) {
             Img(logo, 360.dp, 110.dp, Modifier.size(360.dp, 110.dp), crop = false, alignStart = true)
         } else {
             Text(item.title, style = MaterialTheme.typography.displaySmall, color = C.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -159,19 +200,25 @@ fun TitleScreen(base: Item, resume: Boolean) {
     val progress = Store.progressOf(base.ref)
     val watched = Store.watched[base.ref] ?: emptySet()
 
+    // nomes do título (o do catálogo e o dos dados do addon) e a duração: para conferir o nome e a duração das fontes
+    val names = listOfNotNull(item.title, m?.str("name")).distinct()
+    val runtime = runtimeMin(m?.opt("runtime"))
+
     fun ctxFor(ep: Ep?): WatchCtx {
         if (ep == null) {
-            return WatchCtx(item, Lookup(Kind.MOVIE, listOf("movie"), listOfNotNull(imdb, base.id).distinct(), listOf(item.title), item.year?.toIntOrNull()),
-                "Filme", 0, null, null, emptyList(), 0, item.backdrop)
+            return WatchCtx(item, Lookup(Kind.MOVIE, listOf("movie"), listOfNotNull(imdb, base.id).distinct(), names, item.year?.toIntOrNull()),
+                "Filme", 0, null, null, emptyList(), 0, item.backdrop, runtimeMin = runtime)
         }
         val ids = listOfNotNull(ep.id.takeIf { it.isNotBlank() }, imdb?.let { "$it:${ep.season}:${ep.episode}" }, "${base.id}:${ep.season}:${ep.episode}").distinct()
         val aired = episodes.filter { it.aired && it.season > 0 }
+        val briefs = aired.map { EpBrief(it.key, "T${it.season} · E${it.episode}", it.title, it.overview, it.thumb, dateBr(it.released)) }
         val idx = aired.indexOfFirst { it.key == ep.key }
         val nextEp = if (idx >= 0) aired.getOrNull(idx + 1) else null
         return WatchCtx(
-            item, Lookup(Kind.SERIES, listOf("series"), ids, listOf(item.title), item.year?.toIntOrNull(), ep.episode, ep.season, ep.episode),
+            item, Lookup(Kind.SERIES, listOf("series"), ids, names, item.year?.toIntOrNull(), ep.episode, ep.season, ep.episode),
             "T${ep.season} · E${ep.episode}" + (ep.title?.let { " · $it" } ?: ""), ep.key, ep.season, ep.episode, listOf(ep.episode), ep.season,
             ep.thumb ?: item.backdrop, hasNext = nextEp != null, next = { nextEp?.let { ctxFor(it) } },
+            episodes = briefs, forEpisode = { k -> aired.firstOrNull { it.key == k }?.let { ctxFor(it) } }, runtimeMin = runtime,
         )
     }
 
@@ -191,8 +238,9 @@ fun TitleScreen(base: Item, resume: Boolean) {
     val series = base.kind == Kind.SERIES
     // "Continuar assistindo": abre direto as fontes do episódio
     LaunchedEffect(m, resume) {
-        if (resume && m != null && e.focus == null) {
-            if (!series) Nav.push(Screen.Sources(ctxFor(null))) else nextUp?.let { Nav.push(Screen.Sources(ctxFor(it))) }
+        if (resume && m != null && !e.resumeConsumed) {
+            e.resumeConsumed = true
+            if (!series) watch(ctxFor(null)) else nextUp?.let { watch(ctxFor(it)) }
         }
     }
     // fontes buscadas de antemão: o próximo episódio ao abrir; o episódio em foco, quando o foco para nele
@@ -211,8 +259,8 @@ fun TitleScreen(base: Item, resume: Boolean) {
                     m == null -> Text("Carregando…", color = C.muted)
                     !series -> {
                         val pos = Store.position(base.ref, 0)
-                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else "Assistir", "play", primary = true, first = true) {
-                            Nav.push(Screen.Sources(ctxFor(null)))
+                        IconButtonText(Icons.Default.PlayArrow, if (pos > 5) "Continuar (${Fmt.time(pos)})" else if (progress?.finished == true) "Assistir novamente" else "Assistir", "play", primary = true, first = true) {
+                            watch(ctxFor(null))
                         }
                         ListButton(item)
                     }
@@ -220,13 +268,17 @@ fun TitleScreen(base: Item, resume: Boolean) {
                         if (nextUp != null) {
                             val started = progress != null
                             IconButtonText(Icons.Default.PlayArrow, (if (started) "Continuar " else "Assistir ") + "T${nextUp.season}:E${nextUp.episode}", "play", primary = true, first = true) {
-                                Nav.push(Screen.Sources(ctxFor(nextUp)))
+                                watch(ctxFor(nextUp))
                             }
                         }
                         ListButton(item)
                     }
                 }
             }
+        }
+        if (m != null && (!series || nextUp != null)) {
+            val target = if (series) nextUp else null
+            if (hasSavedSource(base.ref, target?.key ?: 0)) item("sources") { ChangeSource { ctxFor(target) } }
         }
         if (series && episodes.isNotEmpty()) {
             item("seasons") {
@@ -239,22 +291,40 @@ fun TitleScreen(base: Item, resume: Boolean) {
                 }
                 Spacer(Modifier.height(14.dp))
             }
-            item("episodes:$season") {
-                val list = episodes.filter { it.season == season }
-                val start = list.indexOfFirst { it.key == nextUp?.key }.coerceAtLeast(0)
-                val state = e.list("eps:$season")
-                LaunchedEffect(season) { if (state.firstVisibleItemIndex == 0 && start > 0) state.scrollToItem(start) }
-                ProvidePivot(48.dp) {
-                    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        itemsIndexed(list, key = { _, it -> it.key }, contentType = { _, _ -> "ep" }) { _, ep ->
-                            val pos = Store.position(base.ref, ep.key)
-                            val frac = if (progress?.epKey == ep.key && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
-                            WideCard(
-                                ep.thumb, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
-                                if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else listOfNotNull(dateBr(ep.released), ep.overview).joinToString(" · ").ifBlank { null },
-                                "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
-                                onFocus = { focusedEp = ep },
-                            ) { if (ep.aired) Nav.push(Screen.Sources(ctxFor(ep))) }
+            if (panelEnabled) {
+                items(episodes.filter { it.season == season }, key = { "episode:${it.key}" }) { ep ->
+                    val date = dateBr(ep.released)
+                    PanelEpisode("ep:${ep.key}", ep.thumb ?: item.backdrop, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
+                        ep.overview, if (ep.aired) date.orEmpty() else "Estreia ${date ?: "em breve"}",
+                        ep.key in watched, ep.aired, onFocus = { focusedEp = ep }) {
+                        if (ep.aired) watch(ctxFor(ep))
+                    }
+                }
+            } else item("episodes:$season") {
+                Column {
+                    val list = episodes.filter { it.season == season }
+                    // sinopse do episódio em foco (ou do próximo a ver), inteira, acima da fileira
+                    val shown = focusedEp?.takeIf { it.season == season } ?: list.firstOrNull { it.key == nextUp?.key } ?: list.firstOrNull()
+                    if (shown != null) EpisodeInfo(
+                        "${shown.episode}. ${shown.title ?: "Episódio ${shown.episode}"}",
+                        listOfNotNull(if (!shown.aired) "Estreia em ${dateBr(shown.released) ?: "breve"}" else dateBr(shown.released), if (shown.key in watched) "✓ Visto" else null).joinToString(" · "),
+                        shown.overview,
+                    )
+                    val start = list.indexOfFirst { it.key == nextUp?.key }.coerceAtLeast(0)
+                    val state = e.list("eps:$season")
+                    LaunchedEffect(season) { if (state.firstVisibleItemIndex == 0 && start > 0) state.scrollToItem(start) }
+                    ProvidePivot(48.dp) {
+                        LazyRow(state = state, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            itemsIndexed(list, key = { _, it -> it.key }, contentType = { _, _ -> "ep" }) { _, ep ->
+                                val pos = Store.position(base.ref, ep.key)
+                                val frac = if (progress?.epKey == ep.key && progress.duration > 0) (pos / progress.duration).toFloat() else 0f
+                                WideCard(
+                                    ep.thumb, "${ep.episode}. ${ep.title ?: "Episódio ${ep.episode}"}",
+                                    if (!ep.aired) "Estreia em ${dateBr(ep.released) ?: "breve"}" else dateBr(ep.released),
+                                    "ep:${ep.key}", progress = frac, dim = ep.key in watched, badge = if (ep.key in watched) "✓ Visto" else null, enabled = ep.aired,
+                                    onFocus = { focusedEp = ep },
+                                ) { if (ep.aired) watch(ctxFor(ep)) }
+                            }
                         }
                     }
                 }
@@ -263,5 +333,17 @@ fun TitleScreen(base: Item, resume: Boolean) {
         item("cast") { CastRow(cast) }
         item("similar") { SimilarRow(item) }
         item("pad") { Spacer(Modifier.height(120.dp)) }
+    }
+}
+
+/** Nome, data e sinopse inteira do episódio em foco (altura fixa: a fileira de baixo não pula ao trocar o foco). */
+@Composable
+fun EpisodeInfo(title: String, meta: String, overview: String?) {
+    Column(Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.7f).height(112.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall, color = C.muted, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Text(overview?.takeIf { it.isNotBlank() } ?: "Sem descrição para este episódio.", style = MaterialTheme.typography.bodyMedium,
+            color = C.fg.copy(alpha = if (overview.isNullOrBlank()) 0.5f else 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
     }
 }

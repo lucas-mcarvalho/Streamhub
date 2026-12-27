@@ -9,6 +9,7 @@ import { isDesktop } from '../lib/native'
 import { getSettings, load, save } from '../lib/store'
 import { cachedHashes, torboxKey, torboxLink } from '../lib/torbox'
 import { btn, btnGhost, Chip, Pill, Sheet, Spinner } from './ui'
+import { checkName, ident, marksFor, setMark, sourceId, verdictOf, type Expect, type NameCheck } from '../lib/sourceMatch'
 
 /** O que o painel precisa saber do vídeo: ids para os addons, nomes para o player e o progresso. */
 export type WatchCtx = {
@@ -34,11 +35,34 @@ function Badge({ c }: { c: Check }) {
   return <Pill tone={v.tone}><v.icon size={11} />{v.label}{c.real ? ` · ${c.real}p real` : ''}</Pill>
 }
 
-function SourceRow({ s, check, instant, onPick }: { s: Source; check?: Check; instant?: boolean; onPick: () => void }) {
+/** Como a fonte chega: link direto / TorBox (toca na hora) ou torrent (o computador baixa o filme enquanto toca). */
+const direct = (s: Source, instant: boolean) => s.kind !== 'TORRENT' || instant
+type Res = '4k' | 'fhd' | 'hd' | 'sd'
+const resOf = (s: Source): Res | undefined => (s.resolution >= 2160 ? '4k' : s.resolution >= 1080 ? 'fhd' : s.resolution >= 720 ? 'hd' : s.resolution > 0 ? 'sd' : undefined)
+const RES_LABEL: Record<Res, string> = { '4k': '4K', fhd: 'Full HD', hd: 'HD 720p', sd: 'SD' }
+
+/** O que a fonte é, para conferir o nome: o arquivo, a descrição e se é torrent. */
+const textOf = (s: Source) => ({ filename: s.filename, description: s.description, name: s.name, torrent: s.kind === 'TORRENT' })
+
+/**
+ * Fontes para o player comparar o áudio de uma fonte sem nome conferido: as de link direto, prontas (o "[TB download]"
+ * faria o TorBox começar a baixar), com o nome conferido; primeiro as do mesmo idioma (dublado com dublado) e as mais leves.
+ */
+function referencesFor(s: Source, all: Source[], names: Map<string, NameCheck>) {
+  if (names.get(s.key)?.verdict === 'ok') return []
+  const seen = new Set<string>()
+  return all.filter((x) => x.key !== s.key && x.kind === 'HTTP' && !!x.url && names.get(x.key)?.verdict === 'ok' && !/\bdownload\b|⬇/i.test(x.name))
+    .sort((a, b) => Number(b.dub === s.dub) - Number(a.dub === s.dub) || (a.sizeBytes ?? 9e12) - (b.sizeBytes ?? 9e12))
+    .filter((x) => !seen.has(x.url!) && !!seen.add(x.url!)).slice(0, 2)
+    .map((x) => ({ url: x.url!, headers: x.headers, name: x.filename || x.description.split('\n')[0] || x.addon }))
+}
+
+function SourceRow({ s, check, instant, name, onPick }: { s: Source; check?: Check; instant?: boolean; name?: NameCheck; onPick: () => void }) {
   const lines = s.description.split('\n').filter(Boolean)
+  const bad = name?.verdict === 'bad'
   return (
     <li>
-      <button onClick={onPick} className="press flex w-full items-center gap-3 rounded-2xl border border-line/60 bg-surface p-3 text-left">
+      <button onClick={onPick} className={`press flex w-full items-center gap-3 rounded-2xl border p-3 text-left ${bad ? 'border-red-500/40 bg-red-500/5 opacity-75' : 'border-line/60 bg-surface'}`}>
         <div className="grid w-14 shrink-0 place-items-center rounded-xl bg-surface2 py-2.5 text-center">
           <span className="text-base font-extrabold leading-none">{s.resolution >= 2160 ? '4K' : s.resolution ? s.resolution + 'p' : check?.real ? check.real + 'p' : '?'}</span>
           {!s.resolution && <span className="mt-1 text-[9px] font-bold text-muted">{check?.real ? 'real' : 'a testar'}</span>}
@@ -46,10 +70,13 @@ function SourceRow({ s, check, instant, onPick }: { s: Source; check?: Check; in
         </div>
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 break-words text-[13px] leading-snug">{lines.slice(0, 2).join(' · ') || s.name}</p>
+          {bad && <p className="mt-0.5 text-[12px] font-semibold text-red-500">⚠ Parece outro vídeo: {name?.reason}</p>}
           <div className="mt-1.5 flex flex-wrap gap-1">
             <Pill tone="accent">{s.addon}</Pill>
+            {name?.verdict === 'ok' && <Pill tone="good">✓ Confere</Pill>}
             {s.dub ? <Pill tone="good">Dublado</Pill> : s.ptbr && <Pill tone="good">Legenda PT</Pill>}
             {s.noPtbr && <Pill tone="warn">Sem PT-BR</Pill>}
+            <Pill tone={direct(s, !!instant) ? 'good' : 'plain'}>{direct(s, !!instant) ? 'Assiste direto' : 'Baixa o filme'}</Pill>
             {instant ? <Pill tone="good"><Zap size={10} className="fill-current" />TorBox</Pill>
               : s.kind === 'TORRENT' && <Pill tone={s.seeders != null && s.seeders < 5 ? 'warn' : 'plain'}><Magnet size={10} />Torrent{s.seeders != null ? ` · ${s.seeders}` : ''}</Pill>}
             {s.sizeBytes ? <Pill>{fmtSize(s.sizeBytes)}</Pill> : null}
@@ -198,7 +225,9 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
   const settings = getSettings()
   const addons = useMemo(() => streamAddons(), [])
   const [results, setResults] = useState<Record<string, AddonResult>>({})
-  const [filter, setFilter] = useState<'all' | 'dub' | 'ptbr' | 'hd' | 'tb'>('all')
+  const [filter, setFilter] = useState<'all' | 'dub' | 'ptbr' | 'tb' | 'hdr'>('all')
+  const [res, setRes] = useState<Res>()
+  const [how, setHow] = useState<'direct' | 'torrent'>()
   const [addonF, setAddonF] = useState<string>()
   const [picked, setPicked] = useState<Source>()
   const [check, setCheck] = useState<Check>()
@@ -223,6 +252,17 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
   /** episódio na temporada: acha o arquivo certo nos pacotes de temporada ("S02E05") */
   const episodes = [ctx.seasonEpisode]
   const preferDub = settings.audio === 'dub'
+  // conferência do nome das fontes e as marcadas (erradas, pela pessoa ou pelo player, ou conferidas pelo áudio)
+  const video = `${ctx.ref}:${ctx.episode ?? 0}`
+  const movie = ctx.types.includes('movie')
+  const expect = useMemo<Expect>(() => ({ titles: ctx.titles?.length ? ctx.titles : [ctx.title], year: ctx.year, season: ctx.season, episode: ctx.seasonEpisode, movie }),
+    []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [marks, setMarks] = useState(() => marksFor(video))
+  useEffect(() => {
+    const on = () => setMarks(marksFor(video))
+    window.addEventListener('sourceMarks', on)
+    return () => window.removeEventListener('sourceMarks', on)
+  }, [video])
   const lookup = { types: ctx.types, ids: ctx.ids, titles: ctx.titles, year: ctx.year, episode: ctx.episode, season: ctx.season, seasonEpisode: ctx.seasonEpisode, absolute: ctx.absolute }
 
   useEffect(() => {
@@ -238,6 +278,19 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
 
   const pending = addons.filter((a) => !results[a.url])
   const all = Object.values(results).flatMap((r) => r.sources)
+  const names = useMemo(() => new Map(all.map((s) => [s.key, verdictOf(checkName(textOf(s), expect), marks[ident(sourceId(s))])])),
+    [all.length, marks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const isBad = (s: Source) => names.get(s.key)?.verdict === 'bad'
+  /** o que o player precisa para conferir a fonte, e onde guardar o resultado */
+  const verifyOf = (s: Source) => ({
+    verify: { expectedMin: ctx.runtimeMin, movie, refs: referencesFor(s, all, names) },
+    mark: { video, id: ident(sourceId(s)) },
+  })
+  const markWrong = (s: Source) => {
+    const id = ident(sourceId(s))
+    setMark(video, id, marks[id] === 'bad' ? null : 'bad')
+    setMarks(marksFor(video))
+  }
   const instant = (s: Source) => s.kind === 'TORRENT' && tb.has(torrentHash(s) ?? '')
   // com o TorBox, os torrents chegam a cada addon que responde: pergunta quais já estão prontos lá
   const hashKey = tbOn ? [...new Set(all.filter((s) => s.kind === 'TORRENT').map((s) => torrentHash(s)).filter(Boolean))].sort().join(',') : ''
@@ -253,8 +306,10 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
   const hidden = all.length - playable.length
   const errors = Object.values(results).filter((r) => r.error)
   const shown = playable
-    .filter((s) => (filter === 'dub' ? s.dub : filter === 'ptbr' ? s.ptbr : filter === 'hd' ? s.resolution >= 1080 : filter === 'tb' ? instant(s) : true) && (!addonF || s.addon === addonF))
-    .sort((a, b) => score(b, cachedCheck(b.key)?.verdict, instant(b), preferDub) - score(a, cachedCheck(a.key)?.verdict, instant(a), preferDub) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
+    .filter((s) => (filter === 'dub' ? s.dub : filter === 'ptbr' ? s.ptbr : filter === 'hdr' ? !!s.hdr : filter === 'tb' ? instant(s) : true) && (!res || resOf(s) === res) && (!how || (how === 'direct') === direct(s, instant(s))) && (!addonF || s.addon === addonF))
+    // fonte que parece outro vídeo vai para o fim
+    .sort((a, b) => score(b, cachedCheck(b.key)?.verdict, instant(b), preferDub) - (isBad(b) ? 1000 : 0) - score(a, cachedCheck(a.key)?.verdict, instant(a), preferDub) + (isBad(a) ? 1000 : 0)
+      || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
   const addonNames = [...new Set(playable.map((s) => s.addon))]
 
   // espera só um pouco: o que não chegar a tempo fica de fora, para não atrasar o vídeo
@@ -284,7 +339,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
       save(LAST_ADDON(ctx.ref), s.addonUrl)
       play({
         ref: ctx.ref, title: ctx.title, cover: ctx.cover, banner: ctx.banner, episode: ctx.episode, episodeTitle: ctx.episodeTitle,
-        label: ctx.label, source: s, subtitles: subs, skips, hasNext: ctx.hasNext,
+        label: ctx.label, source: s, subtitles: subs, skips, hasNext: ctx.hasNext, ...verifyOf(s),
       })
       onClose()
     } finally { setStarting(false) }
@@ -308,7 +363,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
       save(LAST_ADDON(ctx.ref), s.addonUrl)
       play({
         ref: ctx.ref, title: ctx.title, cover: ctx.cover, banner: ctx.banner, episode: ctx.episode, episodeTitle: ctx.episodeTitle,
-        label: ctx.label, source: { ...s, kind: 'HTTP', url: l.url, headers: {}, filename: l.filename, sizeBytes: l.size }, subtitles: subs, skips, hasNext: ctx.hasNext,
+        label: ctx.label, source: { ...s, kind: 'HTTP', url: l.url, headers: {}, filename: l.filename, sizeBytes: l.size }, subtitles: subs, skips, hasNext: ctx.hasNext, ...verifyOf(s),
       })
       setTbPhase(undefined)
       onClose()
@@ -354,7 +409,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
       save(LAST_ADDON(ctx.ref), s.addonUrl)
       play({
         ref: ctx.ref, title: ctx.title, cover: ctx.cover, banner: ctx.banner, episode: ctx.episode, episodeTitle: ctx.episodeTitle,
-        label: ctx.label, source: { ...s, filename: t.name }, subtitles: subs, skips, hasNext: ctx.hasNext, torrent: { hash: t.hash, url: t.url },
+        label: ctx.label, source: { ...s, filename: t.name }, subtitles: subs, skips, hasNext: ctx.hasNext, torrent: { hash: t.hash, url: t.url }, ...verifyOf(s),
       })
       torrentBusy.current = false
       onClose()
@@ -376,7 +431,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
     const r = results[autoAddon]
     if (!r) return
     autoDone.current = true
-    const best = r.sources.filter((s) => s.kind === 'HTTP' || instant(s) || (torrents && s.kind === 'TORRENT')).sort((a, b) => score(b, undefined, instant(b)) - score(a, undefined, instant(a)))[0]
+    const best = r.sources.filter((s) => (s.kind === 'HTTP' || instant(s) || (torrents && s.kind === 'TORRENT')) && !isBad(s)).sort((a, b) => score(b, undefined, instant(b)) - score(a, undefined, instant(a)))[0]
     if (best) { if (best.kind === 'TORRENT') setPicked(best); start(best) }
   }, [results]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -397,6 +452,12 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
     sheet = (
       <Sheet title={ctx.title} subtitle={ctx.label} onClose={close}>
         <p className="mb-3 line-clamp-3 break-words text-xs text-muted"><b className="text-fg">{picked.addon}</b> · {picked.description || picked.name}</p>
+        {isBad(picked) && (
+          <div className="mb-3 flex gap-2 rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-[13px]">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0 text-red-500" />
+            <p><b>Esta fonte parece ser outro vídeo.</b> {names.get(picked.key)?.reason}</p>
+          </div>
+        )}
         {picked.noPtbr && (
           <div className="mb-3 flex gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-[13px]">
             <AlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-500" />
@@ -428,6 +489,11 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
           )}
           <button className={btnGhost} onClick={() => { cancelled.current = true; if (tphase) cancelTorrent(); setTbPhase(undefined); setStarting(false); setPicked(undefined); setCheck(undefined) }}>Outra fonte</button>
         </div>
+        {!tphase && (
+          <button className="mt-3 w-full py-2 text-xs font-semibold text-muted" onClick={() => { markWrong(picked); if (!isBad(picked)) { setPicked(undefined); setCheck(undefined) } }}>
+            {marks[ident(sourceId(picked))] === 'bad' ? 'Desmarcar: a fonte é deste título' : '⚑ Fonte errada (outro filme ou episódio)'}
+          </button>
+        )}
       </Sheet>
     )
   }
@@ -443,10 +509,16 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
       ) : (
         <>
           <div className="no-scrollbar -mx-5 mb-3 flex gap-1.5 overflow-x-auto px-5">
-            <Chip on={filter === 'all' && !addonF} onClick={() => { setFilter('all'); setAddonF(undefined) }}>Todas ({playable.length})</Chip>
+            <Chip on={filter === 'all' && !addonF && !res && !how} onClick={() => { setFilter('all'); setAddonF(undefined); setRes(undefined); setHow(undefined) }}>Todas ({playable.length})</Chip>
             <Chip on={filter === 'dub'} onClick={() => setFilter(filter === 'dub' ? 'all' : 'dub')}>Dublado ({playable.filter((s) => s.dub).length})</Chip>
             <Chip on={filter === 'ptbr'} onClick={() => setFilter(filter === 'ptbr' ? 'all' : 'ptbr')}>Português</Chip>
-            <Chip on={filter === 'hd'} onClick={() => setFilter(filter === 'hd' ? 'all' : 'hd')}>1080p ou mais</Chip>
+            {(['4k', 'fhd', 'hd', 'sd'] as Res[]).map((r) => {
+              const n = playable.filter((s) => resOf(s) === r).length
+              return (n > 0 || res === r) && <Chip key={r} on={res === r} onClick={() => setRes(res === r ? undefined : r)}>{RES_LABEL[r]} ({n})</Chip>
+            })}
+            {playable.some((s) => s.hdr) && <Chip on={filter === 'hdr'} onClick={() => setFilter(filter === 'hdr' ? 'all' : 'hdr')}>HDR / Dolby Vision ({playable.filter((s) => s.hdr).length})</Chip>}
+            <Chip on={how === 'direct'} onClick={() => setHow(how === 'direct' ? undefined : 'direct')}>Assiste direto ({playable.filter((s) => direct(s, instant(s))).length})</Chip>
+            {torrents && <Chip on={how === 'torrent'} onClick={() => setHow(how === 'torrent' ? undefined : 'torrent')}>Baixa o filme ({playable.filter((s) => !direct(s, instant(s))).length})</Chip>}
             {tb.size > 0 && <Chip on={filter === 'tb'} onClick={() => setFilter(filter === 'tb' ? 'all' : 'tb')}><Zap size={12} className="mr-0.5 inline fill-current" />TorBox ({playable.filter(instant).length})</Chip>}
             {addonNames.map((n) => <Chip key={n} on={addonF === n} onClick={() => setAddonF(addonF === n ? undefined : n)}>{n}</Chip>)}
           </div>
@@ -454,7 +526,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
             <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
           )}
           {autoAddon && !autoDone.current && <Spinner label="Abrindo o próximo episódio…" />}
-          {shown.length > 0 ? inline ? <SourceTable sources={shown} instant={instant} onPick={pick} /> : <ul className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} onPick={() => pick(s)} />)}</ul>
+          {shown.length > 0 ? inline ? <SourceTable sources={shown} instant={instant} onPick={pick} /> : <ul className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} name={names.get(s.key)} onPick={() => pick(s)} />)}</ul>
             : pending.length === 0 && (
               <div className="rounded-2xl border border-line/60 bg-surface p-4 text-sm text-muted">
                 {playable.length ? 'Nenhuma fonte com esse filtro.' : (ctx.episode != null ? 'Os addons não encontraram fontes para este episódio.' : 'Os addons não encontraram fontes para este filme.')}
@@ -478,11 +550,11 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
 
 /** As fontes em tabela, como no desenho do computador: qualidade, fonte, áudio, tamanho e estabilidade. */
 function SourceTable({ sources, instant, onPick }: { sources: Source[]; instant: (s: Source) => boolean; onPick: (s: Source) => void }) {
-  const cols = 'grid grid-cols-[64px_minmax(0,1fr)_130px_80px_120px_96px] items-center gap-3 px-3'
+  const cols = 'grid grid-cols-[64px_minmax(0,1fr)_130px_120px_80px_120px_96px] items-center gap-3 px-3'
   const state = { OK: ['Estável', 'bg-emerald-400'], ATENCAO: ['Com ressalvas', 'bg-amber-400'], INSTAVEL: ['Instável', 'bg-red-500'], OFFLINE: ['Fora do ar', 'bg-red-500'] } as Record<string, string[]>
   return (
     <ul className="space-y-2">
-      <li className={cols + ' text-[10px] uppercase tracking-wider text-muted'}><span>Qualidade</span><span>Fonte</span><span>Áudio / legenda</span><span>Tamanho</span><span>Estabilidade</span></li>
+      <li className={cols + ' text-[10px] uppercase tracking-wider text-muted'}><span>Qualidade</span><span>Fonte</span><span>Áudio / legenda</span><span>Como assiste</span><span>Tamanho</span><span>Estabilidade</span></li>
       {sources.map((s, i) => {
         const [label, dot] = state[cachedCheck(s.key)?.verdict ?? ''] ?? ['Não testada', 'bg-line']
         return (
@@ -490,6 +562,7 @@ function SourceTable({ sources, instant, onPick }: { sources: Source[]; instant:
             <span className="justify-self-start rounded bg-surface2 px-2 py-1 font-bold">{s.resolution >= 2160 ? '4K' : s.resolution ? `${s.resolution}p` : '—'}</span>
             <span className="min-w-0"><b className="block truncate text-[13px]">{s.addon}{instant(s) ? ' ⚡' : ''}</b><span className="block truncate text-muted">{s.description || s.name}</span></span>
             <span className="text-muted">{s.dub ? 'Dublado' : s.ptbr ? 'Legenda PT-BR' : '—'}</span>
+            <span className={direct(s, instant(s)) ? 'text-emerald-400' : 'text-muted'}>{direct(s, instant(s)) ? 'Assiste direto' : 'Baixa o filme'}</span>
             <span className="text-muted">{s.sizeBytes ? (s.sizeBytes / 1e9 >= 1 ? `${(s.sizeBytes / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.round(s.sizeBytes / 1e6)} MB`) : '—'}</span>
             <span className="flex items-center gap-1.5 text-muted"><span className={'h-2 w-2 rounded-full ' + dot} />{label}</span>
             <button className={(i === 0 ? btn : btnGhost) + ' py-2 text-xs'} onClick={() => onPick(s)}><Play size={13} className="fill-current" />Assistir</button>

@@ -5,6 +5,7 @@
 mod net;
 mod media;
 mod torrent;
+mod update;
 
 use serde_json::{json, Value};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -51,6 +52,9 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
                 torrent::stop(args["hash"].as_str()).await;
                 Ok(json!({}))
             }
+            "update.download" => update::download(&args).await,
+            "update.status" => Ok(update::status()),
+            "update.install" => update::install(window.app_handle()),
             "media.url" => media::url(&args).await,
             "subtitle" => media::subtitle(&args).await,
             "fullscreen" => {
@@ -90,6 +94,7 @@ fn main() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
+    update::cleanup();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![native_request, open_url])
         .setup(|app| {

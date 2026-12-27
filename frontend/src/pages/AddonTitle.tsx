@@ -48,6 +48,7 @@ export default function AddonTitle() {
     videoType: type, videoId, title: m.name, subtitle: sub, poster: m.poster, back: loc.pathname,
     kind: kindOf(type), catalogRef: `addon:${type}:${id}`, season: video?.season ?? null, episode: video?.episode ?? null,
     runtimeMin: Number.isFinite(runtime) ? runtime : null,
+    titles: [m.name], year: Number.isFinite(parseInt(m.releaseInfo ?? '', 10)) ? parseInt(m.releaseInfo ?? '', 10) : null,
     captions: videoId && /^tt\d+/.test(videoId) ? { imdb: videoId, movie: type === 'movie' } : undefined,
   }
   const shown = videos.filter((v) => (v.season ?? 0) === season)

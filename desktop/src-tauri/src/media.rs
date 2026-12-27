@@ -44,7 +44,7 @@ fn register(port: u16, url: String, headers: HashMap<String, String>) -> String 
 pub async fn url(args: &Value) -> Result<Value, String> {
     let url = args["url"].as_str().filter(|u| u.starts_with("http")).ok_or("Fonte sem endereço de vídeo")?.to_string();
     let headers = net::headers(&args["headers"]);
-    if headers.is_empty() {
+    if headers.is_empty() && !args["proxy"].as_bool().unwrap_or(false) {
         return Ok(json!({ "url": url }));
     }
     Ok(json!({ "url": register(port().await?, url, headers) }))

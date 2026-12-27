@@ -25,10 +25,17 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 9
-        versionName = (findProperty("appVersionName") as String?) ?: "1.7.0"
+        versionCode = 27
+        versionName = (findProperty("appVersionName") as String?) ?: "1.21.0"
     }
     sourceSets["main"].apply {
+        if (project.findProperty("publicApk") == "true") {
+            assets.setSrcDirs(listOf(File(anime, "common-assets")))
+        } else {
+            assets.srcDirs("src/main/assets", File(anime, "common-assets"))
+        }
+        // imagens próprias de perfil, só no APK pessoal (scripts/build-tv-pessoal.sh); a release publicada não leva
+        if (project.findProperty("personalAvatars") == "true") assets.srcDir(rootProject.file("pessoal"))
         java.srcDir(File(anime, "app/src/main/java"))
         res.srcDirs(File(anime, "app/src/main/res"), "src/main/res")
     }
@@ -78,6 +85,9 @@ android {
 val media3 = "1.5.1"
 val libtorrent = "2.1.0-39"
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    // o org.json do Android não funciona nos testes da JVM
+    testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.activity:activity-compose:1.9.3")

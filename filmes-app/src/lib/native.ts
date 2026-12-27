@@ -21,6 +21,8 @@ declare global {
     __nativeDone?: (id: string, ok: boolean, data: string) => void
     __playerClosed?: (json: string) => void
     __nativeBack?: () => boolean
+    /** o app foi para segundo plano: hora da cópia automática dos dados */
+    __backup?: () => void
     /** o player do computador está aberto (ele cuida do teclado) */
     __playerOpen?: boolean
   }
@@ -29,6 +31,7 @@ declare global {
 export const isNative = typeof window !== 'undefined' && !!window.Native
 /** App de computador (Linux): sem APK para atualizar e com o mpv como player. */
 export const isDesktop = isNative && !!window.Native?.platform
+export const isAndroid = isNative && !isDesktop
 
 const waiting = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let seq = 0
