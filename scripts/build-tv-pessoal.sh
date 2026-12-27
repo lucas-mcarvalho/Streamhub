@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Gera um APK de TV só seu, com as imagens de tv-hub/pessoal/avatars/ (JPG, PNG ou WebP) já embutidas nos perfis.
-# Não publique este arquivo: a release do GitHub sai do build-tv-apk.sh, que não leva essas imagens.
+# Gera um APK de TV só seu, com as imagens de tv-hub/pessoal/avatars/ (JPG, PNG ou WebP) já embutidas nos perfis e os
+# addons pessoais do export-personal-addons.sh (com a chave do TorBox).
+# Não publique este arquivo: a release do GitHub sai do build-tv-apk.sh, que não leva nada disso.
 # Resultado: tv-hub/dist/pessoal/StreamHub-TV-pessoal.apk
 set -euo pipefail
 cd "$(dirname "$0")/.."

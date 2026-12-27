@@ -234,9 +234,9 @@ Acesse **http://localhost:5173** e entre com `APP_ADMIN_USER` / `APP_ADMIN_PASSW
 - **Addons:**
   - Vêm instalados os dos dois apps de celular. Cada um é consultado só na sua seção: os de anime nos animes; TMDB e Torrentio nos filmes e séries; OpenSubtitles em tudo.
   - **Ajustes → Importar do StreamHub do PC** copia os addons do site pela rede de casa, com o login do site (`GET /api/addons/export`), inclusive os de link pessoal (FrostStream, Torrentio com TorBox…).
-  - **APK com os links pessoais embutidos:** `./scripts/export-personal-addons.sh` copia os addons do site (com as chaves) para `tv-hub/app/src/main/assets/personal-addons.json`, que fica fora do git e entra só no APK; na primeira abertura eles são instalados (os que a pessoa remove não voltam). **Quem baixar esse APK recebe os links e chaves dentro dele.** Sem o arquivo, o APK sai sem eles e a importação continua em Ajustes.
+  - **APK com os links pessoais embutidos:** `./scripts/export-personal-addons.sh` copia os addons do site (com as chaves) para `tv-hub/app/src/main/assets/personal-addons.json`, que fica fora do git e entra só no APK de `./scripts/build-tv-pessoal.sh`; na primeira abertura eles são instalados (os que a pessoa remove não voltam). **Não publique esse APK: os links e chaves vão dentro dele.** O de `./scripts/build-tv-apk.sh`, que vai para a release, sai sem eles (o script recusa o APK se achar algum) e a importação continua em Ajustes.
   - Os que a TV já tinha não duplicam.
-  - **Brasil RD:** o script de exportação o inclui no APK de TV quando existe `~/.config/streamhub/torbox.key` (a chave vai no link do addon). Com o TorBox ligado na TV, o app usa o magnet que vem no link em vez do servidor do addon: assim toca o episódio certo dos pacotes e só aparece ⚡ o que está pronto.
+  - **Brasil RD:** o script de exportação o inclui no APK pessoal de TV quando existe `~/.config/streamhub/torbox.key` (a chave vai no link do addon). Com o TorBox ligado na TV, o app usa o magnet que vem no link em vez do servidor do addon: assim toca o episódio certo dos pacotes e só aparece ⚡ o que está pronto.
 - **Áudio:** filmes e séries dublados por padrão; animes legendados (japonês). Cada um se troca em Ajustes.
 - **Dublagem sincronizada** combina a imagem de uma fonte com o áudio em português de outra. A TV procura o ponto da dublagem em 24 s do vídeo a partir da posição escolhida e já abre o player dublado. O resto do episódio é conferido enquanto você assiste, em trechos curtos e começando pelo que vem logo à frente. Onde uma versão tem cenas a mais ou a menos, o ponto exato da mudança é achado e a dublagem se ajusta sem pausar. Se o ponto inicial não bater, a TV usa o método completo (lê a dublagem inteira) antes de abrir. A TV reaproveita o resultado por até 15 minutos para o mesmo episódio e os mesmos links e cabeçalhos.
 - **Ordem das fontes:** usa o que a TV reproduz bem: 4K na frente só se a tela e o decodificador forem 4K; HEVC, AV1 e Dolby Vision para trás quando o aparelho não decodifica. O áudio AC3/EAC3/DTS dos dublados toca pelo FFmpeg (GPL-3.0).
@@ -387,7 +387,7 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 - **Linux:** precisa de `webkit2gtk-4.1`, `ffmpeg` e dos plugins do GStreamer (`gst-libav`, `gst-plugins-good` e `gst-plugins-bad`).
 - **Windows:** precisa do WebView2 (já vem no Windows 10/11 atualizado). O player usa os codecs do WebView2: fontes com áudio AC3, EAC3 ou DTS podem ficar sem som, e legendas dentro do vídeo podem não aparecer.
 
-Os apps de computador ainda não se atualizam sozinhos. Se existir `filmes-app/personal-addons.json`, as chaves ficam dentro do programa de Filmes e Séries.
+Os apps de computador ainda não se atualizam sozinhos. Os addons pessoais não entram neles.
 
 ## Desenvolvimento
 
