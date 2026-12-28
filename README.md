@@ -86,11 +86,25 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 
 ## Capturas de tela
 
-| Filmes & Séries | Animes |
+### Web
+
+| Filmes e Séries | Animes |
 |---|---|
-| ![Cinema](docs/screenshots/cinema.jpg) | ![Anime](docs/screenshots/anime.jpg) |
-| ![Explorar animes](docs/screenshots/explore-anime.jpg) | ![Página de um anime](docs/screenshots/title-anime.jpg) |
-| ![Página de um filme](docs/screenshots/title-movie.jpg) | |
+| ![Início de Filmes e Séries](docs/screenshots/cinema.jpg) | ![Início de Animes](docs/screenshots/anime.jpg) |
+| ![Página de um filme](docs/screenshots/title-movie.jpg) | ![Página de um anime](docs/screenshots/title-anime.jpg) |
+| | ![Explorar animes](docs/screenshots/explore-anime.jpg) |
+
+### Celular
+
+| Animes | Página do anime | Filmes e Séries | Página do filme |
+|---|---|---|---|
+| ![Início do app Animes](docs/screenshots/celular-animes.jpg) | ![Página de um anime no app](docs/screenshots/celular-animes-titulo.jpg) | ![Início do app Filmes e Séries](docs/screenshots/celular-filmes.jpg) | ![Página de um filme no app](docs/screenshots/celular-filmes-titulo.jpg) |
+
+### TV
+
+| Início | Página do título |
+|---|---|
+| ![Início do StreamHub TV](docs/screenshots/tv-inicio.jpg) | ![Página de um título no StreamHub TV](docs/screenshots/tv-titulo.jpg) |
 
 ## Arquitetura
 
