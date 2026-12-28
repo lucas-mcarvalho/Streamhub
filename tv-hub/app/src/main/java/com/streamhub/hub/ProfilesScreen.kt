@@ -146,12 +146,9 @@ fun ProfilesScreen() {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (!compact) Lume(if (managing) Pose.POINT else Pose.WAVE, 86.dp)
-                Column {
-                    if (!compact && !cinemaEnabled) Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                    Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall, color = C.fg)
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!compact && !cinemaEnabled) Text("STREAMHUB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Text(if (managing) "Gerenciar perfis" else "Quem está assistindo?", style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall, color = C.fg)
             }
             Spacer(Modifier.height(24.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 30.dp), verticalAlignment = Alignment.Top) {
