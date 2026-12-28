@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { AlertTriangle, AudioLines, ExternalLink, Flag, Loader2, Magnet, Play, Puzzle, RefreshCw, Server } from 'lucide-react'
-import { fmtBytes, type AddonStream, type StreamCheck, type StreamsResult } from '../api'
+import { AlertTriangle, AudioLines, Download, ExternalLink, Flag, Loader2, Magnet, Play, Puzzle, RefreshCw, Server } from 'lucide-react'
+import { api, fmtBytes, type AddonStream, type LibraryFile, type StreamCheck, type StreamsResult } from '../api'
+import { useAsync } from '../hooks'
+import { libraryMatches } from '../lib/dubbed'
 import { btnGhost, input, Notice } from './ui'
 import { StabilityBadge } from './StreamCheckView'
+import DubExportModal from './DubExportModal'
 import StreamCheckModal, { type WatchContext } from './StreamCheckModal'
 import { checkName, ident, marksFor, setMark, sourceId, verdictOf, type Expect, type NameCheck } from '../lib/sourceMatch'
 
@@ -67,8 +70,8 @@ export function dubSources(streams: AddonStream[]): string[] {
     .slice(0, 4).map((s) => s.key)
 }
 
-function StreamRow({ s, check, name, onPick, onDub, onMark }: {
-  s: AddonStream; check?: StreamCheck; name?: NameCheck; onPick: () => void; onDub?: () => void; onMark?: () => void
+function StreamRow({ s, check, name, onPick, onDub, onSave, onMark }: {
+  s: AddonStream; check?: StreamCheck; name?: NameCheck; onPick: () => void; onDub?: () => void; onSave?: () => void; onMark?: () => void
 }) {
   const bad = name?.verdict === 'bad'
   const first = (s.description ?? '').split('\n')
@@ -112,6 +115,13 @@ function StreamRow({ s, check, name, onPick, onDub, onMark }: {
             <AudioLines size={13} />Dublado sync
           </motion.button>
         )}
+        {onSave && (
+          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.92 }} onClick={onSave}
+            title="Baixa o episódio em um MKV com o áudio em português já sincronizado, para abrir direto na TV"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25">
+            <Download size={13} />Baixar dublado
+          </motion.button>
+        )}
         {onMark && (
           <button onClick={onMark} title={bad && name?.reason === 'Marcada como fonte errada' ? 'Desmarcar: a fonte é deste título' : 'Fonte errada: é outro filme ou episódio (vai para o fim da lista)'}
             className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${bad ? 'text-red-300 hover:bg-red-500/10' : 'text-zinc-500 hover:bg-white/5 hover:text-zinc-300'}`}>
@@ -144,6 +154,11 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
   // fontes de nome conferido para o servidor comparar o áudio da escolhida (quando o nome dela não deu para conferir)
   const [refs, setRefs] = useState<string[]>()
   const [showErr, setShowErr] = useState(false)
+  // "Baixar dublado": a fonte escolhida ou um episódio que já está na biblioteca
+  const [saving, setSaving] = useState<{ stream?: AddonStream; file?: LibraryFile }>()
+  const library = useAsync(() => api<LibraryFile[]>('/library').catch(() => []), [])
+  const owned = useMemo(() => libraryMatches(library.data ?? [], ctx.titles?.length ? ctx.titles : [ctx.title], ctx.season, ctx.episode),
+    [library.data, ctx.title, ctx.titles?.join('|'), ctx.season, ctx.episode]) // eslint-disable-line react-hooks/exhaustive-deps
   // resultado dos testes já feitos (o selo aparece na fonte e a ordem recomendada usa a qualidade real)
   const [checks, setChecks] = useState<Record<string, StreamCheck>>({})
 
@@ -218,6 +233,13 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
         </button>
       )}
       {showErr && <ul className="mb-3 space-y-0.5 text-xs text-zinc-400">{result.errors.map((e) => <li key={e.addon}><b>{e.addon}</b>: {e.message}</li>)}</ul>}
+      {owned.length > 0 && dubKeys.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm">
+          <AudioLines size={18} className="shrink-0 text-emerald-300" />
+          <span className="min-w-0 flex-1">Este {ctx.episode != null ? 'episódio' : 'vídeo'} já está na sua biblioteca. Dá para juntar a dublagem em português a ele, sincronizada.</span>
+          <button className={btnGhost} onClick={() => setSaving({ file: owned[0] })}><AudioLines size={14} />Adicionar dublagem</button>
+        </div>
+      )}
       {shown.length === 0 ? <p className="text-sm text-zinc-500">{streams.length === 0 ? (pending.length ? 'Nenhuma fonte ainda…' : 'Os addons não encontraram fontes para este vídeo.') : 'Nenhuma fonte com esses filtros.'}</p> : (
         <ul className="space-y-2">{shown.map((s) => {
           const pick = (dubs?: string[]) => {
@@ -227,10 +249,13 @@ export default function AddonStreams({ result, pending = [], error, ctx, onReloa
           }
           return <StreamRow key={s.key} s={s} check={checks[s.key]} name={names.get(s.key)} onPick={() => pick()}
             onDub={s.kind === 'HTTP' && !isDub(s) && dubKeys.length > 0 ? () => pick(dubKeys) : undefined}
+            onSave={s.kind === 'HTTP' && (isDub(s) || dubKeys.length > 0) ? () => setSaving({ stream: s }) : undefined}
             onMark={expect && ctx.videoId ? () => mark(s) : undefined} />
         })}</ul>
       )}
       <p className="mt-3 text-xs text-zinc-500">Ao clicar em Assistir, o StreamHub testa a fonte (velocidade, estabilidade) e mostra a qualidade real do vídeo antes de tocar. Use apenas conteúdo que você tem autorização para assistir.</p>
+      {saving && <DubExportModal stream={saving.stream} file={saving.file} ctx={ctx} dubbed={!!saving.stream && isDub(saving.stream)}
+        dubKeys={dubKeys.filter((k) => k !== saving.stream?.key)} onClose={() => setSaving(undefined)} />}
       {picked && <StreamCheckModal stream={picked} ctx={ctx} dubKeys={dubbing} verifyKeys={refs} onClose={() => setPicked(undefined)}
         onChecked={(c) => setChecks((m) => ({ ...m, [picked.key]: c }))} />}
     </div>

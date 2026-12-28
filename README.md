@@ -58,6 +58,10 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
   `https://torrentio.strem.fun/providers=yts,eztv,1337x,thepiratebay,torrentgalaxy,comando,bludv,micoleaodublado,nyaasi,animetosho,tokyotosho,anidex%7Clanguage=portuguese%7Csort=qualitysize%7Cqualityfilter=480p,other,scr,cam,unknown/manifest.json`.
   Para links diretos dublados, addons brasileiros que geram um endereço pessoal (como o FrostStream) são instalados colando esse endereço em **Meus addons**. Na ordem **Recomendadas**, o 1080p vem antes do 4K, que pesa 15–60 GB por filme e nem todo aparelho toca.
 - Fontes **diretas (HTTP)** tocam no player do StreamHub passando pelo servidor: proxy com Range ou conversão pelo ffmpeg/GPU quando o navegador não toca o formato. Valem os cabeçalhos exigidos pela fonte. Legendas dos addons de legenda (OpenSubtitles etc.) entram na lista do player, com PT-BR primeiro. Fontes de **torrent** seguem o fluxo de *Assistir sem guardar* pelo qBittorrent, já no arquivo do episódio indicado pelo addon.
+- **Baixar dublado**: gera um MKV pronto para a TV, com o áudio em português já sincronizado como faixa principal, o original como segunda faixa e as legendas do vídeo.
+  - Nas fontes diretas, o botão **Baixar dublado** baixa a imagem da fonte escolhida e usa a dublagem de outra. Se o episódio já está na biblioteca, **Adicionar dublagem** faz o mesmo com o arquivo que você tem, sem alterar o original (o novo leva `[Dublado]` no nome). Para um torrent, baixe o episódio normalmente e depois adicione a dublagem.
+  - A imagem e o áudio original são copiados sem perda; a dublagem vira AAC 192 kb/s. O alinhamento é o mesmo do **Dublado sync** do player, inclusive com trechos a mais ou a menos no meio, e o StreamHub se recusa a gravar quando não tem certeza da sincronia.
+  - O andamento fica em **Downloads**. Um episódio é preparado por vez; se o servidor reiniciar, é preciso pedir de novo.
 - **Verificação antes de tocar**: ao clicar em Assistir, o StreamHub testa a fonte e mostra:
   - **Estabilidade**: *estável*, *com ressalvas*, *instável* ou *fora do ar*. Compara a velocidade medida com a taxa de bits do vídeo e conta as paradas durante o teste; também mede o tempo de resposta e se dá para pular trechos.
   - **Qualidade real do vídeo**, analisada pelo ffprobe: resolução, codec, HDR/Dolby Vision, fps, taxa de bits, áudio e legendas embutidas. A nota de qualidade (*alta*, *boa*, *média* ou *baixa*) considera a compressão, e o StreamHub avisa quando o addon anuncia uma resolução diferente da real.
@@ -187,6 +191,8 @@ Acesse **http://localhost:5173** e entre com `APP_ADMIN_USER` / `APP_ADMIN_PASSW
 - **Torrents no celular** (libtorrent4j): o app baixa só o arquivo do episódio, em ordem, priorizando o trecho que o player está lendo (e o fim do arquivo, onde fica o índice do MKV/MP4). O player lê por um servidor HTTP local (`127.0.0.1`) com suporte a Range, então avançar o vídeo funciona. Antes de abrir, a tela mostra conexões e velocidade; ao fechar o player, o torrent sai e o arquivo é apagado. Um torrent por vez, em `cache/torrents`. Dá para desligar em **Mais → Reprodução → Fontes de torrent**.
 - **TorBox (opcional):** com a chave da API em **Mais → TorBox** (fica só no aparelho, nunca no APK nem nos addons), o app pergunta ao TorBox quais torrents de cada episódio já estão no cache dele (`checkcached`). Esses aparecem com **⚡ TorBox**, vão para o topo e tocam por link direto (`createtorrent` + `requestdl`), sem libtorrent: começam em segundos, avançam na hora e funcionam com poucos seeders. Os outros continuam pelo torrent no celular, e se o TorBox falhar há o botão **Tocar pelo celular**. Nos pacotes de temporada o arquivo é escolhido pelo nome que o addon informou e, sem ele, pelo número do episódio no nome do arquivo (o `fileIdx` do addon nem sempre é o do torrent).
 - **Atualização:** o app procura a release mais nova deste repositório no GitHub (ao abrir, no máximo a cada 12 h, e em **Mais → Atualização do app**). Baixa o APK `StreamHub-Anime-*.apk` da release, confere o SHA-256 que o GitHub informa e abre o instalador do Android. Por isso toda release do app precisa trazer o APK com esse nome e a tag com a versão (`v0.7.0`), igual ao `versionName` em `android-anime/app/build.gradle.kts` (suba também o `versionCode`).
+- **Áudio AC3/EAC3/DTS/TrueHD:** o app inclui o mesmo decodificador de áudio do FFmpeg do app de filmes (`org.jellyfin.media3:media3-ffmpeg-decoder`, **GPL-3.0**), usado quando o aparelho não tem o próprio.
+- **Sinopse em português:** traduzida pelo Google, com o MyMemory e a sinopse do TMDB de reserva.
 - **Desenvolvimento:**
   - Para rodar no navegador: `cd anime-app && npm install && npm run dev`. No navegador, a CORS de alguns addons bloqueia as consultas; no APK elas saem pelo Android.
   - Testes: `npm test`.
@@ -390,6 +396,7 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 | `GET /api/addons/streams/for?source=&type=&id=&season=&episode=` | fontes dos addons para um título do TMDB/AniList |
 | `GET /api/library/{id}/subtitles/search` · `POST /api/library/{id}/subtitles` · `DELETE /api/library/{id}/subtitles` | legendas em português pelos addons: buscar · baixar e sincronizar · remover as baixadas |
 | `POST /api/addons/play` · `POST /api/addons/play/{id}/check` | sessão de reprodução · verificação de estabilidade e qualidade |
+| `GET/POST /api/addons/dubbed` · `DELETE /api/addons/dubbed/{id}` | episódios em MKV com a dublagem sincronizada: andamento · preparar · cancelar |
 | `GET /api/addons/stream/{id}[/transcode\|/subtitle/{n}]` | reprodução da fonte do addon (proxy/conversão, token assinado) |
 
 ## Apps de computador (Linux e Windows)
@@ -405,7 +412,8 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 ```
 
 - **Linux:** precisa de `webkit2gtk-4.1`, `ffmpeg` e dos plugins do GStreamer (`gst-libav`, `gst-plugins-good` e `gst-plugins-bad`).
-- **Windows:** precisa do WebView2 (já vem no Windows 10/11 atualizado). O player usa os codecs do WebView2: fontes com áudio AC3, EAC3 ou DTS podem ficar sem som, e legendas dentro do vídeo podem não aparecer.
+- **Windows:** precisa do WebView2 (já vem no Windows 10/11 atualizado). O áudio AC3/EAC3/DTS/TrueHD, a troca de faixa e as legendas de texto dentro do vídeo passam por um FFmpeg mínimo que vai dentro do `.exe` (**LGPL-2.1+**, compilado por `desktop/Dockerfile.ffmpeg`); a imagem não é reconvertida. Legendas em imagem (PGS/VobSub) não aparecem, e HEVC/4K depende da placa de vídeo.
+- **Qualidade real:** o player mostra no canto superior direito a resolução do vídeo (`4K ✓`) e avisa quando a fonte anunciou mais do que entrega (`1080p · anunciado 4K`).
 
 Os apps de computador ainda não se atualizam sozinhos. Os addons pessoais não entram neles.
 

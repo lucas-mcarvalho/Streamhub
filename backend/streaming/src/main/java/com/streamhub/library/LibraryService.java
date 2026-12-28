@@ -164,6 +164,13 @@ public class LibraryService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString((locId + "|" + rel).getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Local registrado em que o arquivo está. */
+    public long locationOf(String id) {
+        resolve(id);   // valida o id
+        String raw = new String(Base64.getUrlDecoder().decode(id), StandardCharsets.UTF_8);
+        return Long.parseLong(raw.substring(0, raw.indexOf('|')));
+    }
+
     /** Resolve o id opaco para um arquivo de vídeo dentro de um local registrado. */
     public Path resolve(String id) {
         try {
@@ -312,6 +319,20 @@ public class LibraryService {
             throw new IOException("tempo esgotado");
         }
         return new String(out, StandardCharsets.UTF_8);
+    }
+
+    /** Duração de uma faixa de um MKV gravado pelo ffmpeg ({@code selector}: "a:0"), em segundos; 0 se não der para ler. */
+    public double trackSeconds(String input, String selector) {
+        try {
+            String out = run(30, "ffprobe", "-v", "error", "-select_streams", selector, "-show_entries", "stream_tags=DURATION", "-of", "csv=p=0", input).trim();
+            String[] t = out.split("\\n")[0].trim().split(":");
+            return t.length != 3 ? 0 : Integer.parseInt(t[0]) * 3600 + Integer.parseInt(t[1]) * 60 + Double.parseDouble(t[2]);
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 0;
+        }
     }
 
     /** Lê codecs, duração e faixas do arquivo e decide se o navegador consegue reproduzi-lo diretamente. */

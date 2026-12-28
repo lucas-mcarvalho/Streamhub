@@ -423,6 +423,11 @@ public class PlaybackService {
             d.message = "Não foi possível analisar o vídeo desta fonte.";
             return;
         }
+        syncDub(localUrl(s.id), main, d);
+    }
+
+    /** O mesmo para qualquer vídeo que o ffmpeg abra ({@code input}: uma sessão ou um arquivo da biblioteca). */
+    void syncDub(String input, MediaInfo main, Dub d) {
         if (main.audio().isEmpty() || main.duration() < 60) {
             d.state = "FAILED";
             d.message = main.audio().isEmpty() ? "Esta fonte não tem áudio para comparar com a dublagem." : "Vídeo curto demais para sincronizar.";
@@ -440,7 +445,7 @@ public class PlaybackService {
             d.done.set(0);
             d.message = "Comparando o áudio com " + name + "…";
             try {
-                String why = alignDub(s, d, key, main);
+                String why = alignDub(input, d, key, main);
                 if (why == null) {
                     long parts = d.plan.stream().filter(x -> !x.silence()).count();
                     d.message = String.format(Locale.ROOT, "Dublagem de %s sincronizada (ajuste de %+.0f ms%s%s).", name, d.a * 1000,
@@ -459,7 +464,7 @@ public class PlaybackService {
     }
 
     /** Alinha uma fonte dublada; devolve null quando deu certo ou o motivo da recusa. */
-    private String alignDub(Session s, Dub d, String key, MediaInfo main) throws Exception {
+    private String alignDub(String input, Dub d, String key, MediaInfo main) throws Exception {
         String bSid = create(new PlayRequest(key, null, null, "Dublagem", null, null, null));
         MediaInfo dub = media(bSid);
         if (dub.audio().isEmpty()) return "sem áudio";
@@ -485,7 +490,7 @@ public class PlaybackService {
             parts.add(CompletableFuture.supplyAsync(() -> {
                 float[] a;
                 slots.acquireUninterruptibly();
-                try { a = onsets(localUrl(s.id), mt, t, DUB_WINDOW_S); } finally { slots.release(); }
+                try { a = onsets(input, mt, t, DUB_WINDOW_S); } finally { slots.release(); }
                 d.done.incrementAndGet();
                 float[] b = whole.join();
                 double[] hit = DubSync.locate(a, b, (int) ((t - DUB_SEARCH_S) * DubSync.FPS), (int) ((t + DUB_SEARCH_S) * DubSync.FPS));
@@ -512,7 +517,7 @@ public class PlaybackService {
                     if (!tried.add(Math.round(t))) continue;
                     d.total++;
                     more.add(CompletableFuture.supplyAsync(() -> {
-                        float[] a = onsets(localUrl(s.id), mt, t, DUB_REFINE_S);
+                        float[] a = onsets(input, mt, t, DUB_REFINE_S);
                         d.done.incrementAndGet();
                         double[] hit = DubSync.locate(a, b, (int) ((lo + r * t - 60) * DubSync.FPS), (int) ((hi + r * t + 60) * DubSync.FPS));
                         return new DubSync.Point(t, hit[0] / DubSync.FPS - t, hit[1]);
@@ -536,7 +541,7 @@ public class PlaybackService {
             DubSync.Point p = g.get(i).getLast(), q = g.get(i + 1).getFirst();
             double c1 = c.get(i), c2 = c.get(i + 1);
             double from = Math.max(p.t(), (p.t() + q.t() + DUB_WINDOW_S) / 2 - 150), to = Math.min(q.t() + DUB_REFINE_S, from + 300);
-            cuts.add(CompletableFuture.supplyAsync(() -> DubSync.cut(onsets(localUrl(s.id), mt, from, to - from), from, b, r, c1, c2), VIRTUAL));
+            cuts.add(CompletableFuture.supplyAsync(() -> DubSync.cut(onsets(input, mt, from, to - from), from, b, r, c1, c2), VIRTUAL));
         }
         List<Double> at = new ArrayList<>();
         for (CompletableFuture<Double> x : cuts) at.add(x.get(4, TimeUnit.MINUTES));
@@ -554,7 +559,7 @@ public class PlaybackService {
      * Fontes de streaming às vezes recusam uma conexão por um instante (limite de conexões seguidas): antes de começar,
      * confere se a fonte dublada responde e espera um pouco se não. Sem isso o ffmpeg falharia e o player mostraria erro.
      */
-    private void awaitSource(String sid) {
+    void awaitSource(String sid) {
         for (int i = 0; i < 4; i++) {
             try {
                 HttpResponse<InputStream> r = http.send(request(session(sid), "bytes=0-0").timeout(Duration.ofSeconds(10)).build(),

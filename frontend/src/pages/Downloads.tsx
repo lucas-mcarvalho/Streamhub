@@ -4,6 +4,7 @@ import { ListChecks, Pause, Play } from 'lucide-react'
 import { api, fmtBytes, fmtEta, kindLabel } from '../api'
 import { Bar, btn, btnGhost, PageTitle } from '../components/ui'
 import { useToast } from '../components/Toast'
+import DubExports from '../components/DubExports'
 import { useDownloads } from '../components/DownloadsProvider'
 import { useEpisodePicker } from '../components/EpisodePicker'
 
@@ -25,6 +26,7 @@ export default function Downloads() {
   return (
     <div>
       <PageTitle sub="Acompanhamento em tempo real">Downloads</PageTitle>
+      <DubExports />
       {list === null && <p className="text-sm text-zinc-500">Conectando…</p>}
       {list?.length === 0 && <p className="text-sm text-zinc-500">Nenhum download.</p>}
       <div className="space-y-3">

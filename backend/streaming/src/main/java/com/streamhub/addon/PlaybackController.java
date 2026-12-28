@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,14 +32,26 @@ import com.streamhub.library.LibraryService;
 public class PlaybackController {
     private final PlaybackService playback;
     private final LibraryService library;
+    private final DubExportService dubs;
 
-    public PlaybackController(PlaybackService playback, LibraryService library) {
+    public PlaybackController(PlaybackService playback, LibraryService library, DubExportService dubs) {
+        this.dubs = dubs;
         this.playback = playback;
         this.library = library;
     }
 
     @PostMapping("/play")
     public Map<String, String> create(@RequestBody PlaybackService.PlayRequest req) { return Map.of("id", playback.create(req)); }
+
+    /** Episódio em MKV já dublado (áudio em português sincronizado), baixado ou a partir de um arquivo da biblioteca. */
+    @PostMapping("/dubbed")
+    public DubExportService.View exportDubbed(@RequestBody DubExportService.Request req) { return dubs.start(req); }
+
+    @GetMapping("/dubbed")
+    public java.util.List<DubExportService.View> dubbed() { return dubs.list(); }
+
+    @DeleteMapping("/dubbed/{id}")
+    public void removeDubbed(@PathVariable String id) { dubs.remove(id); }
 
     @PostMapping("/play/{sid}/check")
     public StreamCheck check(@PathVariable String sid, @RequestParam(defaultValue = "false") boolean force) {
