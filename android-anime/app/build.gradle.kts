@@ -51,7 +51,13 @@ android {
     // o app web vem pronto em assets/www: não comprimir acelera a abertura
     androidResources { noCompress += listOf("js", "css", "html") }
     // a biblioteca do torrent é grande: comprimida no APK (o Android extrai ao instalar), o download cai pela metade
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // celulares x86 de 32 bits não existem mais (e o libtorrent nem tem essa versão)
+            excludes += "lib/x86/**"
+        }
+    }
 }
 
 val media3 = "1.5.1"
@@ -70,4 +76,7 @@ dependencies {
     implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrent")
     implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrent")
     implementation("org.libtorrent4j:libtorrent4j-android-x86_64:$libtorrent")
+    // áudio AC3/EAC3/DTS/TrueHD das fontes 4K, que muitos celulares não decodificam. FFmpeg da Jellyfin (GPL-3.0),
+    // usado só quando o celular não tem o decodificador.
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 }

@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -70,6 +71,8 @@ class PlayerActivity : ComponentActivity() {
         const val ARGS = "args"
         const val RESULT = "result"
         private const val SEEK_MS = 10_000L
+        /** marca, no id da faixa, as legendas que vieram dos addons (as outras são do próprio arquivo) */
+        private const val EXTERNAL_SUB = "addon-sub"
 
         /** Registrado pelo app de TV; os apps de celular não usam (o player fecha e volta ao app, como antes). */
         @JvmStatic var switcher: EpisodeSwitcher? = null
@@ -594,6 +597,24 @@ class PlayerActivity : ComponentActivity() {
         flash(args.optString("subtitle").ifBlank { "▶" })
     }
 
+    /**
+     * Fonte de link que diz ter PT-BR: em geral a legenda já está na imagem. Mas os links de debrid (TorBox) trazem o
+     * arquivo original, com a legenda numa faixa: se ela existe e o áudio não é português, é ligada.
+     */
+    private fun embeddedSubtitle(tracks: Tracks) {
+        fun pt(f: Format) = f.language?.lowercase()?.startsWith("pt") == true
+        if (tracks.groups.any { g -> g.type == C.TRACK_TYPE_AUDIO && (0 until g.length).any { g.isTrackSelected(it) && pt(g.getTrackFormat(it)) } }) return
+        val inside = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).map { g to it } }
+            .filter { (g, i) -> g.isTrackSupported(i) && pt(g.getTrackFormat(i)) && g.getTrackFormat(i).id?.contains(EXTERNAL_SUB) != true }
+        // a completa antes da que só traz letreiros, e a do Brasil antes da de Portugal
+        val (group, index) = inside.maxByOrNull { (g, i) ->
+            val f = g.getTrackFormat(i)
+            (if (f.selectionFlags and C.SELECTION_FLAG_FORCED == 0) 2 else 0) + (if (f.language.equals("pt-br", true) || f.label?.contains("bra", true) == true) 1 else 0)
+        } ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index)).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+    }
+
     private fun setupPlayer() {
         val headers = HashMap<String, String>()
         args.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.getString(k) } }
@@ -622,8 +643,7 @@ class PlayerActivity : ComponentActivity() {
                 .apply { if (!ptbrSource) setPreferredTextLanguages("pt-BR", "pt") }
                 .build()
         }
-        // extensões (o FFmpeg do app de filmes, para AC3/EAC3/DTS/TrueHD) entram quando o celular não tem o decodificador;
-        // no app de anime não há extensão e nada muda
+        // extensões (o FFmpeg, para AC3/EAC3/DTS/TrueHD) entram quando o celular não tem o decodificador;
         exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
             .setMediaSourceFactory(sources)
             .setLoadControl(load)
@@ -647,6 +667,7 @@ class PlayerActivity : ComponentActivity() {
                 if (isDefault) defaultSet = true
                 // passa pelo servidor local: codificação corrigida e tudo em WebVTT (SRT, ASS, zip/gzip)
                 subs += MediaItem.SubtitleConfiguration.Builder(Uri.parse(LocalServer.subtitleUrl(s.getString("url"))))
+                    .setId("$EXTERNAL_SUB-$i")
                     .setMimeType(MimeTypes.TEXT_VTT)
                     .setLanguage(lang.ifBlank { null })
                     .setLabel(s.optString("label").ifBlank { null })
@@ -688,9 +709,10 @@ class PlayerActivity : ComponentActivity() {
             /** Igual ao StreamHub da web: avisa quando não há legenda em português (nem no vídeo nem nos addons). */
             override fun onTracksChanged(tracks: Tracks) {
                 this@PlayerActivity.tracks?.takeIf { it.visible }?.fill(trackSections())
-                if (subsChecked || ptbrSource || tracks.groups.isEmpty()) return
+                if (subsChecked || tracks.groups.isEmpty()) return
                 if (tracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }) return
                 subsChecked = true
+                if (ptbrSource) { if (dubSpec == null) embeddedSubtitle(tracks); return }
                 // tocando dublado (áudio em português escolhido): sem legenda automática, só as forçadas (placas, letreiros)
                 val ptAudio = tracks.groups.any { g -> g.type == C.TRACK_TYPE_AUDIO && (0 until g.length).any { g.isTrackSelected(it) && g.getTrackFormat(it).language?.lowercase()?.startsWith("pt") == true } }
                 if (dubFirst && ptAudio || dubSpec != null) {

@@ -1,3 +1,4 @@
+import { meta } from './addons'
 import { getJson, httpText, postJson } from './http'
 
 /** Catálogo de anime: AniList (API pública), episódios e ids de outros sites pelo ani.zip, aberturas pelo AniSkip. */
@@ -189,24 +190,66 @@ export async function skips(mal: number | undefined, ep: number): Promise<Skip[]
 
 // ------------------------------------------------------------------ tradução da sinopse (inglês → português)
 
-/** Sinopse em português pelo MyMemory (gratuito, em pedaços de até 450 letras); guardada no aparelho. */
-export async function translate(key: string, text: string): Promise<string> {
-  const saved = localStorage.getItem('pt:' + key)
-  if (saved) return saved
+/** Em pedaços de até {@code max} letras, cortados no fim das frases. */
+function chunks(text: string, max: number): string[] {
   const parts: string[] = []
   let cur = ''
   for (const sentence of text.split(/(?<=[.!?\n])\s+/)) {
-    if ((cur + ' ' + sentence).length > 450 && cur) { parts.push(cur); cur = sentence } else cur = cur ? cur + ' ' + sentence : sentence
+    if ((cur + ' ' + sentence).length > max && cur) { parts.push(cur); cur = sentence } else cur = cur ? cur + ' ' + sentence : sentence
   }
   if (cur) parts.push(cur)
+  return parts
+}
+
+/** Texto traduzido na resposta do Google: [[["frase", "original", …], …], …]. */
+export function googleText(body: string): string {
+  const d = JSON.parse(body) as [([string | null] | null)[]?]
+  const t = (d[0] ?? []).map((s) => s?.[0] ?? '').join('').trim()
+  if (!t) throw new Error('Tradução indisponível agora')
+  return t
+}
+
+export function myMemoryText(body: string): string {
+  const t = (JSON.parse(body) as { responseData?: { translatedText?: string } }).responseData?.translatedText
+  if (!t || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(t)) throw new Error('Tradução indisponível agora')
+  return t
+}
+
+async function google(text: string) {
   const out: string[] = []
-  for (const p of parts.slice(0, 6)) {
-    const body = await httpText('https://api.mymemory.translated.net/get?langpair=en%7Cpt-BR&q=' + encodeURIComponent(p), { timeout: 10000 })
-    const t = (JSON.parse(body) as { responseData?: { translatedText?: string }; responseStatus?: number }).responseData?.translatedText
-    if (!t || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(t)) throw new Error('Tradução indisponível agora')
-    out.push(t)
+  for (const p of chunks(text, 1800).slice(0, 4)) out.push(googleText(await httpText('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=' + encodeURIComponent(p), { timeout: 10000 })))
+  return out.join(' ')
+}
+
+async function myMemory(text: string) {
+  const out: string[] = []
+  for (const p of chunks(text, 450).slice(0, 6)) out.push(myMemoryText(await httpText('https://api.mymemory.translated.net/get?langpair=en%7Cpt-BR&q=' + encodeURIComponent(p), { timeout: 10000 })))
+  return out.join(' ')
+}
+
+/** Sinopse oficial em português do TMDB, se houver um addon dele instalado (o ani.zip liga o anime a ele). */
+async function tmdbSynopsis(a: Anime): Promise<string> {
+  const id = (await mapping(a.id)).tmdb
+  const text = id ? (await meta(a.format === 'MOVIE' ? 'movie' : 'series', 'tmdb:' + id)).description?.trim() : ''
+  if (!text) throw new Error('Sem sinopse em português')
+  return text
+}
+
+/**
+ * Sinopse em português, guardada no aparelho: como no app da TV, traduz pelo Google (sem cota diária), depois pelo
+ * MyMemory (cota pequena por dia) e, se os dois falharem, usa a oficial do TMDB.
+ */
+export async function synopsisPt(a: Anime): Promise<string> {
+  const key = 'pt:anilist:' + a.id
+  const saved = localStorage.getItem(key)
+  if (saved) return saved
+  const text = a.description ?? ''
+  for (const from of [() => google(text), () => myMemory(text), () => tmdbSynopsis(a)]) {
+    try {
+      const result = await from()
+      try { localStorage.setItem(key, result) } catch { /* sem espaço: traduz de novo na próxima */ }
+      return result
+    } catch { /* o próximo */ }
   }
-  const result = out.join(' ')
-  try { localStorage.setItem('pt:' + key, result) } catch { /* sem espaço: traduz de novo na próxima */ }
-  return result
+  throw new Error('Tradução indisponível agora')
 }

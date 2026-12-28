@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, CheckCircle2, Clock, Languages, Play, Plus, Star } from 'lucide-react'
 import {
-  details, formatPt, genrePt, isMovie, mapping, relationPt, releasedEpisodes, statusPt, translate, videoIds,
+  details, formatPt, genrePt, isMovie, mapping, relationPt, releasedEpisodes, statusPt, synopsisPt, videoIds,
   type Anime, type EpisodeInfo, type Mapping,
 } from '../lib/anilist'
 import { HISTORY_KEY, LIST_KEY, POS_KEY, WATCHED_KEY, getSettings, load, toggleList, useStored, type Progress, type Saved } from '../lib/store'
@@ -18,11 +18,12 @@ function Synopsis({ a }: { a: Anime }) {
   const [pt, setPt] = useState<string>()
   const [mode, setMode] = useState<'pt' | 'en'>(getSettings().translate ? 'pt' : 'en')
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (mode !== 'pt' || pt || !a.description) return
     setBusy(true)
-    translate('anilist:' + a.id, a.description).then(setPt).catch(() => setMode('en')).finally(() => setBusy(false))
+    synopsisPt(a).then((t) => { setPt(t); setFailed(false) }).catch(() => { setMode('en'); setFailed(true) }).finally(() => setBusy(false))
   }, [mode, a.id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!a.description) return null
   const text = mode === 'pt' && pt ? pt : a.description
@@ -32,6 +33,7 @@ function Synopsis({ a }: { a: Anime }) {
       <div className="mt-1 flex gap-4 text-xs font-semibold">
         <button className="text-accent-400" onClick={() => setOpen(!open)}>{open ? 'Mostrar menos' : 'Ler mais'}</button>
         <button className="flex items-center gap-1 text-muted" onClick={() => setMode(mode === 'pt' ? 'en' : 'pt')}><Languages size={13} />{mode === 'pt' ? 'Ver original' : 'Traduzir'}</button>
+        {failed && !busy && mode === 'en' && <span className="font-normal text-muted">Tradução indisponível agora. Tente de novo mais tarde.</span>}
       </div>
     </div>
   )
