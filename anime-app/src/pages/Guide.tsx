@@ -26,7 +26,7 @@ const TOPICS: Topic[] = [
     body: <>
       <P>A primeira aba mostra os animes do momento, com dados do <B>AniList</B> (um catálogo grande e atualizado de anime).</P>
       <ul className="mt-2 space-y-1">
-        <Li><B>Destaque do topo</B>: os mais comentados da semana, trocando sozinhos. “Assistir” abre a página do anime.</Li>
+        <Li><B>Destaque do topo</B>: os mais comentados da semana, trocando sozinhos. Arraste as capas para o lado para passar. “Assistir” abre a página do anime.</Li>
         <Li><B>Continuar assistindo</B>: cada anime que você começou, com a barra de progresso. Tocar continua do ponto exato; se o episódio acabou, já abre o próximo. O “×” tira o anime da fileira.</Li>
         <Li><B>Recomendados</B>: sugestões a partir do que você assistiu e guardou na Minha lista.</Li>
         <Li><B>Explorar por categoria</B>: toque num gênero para ver os animes dele, com opções de ordem.</Li>

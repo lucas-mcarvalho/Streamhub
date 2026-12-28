@@ -46,7 +46,7 @@ export default function Search() {
       <div className="px-4 pt-3">
         <div className="relative">
           <SearchIcon size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nome do anime (português, inglês ou japonês)" className={input + ' pl-10 pr-10'} enterKeyHint="search"
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nome do anime" className={input + ' pl-10 pr-10'} enterKeyHint="search"
             onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur(); setParams(text.trim() ? { q: text.trim() } : {}) } }} />
           {text && <button aria-label="Limpar" onClick={() => { setText(''); setParams({}) }} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted"><X size={18} /></button>}
         </div>

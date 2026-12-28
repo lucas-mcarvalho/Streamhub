@@ -26,3 +26,26 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .shimmer { position: relative; overflow: hidden; background: rgb(var(--surface2)); }
 .shimmer::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgb(var(--fg) / .06), transparent); animation: shimmer 1.6s infinite; }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
+
+/* Destaques do Início (components/Carousel.tsx): capas inteiras sobre um fundo desfocado da própria capa. */
+.showcase { position: relative; isolation: isolate; overflow: hidden; --card: clamp(7.5rem, min(52vw, 26vh), 16rem); }
+.showcase-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.showcase-backdrop img { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; object-fit: cover; filter: blur(28px) saturate(1.25); transition: opacity .45s ease; }
+.showcase-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(var(--base)) 4%, rgb(var(--base) / .86) 38%, rgb(var(--base) / .45)); }
+.showcase-stage { position: relative; height: calc(var(--card) * 1.5); margin: 1.25rem 0 1rem; touch-action: pan-y; }
+.showcase-card {
+  position: absolute; left: 50%; top: 0; width: var(--card); aspect-ratio: 2 / 3; padding: 0; overflow: hidden; border-radius: 1.1rem;
+  background: rgb(var(--surface2)); box-shadow: 0 14px 34px rgb(0 0 0 / .45); transition: transform .45s cubic-bezier(.2, .78, .18, 1), opacity .45s ease, filter .45s ease;
+}
+.showcase-card.shimmer { position: absolute; transform: translateX(-50%); }
+.showcase-card img { pointer-events: none; }
+.showcase[data-dragging] :is(.showcase-card, .showcase-backdrop img) { transition: none; }
+.showcase-title { display: grid; place-items: center; min-height: 3.5rem; margin-bottom: .3rem; font-size: 1.45rem; font-weight: 900; line-height: 1.2; letter-spacing: -.03em; text-wrap: balance; }
+.showcase-dots { position: relative; display: flex; justify-content: center; margin-top: .25rem; }
+.showcase-dots button { display: grid; place-items: center; width: 1.75rem; height: 2.5rem; }
+.showcase-dots button[aria-current]::before { content: ''; width: .4rem; height: .4rem; border-radius: 1rem; background: rgb(var(--fg) / .3); transition: width .3s ease, background-color .3s ease; }
+.showcase-dots button[aria-current=true]::before { width: 1.35rem; background: rgb(var(--accent)); }
+.showcase-dots .showcase-pause { position: absolute; right: 0; color: rgb(var(--fg) / .75); }
+
+/* Três cartazes inteiros por vez nas fileiras, em qualquer largura de celular. */
+.row-poster { width: calc((100vw - 3.25rem) / 3); max-width: 150px; }
