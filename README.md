@@ -86,11 +86,25 @@ Aplicação web para **pesquisar, baixar, organizar e assistir filmes, séries e
 
 ## Capturas de tela
 
-| Filmes & Séries | Animes |
+### Web
+
+| Filmes e Séries | Animes |
 |---|---|
-| ![Cinema](docs/screenshots/cinema.jpg) | ![Anime](docs/screenshots/anime.jpg) |
-| ![Explorar animes](docs/screenshots/explore-anime.jpg) | ![Página de um anime](docs/screenshots/title-anime.jpg) |
-| ![Página de um filme](docs/screenshots/title-movie.jpg) | |
+| ![Início de Filmes e Séries](docs/screenshots/cinema.jpg) | ![Início de Animes](docs/screenshots/anime.jpg) |
+| ![Página de um filme](docs/screenshots/title-movie.jpg) | ![Página de um anime](docs/screenshots/title-anime.jpg) |
+| | ![Explorar animes](docs/screenshots/explore-anime.jpg) |
+
+### Celular
+
+| Animes | Página do anime | Filmes e Séries | Página do filme |
+|---|---|---|---|
+| ![Início do app Animes](docs/screenshots/celular-animes.jpg) | ![Página de um anime no app](docs/screenshots/celular-animes-titulo.jpg) | ![Início do app Filmes e Séries](docs/screenshots/celular-filmes.jpg) | ![Página de um filme no app](docs/screenshots/celular-filmes-titulo.jpg) |
+
+### TV
+
+| Início | Página do título |
+|---|---|
+| ![Início do StreamHub TV](docs/screenshots/tv-inicio.jpg) | ![Página de um título no StreamHub TV](docs/screenshots/tv-titulo.jpg) |
 
 ## Arquitetura
 
@@ -205,7 +219,9 @@ Acesse **http://localhost:5173** e entre com `APP_ADMIN_USER` / `APP_ADMIN_PASSW
   - os perfis de compilação do Compose instalados mesmo fora da Play Store (`profileinstaller`).
 - **Código nativo compartilhado:** o player, o torrent e a atualização são os de `android-anime/`. O player aceita o controle remoto: com os controles escondidos, ←/→ = ±10 s (segurar soma), OK = pausar (ou "Pular abertura"/"Próximo episódio" quando aparecem), ↑ = mostrar os controles. Na TV, ↓ abre a lista de episódios.
 - **Controles do player na TV** (`TvControls.kt`; o celular usa os do ExoPlayer): título e qualidade no topo, linha do tempo com o que falta e, embaixo, pausar, ±10 s, ajustar à tela, **Próximo episódio**, **Episódios**, **Áudio e legendas** e **Trocar fonte**.
-  - ←/→ andam nos botões. ↑ vai à linha do tempo, onde ←/→ avançam e voltam 10 s; ↑ de novo chega a "Pular abertura", quando aparece. As teclas de mídia do controle funcionam sempre.
+  - ←/→ andam nos botões. ↑ vai à linha do tempo, onde ←/→ escolhem o ponto; ↑ de novo chega a "Pular abertura", quando aparece. As teclas de mídia do controle funcionam sempre.
+  - **Miniaturas ao avançar** (`SeekFrames.kt`): ←/→, também com os controles escondidos, andam 10 s (segurar acelera) mostrando a imagem do ponto. O vídeo pula ao soltar ou no OK; Voltar desiste. As imagens saem do próprio vídeo, por um segundo leitor que só pega quadros-chave e decodifica em software. O HEVC, inclusive 10 bits, usa um FFmpeg mínimo (**LGPL-2.1**) compilado por `./scripts/build-hevc-tv.sh`. Em HLS e torrent no aparelho aparece só o tempo.
+  - **Formato da imagem:** vídeo quase no formato da tela (até 7% de diferença, como 1,85:1) preenche a TV; os de cinema (2,39:1) ficam inteiros, com as faixas do filme.
   - Somem depois de 7 s sem tecla; com o vídeo pausado, ficam na tela.
   - **Áudio e legendas** abre uma lista ao lado do vídeo com as faixas, o tamanho da legenda (vale até fechar o player) e a velocidade. Com a dublagem sincronizada, escolher outro áudio para a dublagem; para voltar a ela, abra a fonte de novo.
 - **Voltar sem parar o vídeo:** Voltar no player leva à tela do título com o vídeo ainda tocando numa janela no canto, para ler a sinopse, ver o elenco ou os episódios. OK na janela volta à tela cheia; Voltar de novo sai do título, fecha o vídeo e guarda onde parou. Ao abrir outra página (as fontes, um ator), o vídeo pausa até você voltar.

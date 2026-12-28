@@ -55,7 +55,7 @@ export default function AddonTitle() {
       <div className="relative h-56 overflow-hidden">
         <Img src={m.background ?? m.poster} className="h-full w-full" />
         <div className="fade-bottom absolute inset-0" />
-        <button aria-label="Voltar" onClick={() => nav(-1)} className="safe-top absolute left-3 top-3 rounded-full bg-black/45 p-2 text-white backdrop-blur"><ArrowLeft size={20} /></button>
+        <button aria-label="Voltar" onClick={() => nav(-1)} className="press absolute left-3 top-3 rounded-full bg-black/60 p-2.5 text-white"><ArrowLeft size={20} /></button>
       </div>
       <div className="relative -mt-24 flex gap-4 px-4">
         <Img src={m.poster} className="aspect-[2/3] w-28 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />

@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 27
-        versionName = (findProperty("appVersionName") as String?) ?: "1.21.0"
+        versionCode = 28
+        versionName = (findProperty("appVersionName") as String?) ?: "1.22.0"
     }
     sourceSets["main"].apply {
         if (project.findProperty("publicApk") == "true") {

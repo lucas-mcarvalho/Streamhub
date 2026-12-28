@@ -42,7 +42,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
     <div key={2} className="animate-rise text-center">
       {isAndroid ? <span className="lume lume-popcorn" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><BookOpen size={32} /></div>}
       <h2 className="mt-5 text-2xl font-black">{isAndroid ? 'Hora da sessão!' : 'Tudo pronto'}</h2>
-      <p className="mt-3 text-sm text-muted">Escolha um anime, toque num episódio e escolha a fonte. Ficou com dúvida? O <b className="text-fg">Guia</b> (no topo do Início e em Mais) explica cada parte do app.</p>
+      <p className="mt-3 text-sm text-muted">Escolha um anime, toque num episódio e escolha a fonte. Ficou com dúvida? O <b className="text-fg">Guia</b> (na aba Mais) explica cada parte do app.</p>
     </div>,
   ]
   const last = step === steps.length - 1

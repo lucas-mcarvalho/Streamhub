@@ -131,6 +131,7 @@ class PlayerActivity : ComponentActivity() {
     private var ended = false
     private var videoW = 0
     private var videoH = 0
+    private var videoRatio = 0f
     private var readyOnce = false
     private var lastSeek = 0L
     private var rebuffers = 0
@@ -148,6 +149,10 @@ class PlayerActivity : ComponentActivity() {
     /** controles da TV (no celular, null: valem os do ExoPlayer) */
     private var ctl: TvControls? = null
     private var tracks: TrackPanel? = null
+    /** miniaturas da linha do tempo (só na TV) */
+    private var frames: SeekFrames? = null
+    /** imagem ajustada à mão: preencher (true) ou inteira (false); nulo = automático */
+    private var zoomed: Boolean? = null
     /** tamanho da legenda escolhido no player; vale enquanto ele estiver aberto */
     private var subtitleSize: String? = null
     /** tocando na janela da tela do título; {@code miniView} é onde a imagem aparece lá */
@@ -274,8 +279,21 @@ class PlayerActivity : ComponentActivity() {
 
     private fun toggleFit() {
         val zoom = view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        view.resizeMode = if (zoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        zoomed = zoom
+        applyFit()
         flash(if (zoom) "Preencher a tela" else "Imagem inteira")
+    }
+
+    /**
+     * Na TV, o vídeo quase no formato da tela (1,85:1, 1,66:1) a preenche: a sobra seria só um filete preto. Os mais largos,
+     * como os 2,39:1 de cinema, ficam inteiros, com as faixas do próprio filme.
+     */
+    private fun applyFit() {
+        val auto = tv && videoRatio > 0 && view.width > 0 && view.height > 0 && run {
+            val screen = view.width.toFloat() / view.height
+            1 - minOf(screen, videoRatio) / maxOf(screen, videoRatio) <= 0.07f
+        }
+        view.resizeMode = if (zoomed ?: auto) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
     private fun setupTvControls() {
@@ -306,6 +324,9 @@ class PlayerActivity : ComponentActivity() {
             override fun episodes() { if (canShowPanel()) showPanel() }
             override fun tracks() = showTracks()
             override fun sources() = showSources()
+            override fun frame(ms: Long, ahead: Boolean) = frames?.run { want(ms, ahead); at(ms) }
+            override fun hasFrames() = frames?.dead == false
+            override fun scrubEnded() { frames?.rest(); extras() }
             override fun visibilityChanged(visible: Boolean) {
                 top.visibility = if (visible) View.VISIBLE else View.GONE
                 // o botão de pular e a legenda sobem para não ficar por baixo dos controles
@@ -556,12 +577,13 @@ class PlayerActivity : ComponentActivity() {
         dub?.release()
         dub = null
         stopVerify()
+        stopFrames()
         verdict = null
         durationChecked = false
         exo.release()
         args = next
         if (!oldHash.isNullOrBlank() && oldHash != args.optString("torrentHash")) Torrents.stopHash(oldHash)
-        ended = false; wantNext = false; videoW = 0; videoH = 0; readyOnce = false; rebuffers = 0; warnedSlow = false; subsChecked = false
+        ended = false; wantNext = false; videoW = 0; videoH = 0; videoRatio = 0f; readyOnce = false; rebuffers = 0; warnedSlow = false; subsChecked = false
         autoSkipped.clear()
         quality.visibility = View.GONE
         notice.visibility = View.GONE
@@ -641,7 +663,11 @@ class PlayerActivity : ComponentActivity() {
                     Player.STATE_READY -> {
                         readyOnce = true
                         if (notice.tag == "slow") notice.visibility = View.GONE
-                        if (!durationChecked && exo.duration != C.TIME_UNSET && exo.duration > 0) { durationChecked = true; startVerify(exo.duration / 1000.0) }
+                        if (!durationChecked && exo.duration != C.TIME_UNSET && exo.duration > 0) {
+                            durationChecked = true
+                            startVerify(exo.duration / 1000.0)
+                            startFrames(exo.duration)
+                        }
                     }
                     Player.STATE_BUFFERING -> if (readyOnce && System.currentTimeMillis() - lastSeek > 2500) {
                         rebuffers++
@@ -678,6 +704,8 @@ class PlayerActivity : ComponentActivity() {
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.width <= 0 || size.height <= 0) return
                 videoW = size.width; videoH = size.height
+                videoRatio = size.width * size.pixelWidthHeightRatio / size.height
+                applyFit()
                 updateQuality()
             }
 
@@ -755,6 +783,28 @@ class PlayerActivity : ComponentActivity() {
         }.apply { isDaemon = true; name = "conferência da fonte"; start() }
     }
 
+    /** Miniaturas da linha do tempo. Torrent no aparelho e HLS ficam de fora, como na conferência: lá aparece só o tempo. */
+    private fun startFrames(durationMs: Long) {
+        val url = args.optString("url")
+        if (ctl == null || torrent || args.optBoolean("hls") || exo.isCurrentMediaItemLive || !url.startsWith("http")) return
+        val headers = HashMap<String, String>()
+        args.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.getString(k) } }
+        frames?.close()
+        frames = SeekFrames(url, headers, durationMs) { ui.post { ctl?.frameReady() } }
+    }
+
+    private fun stopFrames() { frames?.close(); frames = null }
+
+    /** Só busca miniaturas com folga: vídeo na memória, tela à frente e a dublagem e a conferência já terminadas. */
+    private fun feedFrames() {
+        val f = frames ?: return
+        val pos = exo.currentPosition
+        val free = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && !switching &&
+            exo.playbackState == Player.STATE_READY && (exo.bufferedPosition - pos >= 25_000 || exo.bufferedPosition >= exo.duration - 1000) &&
+            dub?.checking != true && verifyThread?.isAlive != true
+        f.tick(pos, free)
+    }
+
     private fun stopVerify() {
         verifyStop = true
         verifyThread?.interrupt()
@@ -823,6 +873,7 @@ class PlayerActivity : ComponentActivity() {
             if (done) return
             extras()
             if (torrent) torrentInfo()
+            feedFrames()
             ui.postDelayed(this, 500)
         }
     }
@@ -841,7 +892,7 @@ class PlayerActivity : ComponentActivity() {
             flash(if (s.kind == "recap") "Recapitulação pulada" else "Abertura pulada")
         }
         nextBtn.visibility = if (showNext) View.VISIBLE else View.GONE
-        skipBtn.visibility = if (s != null && !showNext && !inPip && !listOpen()) View.VISIBLE else View.GONE
+        skipBtn.visibility = if (s != null && !showNext && !inPip && !listOpen() && ctl?.scrubbing != true) View.VISIBLE else View.GONE
         if (s != null) skipBtn.text = when (s.kind) { "ed" -> "Pular encerramento  ›"; "recap" -> "Pular recapitulação  ›"; else -> "Pular abertura  ›" }
     }
 
@@ -868,7 +919,7 @@ class PlayerActivity : ComponentActivity() {
     // ------------------------------------------------------------------ controle remoto
 
     /**
-     * Com os controles escondidos: ←/→ voltam e avançam 10 s (segurar soma), OK pausa (ou aperta "Pular abertura" /
+     * Com os controles escondidos: ←/→ abrem a linha do tempo e escolhem o ponto pela miniatura, OK pausa (ou aperta "Pular abertura" /
      * "Próximo episódio" quando estão na tela), ↓ abre a lista de episódios e ↑ mostra os controles. Com os controles à
      * mostra, as setas andam entre os botões (TvControls). As teclas de mídia do controle funcionam sempre.
      */
@@ -897,8 +948,8 @@ class PlayerActivity : ComponentActivity() {
         if (!handled) return super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN) return true
         when {
-            k == KeyEvent.KEYCODE_DPAD_LEFT -> stepSeek(-SEEK_MS)
-            k == KeyEvent.KEYCODE_DPAD_RIGHT -> stepSeek(SEEK_MS)
+            k == KeyEvent.KEYCODE_DPAD_LEFT -> scrubOrStep(true, event)
+            k == KeyEvent.KEYCODE_DPAD_RIGHT -> scrubOrStep(false, event)
             center && event.repeatCount == 0 -> when {
                 nextBtn.visibility == View.VISIBLE -> nextBtn.performClick()
                 skipBtn.visibility == View.VISIBLE -> skipBtn.performClick()
@@ -922,8 +973,8 @@ class PlayerActivity : ComponentActivity() {
         if (!known) return false
         if (event.action != KeyEvent.ACTION_DOWN || switching) return true
         when (k) {
-            KeyEvent.KEYCODE_MEDIA_REWIND -> stepSeek(-SEEK_MS)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> stepSeek(SEEK_MS)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> scrubOrStep(true, event)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> scrubOrStep(false, event)
             KeyEvent.KEYCODE_MEDIA_NEXT -> if (hasNext && event.repeatCount == 0) nextBtn.performClick()
             else -> if (event.repeatCount == 0) {
                 val want = when (k) { KeyEvent.KEYCODE_MEDIA_PLAY -> true; KeyEvent.KEYCODE_MEDIA_PAUSE -> false; else -> !playing() }
@@ -993,6 +1044,11 @@ class PlayerActivity : ComponentActivity() {
         val b = window.attributes.screenBrightness
         if (b >= 0) return b
         return try { android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f } catch (_: Exception) { 0.5f }
+    }
+
+    /** ←/→ na TV: pela linha do tempo, com miniatura; com uma lista aberta ou sem duração, pula 10 s direto. */
+    private fun scrubOrStep(back: Boolean, event: KeyEvent) {
+        if (listOpen() || ctl?.scrub(back, event.repeatCount) != true) stepSeek(if (back) -SEEK_MS else SEEK_MS)
     }
 
     /** Toques duplos seguidos somam: −10 s, −20 s… */
@@ -1086,6 +1142,7 @@ class PlayerActivity : ComponentActivity() {
     private fun releasePlayer() {
         if (released) return
         released = true
+        stopFrames()
         dub?.release()
         exo.release()
     }

@@ -8,7 +8,7 @@ import { Img, Score } from './ui'
 /** Pôster de um anime (AniList) ou de um título de catálogo de addon. */
 export function Poster({ to, title, cover, score, badge, sub, wide }: { to: string; title: string; cover?: string; score?: number; badge?: ReactNode; sub?: string; wide?: boolean }) {
   return (
-    <Link to={to} className={`press block shrink-0 ${wide ? 'w-full' : 'w-[31vw] max-w-[150px]'}`}>
+    <Link to={to} className={`press block shrink-0 ${wide ? 'w-full' : 'row-poster'}`}>
       <div className="relative aspect-[2/3] overflow-hidden rounded-xl">
         <Img src={cover} alt={title} className="h-full w-full" />
         <div className="absolute left-1.5 top-1.5"><Score value={score} /></div>
@@ -32,11 +32,11 @@ export function Row({ title, children, more, loading }: { title: ReactNode; chil
   return (
     <section className="mt-6">
       <div className="mb-2 flex items-center justify-between px-4">
-        <h2 className="text-[17px] font-bold">{title}</h2>
-        {more && <Link to={more} className="flex items-center text-xs font-semibold text-accent-400">Ver tudo<ChevronRight size={14} /></Link>}
+        <h2 className="min-w-0 text-[17px] font-bold"><span className="min-w-0">{title}</span></h2>
+        {more && <Link to={more} className="ml-3 flex shrink-0 items-center text-xs font-semibold text-accent-400">Ver tudo<ChevronRight size={14} /></Link>}
       </div>
       <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-1">
-        {loading ? Array.from({ length: 4 }, (_, i) => <div key={i} className="shimmer aspect-[2/3] w-[31vw] max-w-[150px] shrink-0 rounded-xl" />) : children}
+        {loading ? Array.from({ length: 4 }, (_, i) => <div key={i} className="shimmer row-poster aspect-[2/3] shrink-0 rounded-xl" />) : children}
       </div>
     </section>
   )
