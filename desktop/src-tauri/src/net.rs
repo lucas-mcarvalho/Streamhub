@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use crate::{media, tools};
+
 pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 
 pub static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
@@ -126,15 +128,15 @@ async fn probe(url: String, h: HashMap<String, String>) -> Option<Map<String, Va
     if !url.starts_with("http") {
         return None;
     }
-    let mut cmd = tokio::process::Command::new("ffprobe");
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // sem janela de terminal piscando
+    // o ffprobe que vai no app do Windows não fala HTTPS: lê pelo repasse local
+    let (url, h) = if cfg!(windows) { (media::local(url, h).await.ok()?, HashMap::new()) } else { (url, h) };
+    let mut cmd = tools::command("ffprobe").await.ok()?;
     cmd.args(["-v", "error", "-user_agent", USER_AGENT]);
     if !h.is_empty() {
         cmd.arg("-headers").arg(h.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect::<String>());
     }
     cmd.args(["-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration,bit_rate", "-of", "json", &url]);
-    let out = tokio::time::timeout(Duration::from_secs(8), cmd.kill_on_drop(true).output()).await.ok()?.ok()?;
+    let out = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await.ok()?.ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
     let mut m = Map::new();
     let s = &v["streams"][0];

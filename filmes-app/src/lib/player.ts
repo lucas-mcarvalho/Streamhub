@@ -9,6 +9,8 @@ import { setMark } from './sourceMatch'
 export type DesktopPayload = {
   ref: string; episode?: number
   url: string; headers: Record<string, string>; torrent: boolean; torrentHash?: string; title: string; subtitle: string; ptbr: boolean
+  /** resolução anunciada pelo addon (0: não diz) */
+  advertised: number; hls: boolean
   subtitles: Subtitle[]; startMs: number; hasNext: boolean; dubFirst: boolean; subtitleSize: 'p' | 'm' | 'g'
 }
 let openDesktop: ((p: DesktopPayload) => void) | null = null

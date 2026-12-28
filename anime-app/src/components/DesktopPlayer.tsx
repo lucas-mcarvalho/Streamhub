@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, AudioLines, Captions, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, SkipForward, Volume2, VolumeX } from 'lucide-react'
+import { bestSub, firstAudio, isPt, isTextSub, mimeOf, needsConversion, playConverted, probe, type Probe } from '../lib/convert'
 import { nativeCall } from '../lib/native'
 import { setDesktopPlayer, type DesktopPayload } from '../lib/player'
 import { cleanCue, parseSubtitles, type Cue } from '../lib/subtitles'
@@ -12,7 +13,6 @@ type AudioTrack = { language: string; label: string; enabled: boolean }
 type Video = HTMLVideoElement & { audioTracks?: ArrayLike<AudioTrack> & EventTarget }
 
 const SKIP = { op: 'Pular abertura', ed: 'Pular encerramento', recap: 'Pular recapitulação' }
-const isPt = (lang: string) => /^(pt|por|pob|pb)/i.test(lang) || /portug/i.test(lang)
 const NAMES: Record<string, string> = { pt: 'Português', por: 'Português', pob: 'Português (Brasil)', en: 'Inglês', eng: 'Inglês', es: 'Espanhol', spa: 'Espanhol', ja: 'Japonês', jpn: 'Japonês', fr: 'Francês', fre: 'Francês', de: 'Alemão', ger: 'Alemão', it: 'Italiano', ita: 'Italiano' }
 const langName = (lang: string, label: string, i: number) => NAMES[lang.toLowerCase()] ?? (label || lang || `Faixa ${i + 1}`)
 const clock = (s: number) => {
@@ -20,6 +20,9 @@ const clock = (s: number) => {
   const t = Math.max(0, Math.floor(s)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60
   return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + ':' + String(t % 60).padStart(2, '0')
 }
+/** Classe da resolução real (os filmes largos têm menos linhas que o nome da resolução). */
+const resolutionClass = (w: number, h: number) => w >= 3200 || h >= 1800 ? 2160 : w >= 2300 || h >= 1300 ? 1440 : w >= 1700 || h >= 900 ? 1080 : w >= 1100 || h >= 650 ? 720 : w >= 800 || h >= 440 ? 480 : h
+const resolutionName = (r: number) => (r >= 2160 ? '4K' : r + 'p')
 const SIZES = { p: 'text-[2.6vmin]', m: 'text-[3.4vmin]', g: 'text-[4.4vmin]' }
 
 export default function DesktopPlayer() {
@@ -57,6 +60,12 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   const autoSkipped = useRef(new Set<number>())
   const closed = useRef(false)
   const hide = useRef<number>()
+  /** Windows: tocando pelo conversor do app (áudio e legendas que o navegador não lê); null: direto */
+  const [conv, setConv] = useState<{ info: Probe; mime: string; audio: number; sub: number } | null>(null)
+  const [checked, setChecked] = useState(window.Native?.platform !== 'windows' || p.hls)
+  const resume = useRef(p.startMs / 1000)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const [notice, setNotice] = useState('')
 
   const external = [...p.subtitles].sort((a, b) => Number(isPt(b.lang)) - Number(isPt(a.lang))).slice(0, 12)
 
@@ -64,19 +73,54 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   const [viaProxy, setViaProxy] = useState(false)
   const [waited, setWaited] = useState(0)
   const ready = useRef(false)
+  const direct = () => { chosen.current = false; cues.current = []; setSub('off'); setConv(null) }
+  // antes de abrir no Windows: o que há no arquivo, e se o navegador dá conta sozinho
   useEffect(() => {
+    if (checked) return
+    let cancelled = false
+    probe(p.url, p.headers).then((info) => {
+      const mime = info.video && info.duration > 0 ? mimeOf(info.video, info.audio.length > 0) : null
+      if (cancelled || !mime || !needsConversion(info) || !window.MediaSource?.isTypeSupported(mime)) return
+      const audio = firstAudio(info.audio, p.dubFirst)
+      const dubbed = p.dubFirst && isPt(info.audio[audio]?.lang ?? '')
+      const inside = dubbed ? -1 : bestSub(info.subs)
+      setEmbedded(info.subs.map((t, index) => ({ index, lang: t.lang, name: t.title || langName(t.lang, '', index), text: isTextSub(t) })).filter((t) => t.text))
+      setAudios(info.audio.map((t, i) => ({ lang: t.lang, name: langName(t.lang, t.title, i), on: i === audio })))
+      const outside = external.findIndex((s) => isPt(s.lang))
+      if (inside >= 0) setSub('in:' + inside)
+      else if (!dubbed && !p.ptbr && outside >= 0) setSub('ex:' + outside)
+      chosen.current = true
+      setConv({ info, mime, audio, sub: inside })
+    }).catch(() => undefined).finally(() => { if (!cancelled) setChecked(true) })
+    return () => { cancelled = true }
+  }, [p]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const v = video.current
+    if (!conv || !v) return
+    setLoading(true)
+    const stop = playConverted(v, {
+      url: p.url, headers: p.headers, ...conv, start: resume.current,
+      onCues: (merge) => { cues.current = merge(cues.current) },
+      // o conversor não deu conta: tenta direto, como antes
+      onFail: () => { resume.current = v.currentTime || resume.current; direct() },
+    })
+    return () => { if (v.currentTime > 0) resume.current = v.currentTime; stop() }
+  }, [conv, p])
+  useEffect(() => {
+    if (!checked || conv) return
     nativeCall<{ url: string }>('media.url', { url: p.url, headers: p.headers, proxy: viaProxy }).then((r) => setSrc(r.url)).catch((e) => setError((e as Error).message))
-  }, [p, viaProxy])
+  }, [p, viaProxy, checked, conv])
   useEffect(() => {
+    if (!checked) return
     const t0 = Date.now()
     const id = window.setInterval(() => {
       if (ready.current) { window.clearInterval(id); return }
       const s = Math.floor((Date.now() - t0) / 1000)
       setWaited(s)
-      if (s >= 12 && !viaProxy) { window.clearInterval(id); setViaProxy(true) }
+      if (s >= 12 && !viaProxy && !conv) { window.clearInterval(id); setViaProxy(true) }
     }, 1000)
     return () => window.clearInterval(id)
-  }, [viaProxy])
+  }, [viaProxy, checked, conv])
 
   const close = useCallback((ended = false, next = false) => {
     if (closed.current) return
@@ -106,7 +150,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   /** Faixas que o próprio arquivo traz; na primeira vez, escolhe o áudio e a legenda conforme os Ajustes. */
   const readTracks = useCallback(() => {
     const v = video.current
-    if (!v) return
+    if (!v || conv) return
     const list = v.audioTracks ? Array.from(v.audioTracks) : []
     const tracks = Array.from(v.textTracks)
     tracks.forEach((t) => { if (t.mode === 'disabled') t.mode = 'hidden' })
@@ -117,12 +161,12 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       const dubbed = p.dubFirst && list.some((a) => isPt(a.language))
       const inside = subs.find((t) => isPt(t.lang))
       const outside = external.findIndex((s) => isPt(s.lang))
-      if (p.ptbr || dubbed) setSub('off')
+      if (dubbed) setSub('off')
       else if (inside) setSub('in:' + inside.index)
-      else if (outside >= 0) setSub('ex:' + outside)
+      else if (!p.ptbr && outside >= 0) setSub('ex:' + outside)
     }
     setAudios(list.map((a, i) => ({ lang: a.language, name: langName(a.language, a.label, i), on: a.enabled })))
-  }, [p]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p, conv]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // legenda baixada
   useEffect(() => {
@@ -141,7 +185,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       const v = video.current
       if (!v) return
       let text = ''
-      if (sub.startsWith('ex:')) {
+      if (sub.startsWith('ex:') || conv) {
         const at = v.currentTime - delay
         text = cues.current.filter((c) => at >= c.start && at < c.end).map((c) => c.text).join('\n')
       } else if (sub.startsWith('in:')) {
@@ -152,7 +196,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       setLine(text)
     }, 120)
     return () => clearInterval(timer)
-  }, [sub, delay])
+  }, [sub, delay, conv])
 
   // guarda o ponto de tempos em tempos (se a janela fechar no meio)
   useEffect(() => {
@@ -204,22 +248,37 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   useEffect(() => { if (video.current) { video.current.volume = volume; video.current.muted = muted } save('player.volume', volume) }, [volume, muted, src])
 
   const pickAudio = (i: number) => {
+    if (conv) { setAudios((a) => a.map((x, n) => ({ ...x, on: n === i }))); setConv({ ...conv, audio: i }); return }
     const list = video.current?.audioTracks
     if (list) Array.from(list).forEach((a, n) => { a.enabled = n === i })
     setAudios((a) => a.map((x, n) => ({ ...x, on: n === i })))
   }
-  const pickSub = (value: string) => { chosen.current = true; setSub(value) }
+  const pickSub = (value: string) => {
+    chosen.current = true
+    setSub(value)
+    if (conv && value.startsWith('in:') && Number(value.slice(3)) !== conv.sub) { cues.current = []; setConv({ ...conv, sub: Number(value.slice(3)) }) }
+  }
+  const real = size ? resolutionClass(size.w, size.h) : 0
+  const worse = p.advertised > 0 && real > 0 && real < p.advertised
+  useEffect(() => {
+    if (!worse || !size) return
+    setNotice(`Qualidade real: ${resolutionName(real)} (${size.w}×${size.h}), menor que a anunciada (${resolutionName(p.advertised)}).`)
+    const id = window.setTimeout(() => setNotice(''), 6000)
+    return () => clearTimeout(id)
+  }, [worse]) // eslint-disable-line react-hooks/exhaustive-deps
   const show = visible || paused || !!menu || !!error
 
   return (
     <div className={'fixed inset-0 z-[1000] select-none bg-black text-white ' + (show ? '' : 'cursor-none')} onMouseMove={wake} onMouseDown={(e) => e.button === 3 && close()}>
-      {src && (
-        <video ref={video} src={src} autoPlay className="h-full w-full" onClick={toggle} onDoubleClick={() => fullscreen(!full)}
+      {(src || conv) && (
+        <video key={conv ? 'conversor' : 'direto'} ref={video} src={conv ? undefined : src} autoPlay className="h-full w-full" onClick={toggle} onDoubleClick={() => fullscreen(!full)}
           onLoadedMetadata={(e) => {
             ready.current = true
             const v = e.currentTarget as Video
             setDuration(v.duration)
-            if (p.startMs > 0 && p.startMs / 1000 < v.duration - 5) v.currentTime = p.startMs / 1000
+            if (v.videoWidth) setSize({ w: v.videoWidth, h: v.videoHeight })
+            if (conv) return
+            if (resume.current > 0 && resume.current < v.duration - 5) v.currentTime = resume.current
             // as faixas aparecem um pouco depois dos dados do vídeo
             setTimeout(readTracks, 600)
             v.textTracks.onaddtrack = () => readTracks()
@@ -234,12 +293,13 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
             setBuffered(end)
           }}
           onEnded={() => close(true)}
-          onError={() => setError('Não deu para tocar esta fonte. Volte e escolha outra.')} />
+          onError={() => conv ? direct() : setError('Não deu para tocar esta fonte. Volte e escolha outra.')} />
       )}
 
       {line && <p className={'pointer-events-none absolute inset-x-0 whitespace-pre-line px-8 text-center font-semibold leading-snug ' + SIZES[p.subtitleSize] + (show ? ' bottom-28' : ' bottom-10')}
         style={{ textShadow: '0 0 4px #000, 0 2px 4px #000, 1px 1px 2px #000' }}>{line}</p>}
 
+      {notice && <p className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-center text-xs font-semibold">{notice}</p>}
       {loading && !error && <Loader2 className="pointer-events-none absolute left-1/2 top-1/2 -ml-6 -mt-6 animate-spin" size={48} />}
       {loading && !error && waited >= 3 && !ready.current && <p className="pointer-events-none absolute left-1/2 top-1/2 mt-10 -translate-x-1/2 text-sm text-white/80">Abrindo o vídeo… {waited}s{viaProxy ? ' (pelo repasse do app)' : ''}</p>}
       {error && <div className="absolute inset-0 grid place-items-center p-8 text-center"><p className="max-w-md text-sm">{error}</p></div>}
@@ -249,6 +309,9 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       <div className={'absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-black/80 to-transparent p-4 transition-opacity ' + (show ? '' : 'pointer-events-none opacity-0')}>
         <Btn label="Voltar (Esc)" onClick={() => close()}><ArrowLeft size={22} /></Btn>
         <div className="min-w-0"><p className="truncate font-bold">{p.title}</p><p className="truncate text-xs text-white/70">{p.subtitle}</p></div>
+        <div className="flex-1" />
+        {real > 0 && <span className={'shrink-0 rounded-full px-3 py-1 text-xs font-bold ' + (worse ? 'bg-amber-700/90' : 'bg-black/70')}>
+          {resolutionName(real)}{worse ? ` · anunciado ${resolutionName(p.advertised)}` : p.advertised > 0 ? ' ✓' : ''}</span>}
       </div>
 
       <div className={'absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-5 pb-4 pt-10 transition-opacity ' + (show ? '' : 'pointer-events-none opacity-0')}>

@@ -6,6 +6,8 @@ import { getSettings, load, POS_KEY, save, saveProgress, type Progress } from '.
 export type DesktopPayload = {
   ref: string; episode?: number
   url: string; headers: Record<string, string>; torrent: boolean; torrentHash?: string; title: string; subtitle: string; ptbr: boolean
+  /** resolução anunciada pelo addon (0: não diz) */
+  advertised: number; hls: boolean
   subtitles: Subtitle[]; skips: Skip[]; startMs: number; hasNext: boolean; dubFirst: boolean; autoSkip: boolean; subtitleSize: 'p' | 'm' | 'g'
 }
 let openDesktop: ((p: DesktopPayload) => void) | null = null

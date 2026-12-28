@@ -12,18 +12,18 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value};
 
-use crate::net;
+use crate::{convert, net};
 
 type Target = (String, HashMap<String, String>);
 static TARGETS: LazyLock<Mutex<HashMap<String, Target>>> = LazyLock::new(Default::default);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static PORT: tokio::sync::OnceCell<u16> = tokio::sync::OnceCell::const_new();
 
-async fn port() -> Result<u16, String> {
+pub async fn port() -> Result<u16, String> {
     PORT.get_or_try_init(|| async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let app = axum::Router::new().route("/p/{id}/{name}", axum::routing::get(proxy));
+        let app = axum::Router::new().route("/p/{id}/{name}", axum::routing::get(proxy)).route("/s/{id}", axum::routing::get(convert::serve));
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -33,8 +33,20 @@ async fn port() -> Result<u16, String> {
     .copied()
 }
 
+pub fn next_id() -> String {
+    NEXT.fetch_add(1, Ordering::SeqCst).to_string()
+}
+
+/** Endereço local da fonte, com os cabeçalhos que ela exige (o ffmpeg do Windows não fala HTTPS). */
+pub async fn local(url: String, headers: HashMap<String, String>) -> Result<String, String> {
+    if url.starts_with("http://127.0.0.1:") {
+        return Ok(url); // torrent: já é local
+    }
+    Ok(register(port().await?, url, headers))
+}
+
 fn register(port: u16, url: String, headers: HashMap<String, String>) -> String {
-    let id = NEXT.fetch_add(1, Ordering::SeqCst).to_string();
+    let id = next_id();
     let name = if url.split(['?', '#']).next().unwrap_or("").ends_with(".m3u8") { "lista.m3u8" } else { "video" };
     TARGETS.lock().expect("alvos").insert(id.clone(), (url, headers));
     format!("http://127.0.0.1:{port}/p/{id}/{name}")

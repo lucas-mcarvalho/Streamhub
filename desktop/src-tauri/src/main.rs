@@ -2,8 +2,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 // Filmes e Séries e Animes para Linux (o nome, o ícone e a interface vêm de TAURI_CONFIG): a mesma interface (React) do app de celular numa janela nativa. O que no Android é feito
 // por window.Native (requisições, teste da fonte e torrent) é feito aqui: reqwest, ffprobe e librqbit. O player é da própria janela.
-mod net;
+mod convert;
 mod media;
+mod net;
+mod tools;
 mod torrent;
 mod update;
 
@@ -56,6 +58,13 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
             "update.status" => Ok(update::status()),
             "update.install" => update::install(window.app_handle()),
             "media.url" => media::url(&args).await,
+            "media.probe" => convert::probe(&args).await,
+            "media.convert" => convert::open(&args).await,
+            "media.cues" => Ok(convert::cues(&args)),
+            "media.close" => {
+                convert::close();
+                Ok(json!({}))
+            }
             "subtitle" => media::subtitle(&args).await,
             "fullscreen" => {
                 window.set_fullscreen(args["on"].as_bool().unwrap_or(false)).map_err(|e| e.to_string())?;
@@ -98,6 +107,7 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![native_request, open_url])
         .setup(|app| {
+            tools::init(app.path().app_cache_dir()?.join("ffmpeg"));
             torrent::init(app.path().app_cache_dir()?.join("torrents"));
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(app.package_info().name.clone())
@@ -119,6 +129,7 @@ fn main() {
         .run(|_, event| {
             // fechar a janela apaga o que o torrent baixou
             if let RunEvent::Exit = event {
+                convert::close();
                 torrent::cleanup();
             }
         });

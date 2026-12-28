@@ -9,6 +9,8 @@ UIDGID="$(id -u):$(id -g)"
 ./scripts/build-filmes-linux.sh
 ./scripts/build-animes-linux.sh
 
+# ffmpeg e ffprobe mínimos, que vão dentro de cada .exe (áudio AC3/EAC3/DTS e legendas de dentro do vídeo)
+docker build -q -f desktop/Dockerfile.ffmpeg -o desktop/src-tauri/ffmpeg desktop
 docker build -q -t streamhub-windows-build -f desktop/Dockerfile.windows desktop >/dev/null
 build() { # $1: configuração do app ({} = Filmes e Séries), $2: nome do .exe
   docker run --rm -e TAURI_CONFIG="$1" -e STATIC_VCRUNTIME=true -v "$ROOT/desktop":/app -v streamhub-cargo:/usr/local/cargo/registry -v streamhub-xwin:/root/.cache/cargo-xwin \
