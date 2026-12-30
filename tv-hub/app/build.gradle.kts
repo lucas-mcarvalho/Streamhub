@@ -25,8 +25,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag tv-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 29
-        versionName = (findProperty("appVersionName") as String?) ?: "1.23.0"
+        versionCode = 30
+        versionName = (findProperty("appVersionName") as String?) ?: "1.24.0"
     }
     sourceSets["main"].apply {
         if (project.findProperty("publicApk") == "true") {
@@ -89,6 +89,8 @@ dependencies {
     // o org.json do Android não funciona nos testes da JVM
     testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.15.0")
+    // só para compilar a MainActivity e os temas do app de anime
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")

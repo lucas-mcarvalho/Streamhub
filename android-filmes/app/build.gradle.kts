@@ -24,8 +24,8 @@ android {
         minSdk = 23
         targetSdk = 35
         // a mesma versão da release do GitHub (tag filmes-vX.Y.Z; o app compara com ela ao procurar atualização)
-        versionCode = 13
-        versionName = (findProperty("appVersionName") as String?) ?: "1.8.0"
+        versionCode = 14
+        versionName = (findProperty("appVersionName") as String?) ?: "1.9.0"
     }
     sourceSets["main"].apply {
         assets.srcDirs("src/main/assets", File(anime, "mobile-assets"))
@@ -70,6 +70,8 @@ val media3 = "1.5.1"
 val libtorrent = "2.1.0-39"
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
+    // a tela de abertura do sistema (Android 12+) e a mesma nos anteriores
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.media3:media3-exoplayer:$media3")
