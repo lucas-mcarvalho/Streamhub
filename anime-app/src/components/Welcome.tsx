@@ -5,7 +5,8 @@ import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
 import { RestoreLink } from './Backup'
 import { Personagem } from './Personagem'
-import { backStack, btn } from './ui'
+import { useTrap } from './trap'
+import { btn } from './ui'
 
 /** Boas-vindas da primeira abertura: o que o app faz e a escolha do tema e da cor. */
 export default function Welcome({ onDone }: { onDone: () => void }) {
@@ -50,23 +51,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   // voltar (Android, Esc e Alt+←): um passo; no primeiro, segue o normal do aparelho. O foco não sai daqui.
   const root = useRef<HTMLDivElement>(null)
   const main = useRef<HTMLButtonElement>(null)
-  const at = useRef(step)
-  at.current = step
+  useTrap(root, () => { if (step > 0) { setStep(step - 1); return true } return false })
   useEffect(() => { main.current?.focus({ preventScroll: true }) }, [step])
-  useEffect(() => {
-    const back = () => { if (at.current > 0) { setStep(at.current - 1); return true } return false }
-    const key = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopImmediatePropagation() }
-      if (e.key !== 'Tab') return
-      const all = Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])
-      const i = all.indexOf(document.activeElement as HTMLElement)
-      e.preventDefault()
-      all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus()
-    }
-    backStack.push(back)
-    window.addEventListener('keydown', key, true)
-    return () => { window.removeEventListener('keydown', key, true); const i = backStack.lastIndexOf(back); if (i >= 0) backStack.splice(i, 1) }
-  }, [])
   return (
     <div role="dialog" aria-modal="true" aria-label="Boas-vindas" ref={root} className="free premiere safe-top safe-bottom fixed inset-0 z-[60] flex flex-col bg-canvas px-6 animate-fade">
       <div className="flex justify-end pt-3"><button className="text-sm font-semibold text-muted" onClick={onDone}>Pular</button></div>

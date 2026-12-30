@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { isDesktop } from '../lib/native'
-import { guideSeen, onAsk, startPlan, STEP, welcomeDone, type Spot } from '../lib/onboarding'
-import { save } from '../lib/store'
+import { appVersion, isDesktop, isNative, toast } from '../lib/native'
+import { itemsOf, notesFor, type Item } from '../lib/news'
+import { guideSeen, LAST_SEEN, newsSeen, onAsk, startPlan, STEP, welcomeDone, type Spot } from '../lib/onboarding'
+import { load, save } from '../lib/store'
 import { RestoredNotice } from './Backup'
+import News from './News'
 import { Personagem } from './Personagem'
 import Tour, { type Step } from './Tour'
 import { btn, btnGhost, Sheet } from './ui'
@@ -18,34 +20,53 @@ const STEPS: Step[] = [
   { target: 'mais', title: isDesktop ? 'Ajustes' : 'Mais', text: 'Tema, cor, legendas e o Guia completo, para quando tiver dúvida.' },
 ]
 
-type Stage = 'restored' | 'welcome' | 'invite' | 'tour' | null
+type Stage = 'restored' | 'welcome' | 'news' | 'invite' | 'tour' | null
+/** Quanto as novidades esperam a internet antes de dar a vez ao convite. O que chegar depois fica para a próxima abertura. */
+const WAIT = 5000
 
-/** Tudo que aparece por cima do app ao abrir, um de cada vez: dados recuperados, boas-vindas, convite e guia. */
+/** Tudo que aparece por cima do app ao abrir, um de cada vez: dados recuperados, boas-vindas, novidades, convite e guia. */
 export default function Onboarding() {
   const [plan] = useState(startPlan)
   const [stage, setStage] = useState<Stage>('restored')
   const [from, setFrom] = useState(plan.tour ?? 0)
   const [spot, setSpot] = useState<Spot>()
+  const [news, setNews] = useState<{ from: string; items: Item[]; again?: boolean }>()
   const { pathname } = useLocation()
   const nav = useNavigate()
 
   const tour = useCallback((step: number) => { setFrom(step); setStage('tour'); nav('/') }, [nav])
-  const next = useCallback(() => {
-    if (plan.welcome) setStage('welcome')
-    else if (plan.tour != null) tour(plan.tour)
+  const guide = useCallback(() => {
+    if (plan.tour != null) tour(plan.tour)
     else setStage(plan.invite ? 'invite' : null)
   }, [plan, tour])
+  const next = useCallback(async () => {
+    if (plan.welcome) return setStage('welcome')
+    if (!plan.news || !isNative) return guide()
+    setStage(null)
+    const notes = await Promise.race([notesFor(), new Promise<null>((r) => setTimeout(() => r(null), WAIT))])
+    const items = itemsOf(notes ?? '')
+    if (!items.length) return guide()
+    setNews({ from: load(LAST_SEEN, ''), items }); setStage('news')
+  }, [plan, guide])
 
   useEffect(() => onAsk((a) => {
     if ('tour' in a) tour(0)
     else if ('spot' in a) { nav(a.spot.to); setSpot(a.spot) }
+    else notesFor().then((notes) => {
+      const items = itemsOf(notes ?? '')
+      if (items.length) setNews({ from: '', items, again: true })
+      else toast('Não deu para buscar as novidades desta versão. Tente com internet.')
+    })
   }), [nav, tour])
 
   const finish = () => { guideSeen(); setStage(null) }
   if (stage === 'restored') return <RestoredNotice onDone={next} />
   if (stage === 'welcome') return <Welcome onDone={() => { welcomeDone(); save(STEP, 0); tour(0) }} />
   if (stage === 'tour') return pathname === '/' ? <Tour steps={STEPS} start={from} onStep={(i) => save(STEP, i)} onEnd={finish} /> : null
-  // o convite espera a pessoa estar no Início, para não cobrir o que ela já abriu
+  // as novidades e o convite esperam a pessoa estar no Início, para não cobrir o que ela já abriu
+  if (news && (news.again || (stage === 'news' && pathname === '/'))) return (
+    <News from={news.from} version={appVersion()} items={news.items} onClose={() => { newsSeen(); setNews(undefined); if (!news.again) guide() }} />
+  )
   if (stage === 'invite' && pathname === '/') return (
     <Sheet title="Quer conhecer o app?" onClose={finish}>
       <div className="flex items-center gap-4">

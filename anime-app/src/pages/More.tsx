@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { BookOpen, Check, ChevronRight, Download, Moon, Palette, PlayCircle, Sparkles, Trash2, Zap } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, save, useSettings, type Settings } from '../lib/store'
-import { appVersion, isAndroid, isDesktop, toast } from '../lib/native'
+import { appVersion, isAndroid, isDesktop, isNative, toast } from '../lib/native'
+import { ask } from '../lib/onboarding'
 import { PageHeader } from '../components/cards'
 import { card } from '../components/ui'
 import { UpdateSection } from '../components/Update'
@@ -96,6 +97,11 @@ export default function More() {
 
         <Section icon={Download} title="Atualização do app" guide="atualizacao">
           <UpdateSection />
+          {isNative && (
+            <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => ask({ news: true })}>
+              <Sparkles size={16} className="text-accent-400" /><span className="flex-1 text-sm font-semibold">Novidades desta versão</span><ChevronRight size={16} className="text-muted" />
+            </button>
+          )}
         </Section>
 
         <Section icon={Sparkles} title="Conteúdo">

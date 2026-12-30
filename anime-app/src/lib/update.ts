@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './http'
 import { appVersion, isDesktop, isNative, nativeCall } from './native'
+import { keepNotes } from './news'
 import { load, save } from './store'
 
 /**
@@ -83,6 +84,8 @@ export async function checkUpdate(force = false) {
   try {
     const r = await latestRelease()
     save(CHECKED, Date.now())
+    // as notas já ficam guardadas: depois de instalar, as novidades abrem mesmo sem internet
+    if (r && compareVersions(r.version, currentVersion()) > 0) keepNotes(r.version, r.notes)
     set(r && compareVersions(r.version, currentVersion()) > 0 ? { step: 'available', release: r } : { step: 'none', checked: Date.now() })
   } catch (e) {
     set(force ? { step: 'error', error: (e as Error).message } : { step: 'idle' })
@@ -98,6 +101,7 @@ type NativeUpdate = { state: 'idle' | 'downloading' | 'ready' | 'error'; done?: 
 /** Baixa o APK e abre o instalador. */
 export async function installUpdate(release: Release) {
   if (state.step === 'downloading') return
+  keepNotes(release.version, release.notes)
   try {
     if (state.step !== 'ready' && state.step !== 'permission') {
       set({ step: 'downloading', release, done: 0, total: release.size })
