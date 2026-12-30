@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Pause, Play } from 'lucide-react'
+import { useCuts } from '../recorte'
 import { launch } from '../../../shared/flight'
 import { animate, reduced, TIME } from '../../../shared/motion'
 import { LAG, offsetOf, Reel } from '../../../shared/reel'
@@ -15,12 +16,49 @@ const GAP = 0.62
 const TILT = 34
 
 /** Título com uma letra por elemento: cada uma segue o dedo um pouco depois da anterior. */
-function Title({ text }: { text: string }) {
+const Title = memo(function Title({ text }: { text: string }) {
   return (
     <span className="showcase-name line-clamp-2">
       {text.split(' ').map((w, k) => <span key={k}>{k > 0 && ' '}<span className="inline-block whitespace-nowrap">{Array.from(w).map((c, j) => <i key={j}>{c}</i>)}</span></span>)}
     </span>
   )
+})
+
+/**
+ * A capa borrada do fundo, desenhada uma vez só e pequena: o filtro blur() do CSS era refeito a cada quadro, em tela
+ * cheia. Esticada, ela continua lisa.
+ */
+const Backdrop = memo(function Backdrop({ src }: { src: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const im = new Image()
+    im.onload = () => {
+      const c = ref.current?.getContext('2d')
+      if (!c) return
+      const { width: w, height: h } = c.canvas, s = Math.max(w / im.naturalWidth, h / im.naturalHeight)
+      c.filter = 'blur(3px) saturate(1.25)'
+      // um pouco maior que o quadro, para a borda não ficar transparente
+      c.drawImage(im, (w - im.naturalWidth * s) / 2 - 6, (h - im.naturalHeight * s) / 2 - 6, im.naturalWidth * s + 12, im.naturalHeight * s + 12)
+    }
+    im.src = src
+    return () => { im.onload = null }
+  }, [src])
+  return <canvas ref={ref} width={48} height={64} />
+})
+
+/** Só escreve o estilo que mudou desde o quadro anterior. */
+const written = new WeakMap<Element, Record<string, string>>()
+function put(el: HTMLElement, styles: Record<string, string>) {
+  let was = written.get(el)
+  if (!was) written.set(el, was = {})
+  for (const k in styles) if (was[k] !== styles[k]) (el.style as unknown as Record<string, string>)[k] = was[k] = styles[k]
+}
+const parts = new WeakMap<Element, HTMLElement[]>()
+/** As partes de um cartão ou as letras de um título, achadas uma vez só. */
+function within(el: Element, find: () => Iterable<Element>) {
+  let p = parts.get(el)
+  if (!p?.[0]?.isConnected) parts.set(el, p = [...find()] as HTMLElement[])
+  return p
 }
 
 /**
@@ -41,8 +79,11 @@ export default function Carousel({ items }: { items: Anime[] }) {
   const backs = useRef<HTMLDivElement>(null)
   const fill = useRef<HTMLElement>(null)
   const swiped = useRef(false)
+  /** o dedo está arrastando: o personagem volta para dentro da moldura */
+  const [dragging, setDragging] = useState(false)
   const shown = items.filter((a) => a.cover).slice(0, SHOWN)
   const n = shown.length
+  const cuts = useCuts(shown)
 
   const paint = useCallback((r: Reel) => {
     if (!stage.current || !n) return
@@ -51,39 +92,36 @@ export default function Carousel({ items }: { items: Anime[] }) {
     const cards = stage.current.children as HTMLCollectionOf<HTMLElement>
     for (let j = 0; j < cards.length; j++) {
       const d = at(j), far = Math.abs(d), c = Math.max(-1, Math.min(1, d)), near = Math.abs(c)
-      const s = cards[j].style
-      s.visibility = far < 2 ? '' : 'hidden'
-      if (far >= 2) continue
-      s.transform = `translateX(-50%) translateX(${(d * GAP * 100).toFixed(2)}%) rotateY(${(-c * TILT).toFixed(2)}deg) scale(${(1 - near * 0.16).toFixed(3)})`
-      s.opacity = String(Math.min(1, 2 - far))
-      s.zIndex = String(10 - Math.round(far * 4))
-      s.pointerEvents = far > 1.5 ? 'none' : ''
-      const [art, gloss, shade] = cards[j].children as HTMLCollectionOf<HTMLElement>
+      if (far >= 2) { put(cards[j], { visibility: 'hidden' }); continue }
+      put(cards[j], {
+        visibility: '',
+        transform: `translateX(-50%) translateX(${(d * GAP * 100).toFixed(2)}%) rotateY(${(-c * TILT).toFixed(2)}deg) scale(${(1 - near * 0.16).toFixed(3)})`,
+        opacity: Math.min(1, 2 - far).toFixed(3),
+        zIndex: String(10 - Math.round(far * 4)),
+        pointerEvents: far > 1.5 ? 'none' : '',
+      })
+      const [art, gloss, shade] = within(cards[j], () => cards[j].querySelector('.pop-frame')!.children)
       // a imagem anda menos que a moldura; no meio ela volta ao tamanho certo, sem corte
-      art.style.transform = `translateX(${(-c * 7).toFixed(2)}%) scale(${(1 + near * 0.15).toFixed(3)})`
-      gloss.style.transform = `translateX(${(c * 170).toFixed(1)}%)`
-      gloss.style.opacity = String((3.2 * near * (1 - near)).toFixed(3))
-      shade.style.opacity = String((near * 0.45).toFixed(3))
+      put(art, { transform: `translateX(${(-c * 7).toFixed(2)}%) scale(${(1 + near * 0.15).toFixed(3)})` })
+      put(gloss, { transform: `translateX(${(c * 170).toFixed(1)}%)`, opacity: (3.2 * near * (1 - near)).toFixed(3) })
+      put(shade, { opacity: (near * 0.45).toFixed(3) })
     }
     if (backs.current) {
-      const imgs = backs.current.querySelectorAll<HTMLElement>('img')
-      imgs.forEach((el, j) => {
+      backs.current.querySelectorAll('canvas').forEach((el, j) => {
         const d = at(j), far = Math.abs(d)
-        el.style.visibility = far < 1 ? '' : 'hidden'
-        if (far < 1) { el.style.opacity = String(1 - far); el.style.transform = `translateX(${(d * 9).toFixed(2)}%)` }
+        put(el, far < 1 ? { visibility: '', opacity: (1 - far).toFixed(3), transform: `translateX(${(d * 9).toFixed(2)}%)` } : { visibility: 'hidden' })
       })
     }
     const titles = names.current?.children as HTMLCollectionOf<HTMLElement> | undefined
     for (let j = 0; titles && j < titles.length; j++) {
       const near = Math.min(Math.abs(at(j)), Math.abs(at(j, r.past(LAG))))
-      titles[j].style.visibility = near < 0.9 ? '' : 'hidden'
+      put(titles[j], { visibility: near < 0.9 ? '' : 'hidden' })
       if (near >= 0.9) continue
-      const letters = titles[j].querySelectorAll<HTMLElement>('i')
+      const letters = within(titles[j], () => titles[j].querySelectorAll('i'))
       const gap = Math.min(TIME.letter, LAG / Math.max(1, letters.length))
       letters.forEach((el, k) => {
         const d = at(j, r.past(k * gap))
-        el.style.transform = d ? `translateX(${(d * 110).toFixed(1)}px)` : ''
-        el.style.opacity = String(Math.max(0, 1 - Math.abs(d) * 1.8).toFixed(3))
+        put(el, { transform: d ? `translateX(${(d * 110).toFixed(1)}px)` : '', opacity: Math.max(0, 1 - Math.abs(d) * 1.8).toFixed(3) })
       })
     }
   }, [n])
@@ -126,11 +164,11 @@ export default function Carousel({ items }: { items: Anime[] }) {
     if (n > 1) reel.current!.down(e.clientX, e.clientY, (stage.current?.querySelector<HTMLElement>('.showcase-card')?.offsetWidth ?? 220) * GAP)
   }
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.isPrimary && reel.current!.move(e.clientX, e.clientY, !reduced())) { swiped.current = true; e.currentTarget.setPointerCapture(e.pointerId) }
+    if (e.isPrimary && reel.current!.move(e.clientX, e.clientY, !reduced())) { swiped.current = true; setDragging(true); e.currentTarget.setPointerCapture(e.pointerId) }
   }
   const up = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary) return
-    setHeld(false)
+    setHeld(false); setDragging(false)
     const to = reel.current!.up(e.clientX, e.type !== 'pointerup', !reduced())
     if (to != null) moveTo(to, 0)
   }
@@ -138,20 +176,24 @@ export default function Carousel({ items }: { items: Anime[] }) {
   return (
     <div ref={root} className="showcase safe-top">
       <div ref={backs} className="showcase-backdrop" aria-hidden="true">
-        {shown.map((x) => <img key={x.id} src={x.cover} alt="" decoding="async" />)}
+        {shown.map((x) => <Backdrop key={x.id} src={x.cover!} />)}
         {shown.map((x, j) => <span key={x.id} className="showcase-tint" data-on={j === current || undefined} style={{ background: x.color ?? 'rgb(var(--accent))' }} />)}
       </div>
       <div ref={stage} className="showcase-stage" data-guide="carrossel" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onClickCapture={(e) => { if (swiped.current) { e.preventDefault(); e.stopPropagation(); swiped.current = false } }}>
         {shown.map((x, j) => {
-          const center = j === current
+          const center = j === current, cut = cuts.get(x.cover!)
           return (
-            <button key={x.id} type="button" className="showcase-card" tabIndex={center ? 0 : -1} aria-hidden={!center}
+            <button key={x.id} type="button" className="showcase-card pop" data-cut={!!cut || undefined} data-pop={(cut && center && !dragging) || undefined} style={cut ? { '--top': cut.top } as React.CSSProperties : undefined} tabIndex={center ? 0 : -1} aria-hidden={!center}
               aria-label={center ? `Abrir ${x.title}` : undefined} onClick={(e) => (center ? open(e.currentTarget) : goTo(j))}>
-              <span className="showcase-art"><Img src={x.cover} className="h-full w-full" /></span>
-              <span className="showcase-gloss" />
-              <span className="showcase-shade" />
-              {center && <span className="absolute left-2 top-2"><Score value={x.score} /></span>}
+              <span className="pop-shadow" />
+              <span className="pop-frame">
+                <span className="showcase-art"><Img src={x.cover} className="h-full w-full" /></span>
+                <span className="showcase-gloss" />
+                <span className="showcase-shade" />
+              </span>
+              {cut && <img className="pop-out" src={cut.src} alt="" />}
+              {center && <span className="pop-down"><span className="absolute left-2 top-2"><Score value={x.score} /></span></span>}
             </button>
           )
         })}

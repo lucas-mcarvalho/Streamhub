@@ -30,18 +30,31 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 /* Destaques do Início (components/Carousel.tsx): as posições vêm do dedo, quadro a quadro; aqui fica só o desenho parado. */
 .showcase { position: relative; isolation: isolate; overflow: hidden; --card: clamp(7.5rem, min(52vw, 26vh), 16rem); }
 .showcase-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
-.showcase-backdrop img { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; object-fit: cover; filter: blur(28px) saturate(1.25); }
+.showcase-backdrop canvas { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; will-change: transform, opacity; }
 .showcase-tint { position: absolute; inset: 0; opacity: 0; transition: opacity var(--t-tint) ease; }
 .showcase-tint[data-on] { opacity: .34; }
 .showcase-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(var(--base)) 4%, rgb(var(--base) / .82) 38%, rgb(var(--base) / .4)); }
 .showcase-stage { position: relative; height: calc(var(--card) * 1.5); margin: 1.25rem 0 1rem; touch-action: pan-y; perspective: 900px; }
 .showcase-card {
-  position: absolute; left: 50%; top: 0; width: var(--card); aspect-ratio: 2 / 3; padding: 0; overflow: hidden; border-radius: 1.1rem;
-  background: rgb(var(--surface2)); box-shadow: 0 14px 34px rgb(0 0 0 / .45); will-change: transform;
+  position: absolute; left: 50%; top: 0; width: var(--card); aspect-ratio: 2 / 3; padding: 0; border-radius: 1.1rem; --round: 1.1rem; will-change: transform;
 }
-.showcase-card.shimmer { position: absolute; transform: translateX(-50%); }
+.showcase-card.shimmer { overflow: hidden; background: rgb(var(--surface2)); position: absolute; transform: translateX(-50%); }
 .showcase-card img { pointer-events: none; }
+/* O personagem passa da moldura (recorte/): ela desce até --top (fração da altura) e ele sobe, na mola "leap". */
+.pop-frame, .pop-shadow, .pop-out, .pop-down { position: absolute; inset: 0; display: block; }
+.pop-frame { overflow: hidden; border-radius: var(--round); background: rgb(var(--surface2)); }
+.pop[data-cut] .pop-frame { clip-path: inset(0 0 0 0 round var(--round)); }
+.pop-shadow { border-radius: var(--round); box-shadow: 0 14px 34px rgb(0 0 0 / .45); transform-origin: 50% 100%; }
+.pop-out { width: 100%; height: 100%; max-width: none; object-fit: cover; opacity: 0; transform-origin: 50% 100%; pointer-events: none; clip-path: inset(0 2.4% 0 2.4% round 0 0 var(--round) var(--round)); }
+.pop-down { pointer-events: none; }
+.pop-frame, .pop-shadow, .pop-out, .pop-down { transition: transform var(--t-tap) var(--curve), clip-path var(--t-tap) var(--curve), opacity 1ms linear var(--t-tap); }
+.pop[data-pop] :is(.pop-frame, .pop-shadow, .pop-out, .pop-down) { transition: transform var(--spring-leap-t) var(--spring-leap) .24s, clip-path var(--spring-leap-t) var(--spring-leap) .24s, opacity 1ms linear .24s; }
+.pop[data-cut][data-pop] .pop-frame { clip-path: inset(calc(var(--top) * 100%) 0 0 0 round var(--round)); }
+.pop[data-pop] .pop-shadow { transform: scaleY(calc(1 - var(--top))); }
+.pop[data-pop] .pop-out { opacity: 1; transform: scale(1.05); }
+.pop[data-pop] .pop-down { transform: translateY(calc(var(--top) * 100%)); }
 .showcase-art, .showcase-gloss, .showcase-shade { position: absolute; inset: 0; display: block; }
+/* sem will-change aqui dentro: medido no Android, uma camada por parte deixava cada quadro uns 6 ms mais lento */
 .showcase-gloss { background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / .55) 50%, transparent 70%); opacity: 0; }
 .showcase-shade { background: #000; opacity: 0; }
 .showcase-title { display: grid; min-height: 3.5rem; margin-bottom: .3rem; font-size: 1.45rem; font-weight: 900; line-height: 1.2; letter-spacing: -.03em; text-wrap: balance; }
@@ -56,3 +69,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 /* Três cartazes inteiros por vez nas fileiras, em qualquer largura de celular. */
 .row-poster { width: calc((100vw - 3.25rem) / 3); max-width: 150px; }
+
+/* As fileiras fora da tela ficam fora da conta de cada quadro: cada uma rola de lado e, sem isto, o carrossel
+   refazia as camadas de todas elas enquanto se mexia. */
+[data-home] > section { content-visibility: auto; contain-intrinsic-size: auto 250px; }

@@ -238,6 +238,7 @@ class Bridge(private val a: MainActivity) {
                 val args = JSONObject(json)
                 when (args.getString("op")) {
                     "http" -> true to Net.http(args).toString()
+                    "image" -> true to Net.image(args).toString()
                     "speed" -> true to Net.speed(args).toString()
                     "speed.progress" -> true to Net.speedProgress(args).toString()
                     "torrent.start" -> true to Torrents.start(args).toString()

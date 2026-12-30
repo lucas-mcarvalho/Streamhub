@@ -47,6 +47,7 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
         let args: Value = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
         match args["op"].as_str().unwrap_or("") {
             "http" => net::http(&args).await,
+            "image" => net::image(&args).await,
             "speed" => Ok(net::speed(&args).await),
             "speed.progress" => Ok(net::speed_progress(&args)),
             "torrent.start" => torrent::start(&args).await,

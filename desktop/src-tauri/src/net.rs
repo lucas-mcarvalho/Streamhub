@@ -65,6 +65,21 @@ pub async fn http(args: &Value) -> Result<Value, String> {
     Ok(json!({ "status": status, "body": body }))
 }
 
+/** Uma imagem inteira em base64, para o app web ler os pontos dela sem as travas de CORS. */
+pub async fn image(args: &Value) -> Result<Value, String> {
+    use base64::Engine;
+    let url = args["url"].as_str().ok_or("URL ausente")?;
+    let r = CLIENT.get(url).timeout(Duration::from_secs(20)).send().await.map_err(friendly)?;
+    if !r.status().is_success() {
+        return Err(format!("Imagem: {}", r.status().as_u16()));
+    }
+    if r.content_length().unwrap_or(0) > 8 << 20 {
+        return Err("Imagem grande demais".into());
+    }
+    let data = r.bytes().await.map_err(friendly)?;
+    Ok(json!({ "data": base64::engine::general_purpose::STANDARD.encode(data) }))
+}
+
 /**
  * Teste da fonte: baixa o começo do vídeo (velocidade e tempo de resposta), tenta ler um trecho do meio (dá para
  * pular?) e lê o próprio vídeo com o ffprobe (largura, altura, taxa de bits, duração).

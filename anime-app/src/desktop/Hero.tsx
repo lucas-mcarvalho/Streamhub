@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Info, Play } from 'lucide-react'
+import { useCuts, type Cut as Figure } from '../recorte'
 import { launch } from '../../../shared/flight'
 import { animate, growFrames, reduced, TIME, type Box } from '../../../shared/motion'
 import { genrePt, type Anime } from '../lib/anilist'
@@ -43,12 +44,27 @@ function useParallax(box: RefObject<HTMLElement>, ready = true) {
 }
 
 /** Fundo (banner), arte (a capa) e sombra de um anime. */
-function Slide({ a, front }: { a: Anime; front?: RefObject<HTMLDivElement> }) {
+function Slide({ a, front, cut }: { a: Anime; front?: RefObject<HTMLDivElement>; cut?: Figure | null }) {
+  // o personagem sai da moldura depois que o corte diagonal termina
+  const [out, setOut] = useState(false)
+  useEffect(() => {
+    if (!cut || !front) return setOut(false)
+    const t = setTimeout(() => setOut(true), TIME.enter)
+    return () => clearTimeout(t)
+  }, [cut, front])
   return (
     <div ref={front} className="hero-slide">
       <div data-depth="-10" className="hero-bg"><Img src={a.banner ?? a.cover} className="h-full w-full" /></div>
       <div className="hero-shade absolute inset-0" />
-      {a.cover && <div data-depth="-26" className="hero-art"><Img src={a.cover} className="h-full w-full" /></div>}
+      {a.cover && (
+        <div data-depth="-26" className="hero-art">
+          <div className="hero-cover pop" data-cut={!!cut || undefined} data-pop={out || undefined} style={cut ? { '--top': cut.top } as CSSProperties : undefined}>
+            <span className="pop-shadow" />
+            <span className="pop-frame"><Img src={a.cover} className="h-full w-full" /></span>
+            {cut && <img className="pop-out" src={cut.src} alt="" />}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -118,6 +134,7 @@ export default function Hero({ items, rows }: { items: Anime[]; rows: RefObject<
   const how = useRef<Cut | null>(null)
   const shown = items.filter((a) => a.banner).slice(0, SHOWN)
   const n = shown.length
+  const cuts = useCuts(shown)
   const at = n ? i % n : 0
   const a = shown[at]
   useParallax(box, n > 0)
@@ -160,7 +177,7 @@ export default function Hero({ items, rows }: { items: Anime[]; rows: RefObject<
       onFocus={(e) => setFocus(e.target.matches(':focus-visible'))} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocus(false) }}>
       <div ref={box} className="hero" data-guide="carrossel">
         {before && before.id !== a.id && <Slide key={'antes' + before.id} a={before} />}
-        <Slide key={a.id} a={a} front={front} />
+        <Slide key={a.id} a={a} front={front} cut={cuts.get(a.cover!)} />
         <div data-depth="6" className="hero-text-box">
           <h1 className="display line-clamp-2 text-5xl"><Letters key={a.id} text={a.title} /></h1>
           <p key={'m' + a.id} className="animate-rise mt-2 text-sm text-muted">{heroMeta(a)}</p>

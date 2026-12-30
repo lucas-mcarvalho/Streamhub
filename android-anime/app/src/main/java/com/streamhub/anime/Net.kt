@@ -52,6 +52,17 @@ object Net {
         }
     }
 
+    /** Uma imagem inteira em base64, para o app web ler os pontos dela sem as travas de CORS. */
+    fun image(args: JSONObject): JSONObject {
+        client.newCall(request(args.getString("url"), null).build()).execute().use { r ->
+            val body = r.body
+            if (!r.isSuccessful || body == null) throw java.io.IOException("Imagem: ${r.code}")
+            if (body.contentLength() > MAX_IMAGE) throw java.io.IOException("Imagem grande demais")
+            return JSONObject().put("data", android.util.Base64.encodeToString(body.bytes(), android.util.Base64.NO_WRAP))
+        }
+    }
+    private const val MAX_IMAGE = 8L shl 20
+
     /**
      * Teste da fonte: baixa o começo do vídeo por até {@code maxMs} (velocidade e tempo de resposta), tenta ler um
      * trecho do meio (dá para pular?) e lê o próprio vídeo (largura, altura, taxa de bits, duração).
