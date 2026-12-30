@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CheckCircle2, Download, ExternalLink, Loader2, RefreshCw, Sparkles, X } from 'lucide-react'
 import { checkUpdate, currentVersion, dismiss, dismissed, installUpdate, useUpdate, type Release, type UpdateState } from '../lib/update'
 import { isDesktop, openExternal } from '../lib/native'
+import { useOpened } from './motion'
 import { btn, btnGhost, card } from './ui'
 
 const mb = (b: number) => (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB'
@@ -72,9 +73,10 @@ export function UpdateSection() {
 /** Aviso na tela inicial quando a busca automática acha uma versão nova. */
 export function UpdateBanner() {
   const s = useUpdate()
+  const open = useOpened()
   const [closed, setClosed] = useState(false)
   const release = 'release' in s ? s.release : undefined
-  if (!release || closed || (s.step === 'available' && dismissed(release.version))) return null
+  if (!open || !release || closed || (s.step === 'available' && dismissed(release.version))) return null
   return (
     <div className={card + ' mx-4 mt-3 p-4'}>
       <div className="flex items-start gap-3">

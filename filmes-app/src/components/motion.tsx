@@ -1,3 +1,4 @@
+import { isOpened, opened } from '../../../shared/opening'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { ArrowLeft, Check, Plus } from 'lucide-react'
@@ -237,4 +238,11 @@ export function useLanding(cover: RefObject<HTMLElement>, ready: unknown, top = 
   useLayoutEffect(() => { if (ready) land(cover.current, top) }, [ready]) // eslint-disable-line react-hooks/exhaustive-deps
   const here = useRef(false)
   useEffect(() => { here.current = true; return () => { here.current = false; leaveFlight(() => !here.current) } }, [])
+}
+
+/** A abertura do app já saiu da frente? Guia, novidades e avisos esperam por ela. */
+export function useOpened() {
+  const [is, set] = useState(isOpened)
+  useEffect(() => { opened.then(() => set(true)) }, [])
+  return is
 }

@@ -15,7 +15,7 @@ import Browse from './pages/Browse'
 import Welcome from './components/Welcome'
 import { RestoredNotice } from './components/Backup'
 import { askPermission, autoBackup } from './lib/backup'
-import { TabBeam } from './components/motion'
+import { TabBeam, useOpened } from './components/motion'
 import { backStack } from './components/ui'
 import { installDefaults } from './lib/addons'
 import { checkUpdate } from './lib/update'
@@ -79,7 +79,9 @@ function BackHandler() {
   return null
 }
 
-function Shell() {
+function Shell({ onReady }: { onReady: () => void }) {
+  // a primeira tela já foi montada: a abertura pode sair
+  useEffect(onReady, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [settings] = useSettings()
   useEffect(() => { applyTheme(settings) }, [settings.theme, settings.accent]) // eslint-disable-line react-hooks/exhaustive-deps
   // tema "Automático": acompanha a troca de claro/escuro do celular
@@ -90,6 +92,7 @@ function Shell() {
     return () => mq?.removeEventListener('change', on)
   }, [])
   const loc = useLocation()
+  const open = useOpened()
   const [first, setFirst] = useState(() => !localStorage.getItem('filmes.welcomed'))
   useEffect(() => { installDefaults(); checkUpdate() }, [])
   useEffect(() => {
@@ -111,12 +114,12 @@ function Shell() {
         <Route path="/guia" element={<Guide />} />
       </Routes>
       <TabBar />
-      <RestoredNotice />
+      {open && <RestoredNotice />}
       {first && <Welcome onDone={() => { localStorage.setItem('filmes.welcomed', '1'); setFirst(false) }} />}
     </div>
   )
 }
 
-export default function App() {
-  return <HashRouter><Shell />{isDesktop && <DesktopPlayer />}</HashRouter>
+export default function App({ onReady }: { onReady: () => void }) {
+  return <HashRouter><Shell onReady={onReady} />{isDesktop && <DesktopPlayer />}</HashRouter>
 }

@@ -4,7 +4,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -18,9 +20,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebResourceErrorCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
@@ -35,6 +39,8 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
+    /** a abertura, enquanto está na tela */
+    @Volatile private var opening: Opening? = null
     private val prefs by lazy { getSharedPreferences("theme", MODE_PRIVATE) }
 
     private val player = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -59,13 +65,13 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         Torrents.init(this)
         if (savedInstanceState == null) Updater.cleanup(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val base = prefs.getInt("base", Color.parseColor("#101013"))
         root = FrameLayout(this).apply { setBackgroundColor(base) }
-        applyBars(prefs.getBoolean("dark", true), base)
 
         // só nas versões de teste (debug): inspecionar o app web pelo Chrome
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
@@ -82,6 +88,9 @@ class MainActivity : ComponentActivity() {
             webChromeClient = WebChromeClient()   // confirm() e alert() do app
             webViewClient = object : WebViewClientCompat() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = assets.shouldInterceptRequest(request.url)
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceErrorCompat) {
+                    if (request.isForMainFrame) opening?.failed = true
+                }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val u = request.url
                     if (u.host == "appassets.androidplatform.net") return false
@@ -92,7 +101,24 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(Bridge(this@MainActivity), "Native")
         }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
+        val stage = FrameLayout(this).apply { addView(root, FrameLayout.LayoutParams(-1, -1)) }
+        if (OpeningRule.shows(savedInstanceState != null, inMemory)) opening = openingOf()?.also { stage.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        setContentView(stage)
+        bars()
+        // a tela do sistema sai e a abertura continua do mesmo ponto; sem abertura, ela só sai
+        splash.setOnExitAnimationListener { system ->
+            val o = opening
+            if (o == null) system.remove()
+            else {
+                val icon = runCatching { system.iconView }.getOrNull()?.takeIf { it.width > 0 }
+                val at = IntArray(2).also { a -> icon?.getLocationInWindow(a) }
+                o.begin(icon?.let { RectF(at[0].toFloat(), at[1].toFloat(), at[0] + it.width.toFloat(), at[1] + it.height.toFloat()) })
+                o.postOnAnimation { system.remove(); bars() }
+            }
+            bars()
+        }
+        // aparelhos que não avisam da saída da tela do sistema
+        opening?.let { it.postDelayed({ it.begin(null) }, 700) }
 
         // o conteúdo fica entre a barra de status e a de navegação (e acima do teclado)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -105,7 +131,8 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("window.__nativeBack ? window.__nativeBack() : false") { handled ->
-                    if (handled != "true") finish()
+                    // como o Android faz desde a versão 12: o app fica na memória e volta na hora
+                    if (handled != "true" && !moveTaskToBack(true)) finish()
                 }
             }
         })
@@ -148,7 +175,36 @@ class MainActivity : ComponentActivity() {
         prefs.edit().putBoolean("dark", dark).putInt("accent", accent).putInt("base", base).apply()
         root.setBackgroundColor(base)
         web.setBackgroundColor(base)
-        applyBars(dark, base)
+        bars()
+    }
+
+    private fun openingOf(): Opening? {
+        val name = packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA).metaData?.getString("opening")
+        return Opening.of(name, this, prefs.getInt("accent", if (name == "filmes") 0xFFFFC14C.toInt() else 0xFF3AE1C1.toInt()))?.apply {
+            onReveal = { js("window.__reveal && window.__reveal()") }
+            onEnd = {
+                (parent as? FrameLayout)?.removeView(this)
+                opening = null
+                inMemory = true
+                bars()
+                js("window.__opened && window.__opened()")
+            }
+        }
+    }
+
+    /** A primeira tela do app web está desenhada. Devolve se há uma abertura saindo da frente dela. */
+    fun screenReady(): Boolean { val o = opening ?: return false; o.ready = true; return true }
+    fun loading(text: String) = runOnUiThread { opening?.label = text }
+
+    /** As barras do sistema: transparentes sobre a abertura, depois na cor do app. */
+    private fun bars() {
+        if (opening == null) applyBars(prefs.getBoolean("dark", true), prefs.getInt("base", Color.parseColor("#101013")))
+        else applyBars(true, Color.TRANSPARENT)
+    }
+
+    companion object {
+        /** a abertura já passou neste processo */
+        private var inMemory = false
     }
 
     @Suppress("DEPRECATION")
@@ -216,6 +272,14 @@ class Bridge(private val a: MainActivity) {
 
     @JavascriptInterface
     fun play(json: String) = a.play(json)
+
+    /** Primeira tela desenhada; true: a abertura começa a sair (window.__reveal e, no fim, window.__opened). */
+    @JavascriptInterface
+    fun ready(): Boolean = a.screenReady()
+
+    /** O que o app está carregando, para a espera longa da abertura. */
+    @JavascriptInterface
+    fun loading(text: String) = a.loading(text)
 
     @JavascriptInterface
     fun setTheme(dark: Boolean, accent: String, background: String) {

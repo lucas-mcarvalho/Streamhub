@@ -4,7 +4,9 @@ import { appVersion, isDesktop, isNative, toast } from '../lib/native'
 import { itemsOf, notesFor, type Item } from '../lib/news'
 import { guideSeen, LAST_SEEN, newsSeen, onAsk, startPlan, STEP, welcomeDone, type Spot } from '../lib/onboarding'
 import { load, save } from '../lib/store'
+import { opened } from '../../../shared/opening'
 import { RestoredNotice } from './Backup'
+import { useOpened } from './motion'
 import News from './News'
 import { Personagem } from './Personagem'
 import Tour, { type Step } from './Tour'
@@ -40,7 +42,9 @@ export default function Onboarding() {
     else setStage(plan.invite ? 'invite' : null)
   }, [plan, tour])
   const next = useCallback(async () => {
+    // as boas-vindas são a própria primeira tela; o resto espera a abertura sair
     if (plan.welcome) return setStage('welcome')
+    await opened
     if (!plan.news || !isNative) return guide()
     setStage(null)
     const notes = await Promise.race([notesFor(), new Promise<null>((r) => setTimeout(() => r(null), WAIT))])
@@ -59,7 +63,9 @@ export default function Onboarding() {
     })
   }), [nav, tour])
 
+  const open = useOpened()
   const finish = () => { guideSeen(); setStage(null) }
+  if (!open && !plan.welcome) return null
   if (stage === 'restored') return <RestoredNotice onDone={next} />
   if (stage === 'welcome') return <Welcome onDone={() => { welcomeDone(); save(STEP, 0); tour(0) }} />
   if (stage === 'tour') return pathname === '/' ? <Tour steps={STEPS} start={from} onStep={(i) => save(STEP, i)} onEnd={finish} /> : null

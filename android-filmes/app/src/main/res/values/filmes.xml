@@ -3,4 +3,10 @@
     <string name="filmes_app_name">Filmes e Séries</string>
     <color name="filmes_accent">#2563EB</color>
     <color name="icon_bg_filmes">#1E1B4B</color>
+    <!-- a tela do sistema antes da abertura (Opening.kt), na mesma cor e com o mesmo desenho -->
+    <style name="OpeningFilmes" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/icon_bg_filmes</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_filmes_fg</item>
+        <item name="postSplashScreenTheme">@style/AppTheme</item>
+    </style>
 </resources>

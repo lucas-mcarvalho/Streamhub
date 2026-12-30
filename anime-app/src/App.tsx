@@ -77,7 +77,9 @@ function BackHandler() {
   return null
 }
 
-function Shell() {
+function Shell({ onReady }: { onReady: () => void }) {
+  // a primeira tela já foi montada: a abertura pode sair
+  useEffect(onReady, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [settings] = useSettings()
   useEffect(() => { applyTheme(settings) }, [settings.theme, settings.accent]) // eslint-disable-line react-hooks/exhaustive-deps
   // tema "Automático": acompanha a troca de claro/escuro do celular
@@ -113,6 +115,6 @@ function Shell() {
   )
 }
 
-export default function App() {
-  return <HashRouter><Shell /></HashRouter>
+export default function App({ onReady }: { onReady: () => void }) {
+  return <HashRouter><Shell onReady={onReady} /></HashRouter>
 }

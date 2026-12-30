@@ -22,8 +22,11 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:theme="@style/OpeningAnimes"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
+            <!-- qual abertura mostrar (Opening.of) -->
+            <meta-data android:name="opening" android:value="animes" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

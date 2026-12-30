@@ -22,8 +22,11 @@
         <activity
             android:name="com.streamhub.anime.MainActivity"
             android:exported="true"
+            android:theme="@style/OpeningFilmes"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
+            <!-- qual abertura mostrar (Opening.of) -->
+            <meta-data android:name="opening" android:value="filmes" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -9,4 +9,10 @@
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
+    <!-- a tela do sistema antes da abertura (Opening.kt), na mesma cor e com o mesmo desenho -->
+    <style name="OpeningAnimes" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0F2A33</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/opening_play</item>
+        <item name="postSplashScreenTheme">@style/AppTheme</item>
+    </style>
 </resources>

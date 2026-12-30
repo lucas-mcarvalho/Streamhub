@@ -218,7 +218,7 @@ export default function Home() {
   // catálogos dos outros addons (o do TMDB já está nas fileiras acima)
   const others = catalogs().map((c, i) => ({ c, i })).filter(({ c }) => c.addon.manifest.id !== 'tmdb-addon' && (c.catalog.type === 'movie' || c.catalog.type === 'series'))
   return (
-    <div className="animate-fade">
+    <div data-home className="animate-fade">
       {error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${error}. Confira a internet.`} /></div>
         : tmdb ? <Hero items={hero} />
         : <div className="safe-top p-4 pt-10"><Notice text="O catálogo vem do addon The Movie Database. Ele foi removido: reinstale na aba Addons (sugestões)." action={<Link to="/addons" className={btnGhost}>Abrir Addons</Link>} /></div>}

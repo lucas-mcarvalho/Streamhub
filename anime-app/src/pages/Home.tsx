@@ -93,7 +93,7 @@ export default function Home() {
   const addonRows = catalogs().filter((c) => c.catalog.type === 'anime' || c.catalog.type === 'series' || /anime/i.test(c.addon.manifest.name)).length
   const seasonName = { WINTER: 'Inverno', SPRING: 'Primavera', SUMMER: 'Verão', FALL: 'Outono' }[season]
   return (
-    <div className="animate-fade">
+    <div data-home className="animate-fade">
       {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Carousel items={trending.items ?? []} />}
       <UpdateBanner />
       <ContinueRow />
