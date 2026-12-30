@@ -32,7 +32,7 @@ export function Pill({ children, tone = 'plain' }: { children: ReactNode; tone?:
 
 export function Score({ value }: { value?: number }) {
   if (!value) return null
-  return <span className="inline-flex items-center gap-0.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-bold text-white backdrop-blur"><Star size={10} className="fill-amber-400 text-amber-400" />{value.toFixed(1).replace('.', ',')}</span>
+  return <span className="inline-flex items-center gap-0.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-bold text-white"><Star size={10} className="fill-amber-400 text-amber-400" />{value.toFixed(1).replace('.', ',')}</span>
 }
 
 /** Imagem com carregamento suave e um fundo enquanto não chega. */

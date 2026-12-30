@@ -49,7 +49,7 @@ function TabBar() {
   const index = TABS.findIndex(tab => tab.to === pathname)
   if (useKeyboardOpen()) return null
   return (
-    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line/50 bg-canvas/95 backdrop-blur">
+    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line/50 bg-canvas/95">
       <div className="mx-auto flex max-w-2xl">
         {isAndroid && <TabBeam index={index} count={TABS.length} />}
         {TABS.map(({ to, label, icon: Icon }) => (

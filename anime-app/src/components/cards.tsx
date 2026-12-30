@@ -49,7 +49,7 @@ export function Grid({ children }: { children: ReactNode }) {
 /** Cabeçalho de página simples. */
 export function PageHeader({ title, right, sub }: { title: string; right?: ReactNode; sub?: string }) {
   return (
-    <header className="safe-top sticky top-0 z-30 border-b border-line/40 bg-canvas/90 backdrop-blur">
+    <header className="safe-top sticky top-0 z-30 border-b border-line/40 bg-canvas/95">
       <div className="flex items-center gap-3 px-4 py-3">
         <div className="min-w-0 flex-1"><h1 className="text-xl font-extrabold">{title}</h1>{sub && <p className="text-xs text-muted">{sub}</p>}</div>
         {right}

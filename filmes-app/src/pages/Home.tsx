@@ -1,5 +1,5 @@
 import { isAndroid } from '../lib/native'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BookOpen, Pause, Play, X } from 'lucide-react'
 import { animate, reduced, TIME } from '../../../shared/motion'
@@ -17,8 +17,44 @@ import { rows as recRows, type RecRow } from '../lib/recs'
 const refOf = (m: Pick<MetaPreview, 'type' | 'id'>) => `${m.type}|${m.id}`
 
 /**
- * Destaque do topo: filmes e séries em alta. A arte segue o dedo, solta numa mola e troca sozinha a cada 7 segundos; por
- * trás dela a luz da sala pega as cores da capa.
+ * A luz da sala: a capa borrada, que cobre a arte de baixo para cima. É desenhada uma vez só, pequena e já com o degradê;
+ * esticada continua lisa. Em CSS (blur e mask) o celular refazia tudo isso a cada quadro do arrasto.
+ */
+const Light = memo(function Light({ src, on }: { src: string; on: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const im = new Image()
+    im.onload = () => {
+      const c = ref.current?.getContext('2d')
+      if (!c) return
+      const { width: w, height: h } = c.canvas, s = Math.max(w / im.naturalWidth, h / im.naturalHeight) * 1.24
+      c.globalCompositeOperation = 'source-over'
+      c.filter = 'blur(3px) saturate(1.5)'
+      c.drawImage(im, (w - im.naturalWidth * s) / 2, (h - im.naturalHeight * s) / 2, im.naturalWidth * s, im.naturalHeight * s)
+      c.filter = 'none'
+      c.globalCompositeOperation = 'destination-in'
+      const g = c.createLinearGradient(0, 0, 0, h)
+      g.addColorStop(0.46, 'transparent'); g.addColorStop(0.88, '#000')
+      c.fillStyle = g
+      c.fillRect(0, 0, w, h)
+    }
+    im.src = src
+    return () => { im.onload = null }
+  }, [src])
+  return <canvas ref={ref} width={48} height={64} data-on={on || undefined} />
+})
+
+/** Só escreve o estilo que mudou desde o quadro anterior. */
+const written = new WeakMap<Element, Record<string, string>>()
+function put(el: HTMLElement, styles: Record<string, string>) {
+  let was = written.get(el)
+  if (!was) written.set(el, was = {})
+  for (const k in styles) if (was[k] !== styles[k]) (el.style as unknown as Record<string, string>)[k] = was[k] = styles[k]
+}
+
+/**
+ * Destaque do topo: filmes e séries em alta. A arte segue o dedo, solta numa mola e troca sozinha a cada 7 segundos; na
+ * parte de baixo a luz da sala pega as cores da capa.
  */
 function Hero({ items }: { items: MetaPreview[] }) {
   const [position, setPosition] = useState(0)   // sem limite: o resto da divisão diz qual é o título
@@ -40,17 +76,15 @@ function Hero({ items }: { items: MetaPreview[] }) {
     const arts = stage.current?.children as HTMLCollectionOf<HTMLElement> | undefined
     if (!arts || !n) return
     for (let j = 0; j < arts.length; j++) {
-      const d = offsetOf(j, r.position, n), far = Math.abs(d), s = arts[j].style
-      s.visibility = far < 1 ? '' : 'hidden'
-      if (far >= 1) continue
-      s.transform = `translateX(${(d * 100).toFixed(2)}%)`
+      const d = offsetOf(j, r.position, n), far = Math.abs(d)
+      if (far >= 1) { put(arts[j], { visibility: 'hidden' }); continue }
+      put(arts[j], { visibility: '', transform: `translateX(${(d * 100).toFixed(2)}%)` })
       // a imagem anda menos que o quadro dela
-      ;(arts[j].firstElementChild as HTMLElement).style.transform = `translateX(${(-d * 32).toFixed(2)}%) scale(1.05)`
+      put(arts[j].firstElementChild as HTMLElement, { transform: `translateX(${(-d * 32).toFixed(2)}%) scale(1.05)` })
     }
     if (text.current) {
       const d = at.current - r.position
-      text.current.style.transform = d ? `translateX(${(d * 46).toFixed(2)}%)` : ''
-      text.current.style.opacity = String(Math.max(0, 1 - Math.abs(d) * 1.9).toFixed(3))
+      put(text.current, { transform: d ? `translateX(${(d * 46).toFixed(2)}%)` : '', opacity: Math.max(0, 1 - Math.abs(d) * 1.9).toFixed(3) })
     }
   }, [n])
   const draw = useRef(paint)
@@ -91,12 +125,11 @@ function Hero({ items }: { items: MetaPreview[] }) {
   return (
     <div ref={root} className="cinema relative h-[56vh] max-h-[460px] touch-pan-y overflow-hidden" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onDragStart={(e) => e.preventDefault()} onClickCapture={(e) => { if (swiped.current) { e.preventDefault(); e.stopPropagation(); swiped.current = false } }}>
-      <div className="cinema-light" aria-hidden="true">{shown.map((x, j) => <img key={x.id} src={x.poster ?? x.background} alt="" decoding="async" data-on={j === current || undefined} />)}</div>
       <div ref={stage} className="cinema-art">{shown.map((x) => <div key={x.id}><Img src={x.background} className="h-full w-full" /></div>)}</div>
+      <div className="cinema-light" aria-hidden="true">{shown.map((x, j) => <Light key={x.id} src={(x.poster ?? x.background)!} on={j === current} />)}</div>
       <div className="fade-bottom pointer-events-none absolute inset-0" />
-      <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
-        <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">{isAndroid && <b className="hub-mark">StreamHub</b>}Filmes e Séries</span>
-        <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">{isAndroid ? <Breu className="w-8" /> : <BookOpen size={14} />}Guia</Link>
+      <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-end px-4 pt-3">
+        <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white">{isAndroid ? <Breu className="w-8" /> : <BookOpen size={14} />}Guia</Link>
       </div>
       <div className="cinema-text absolute inset-x-0 bottom-0 px-4 pb-4">
         <div ref={text}>
@@ -136,7 +169,7 @@ function ContinueRow() {
             <Link to={titleLink({ type, id }) + (p.episode != null ? '?continuar=1' : '')} className="press block">
               <div className="relative aspect-video overflow-hidden rounded-xl">
                 <Img src={p.banner ?? p.cover} className="h-full w-full" />
-                <div className="absolute inset-0 grid place-items-center bg-black/25"><span className="grid h-11 w-11 place-items-center rounded-full bg-black/50 text-white backdrop-blur"><Play size={20} className="ml-0.5 fill-current" /></span></div>
+                <div className="absolute inset-0 grid place-items-center bg-black/25"><span className="grid h-11 w-11 place-items-center rounded-full bg-black/60 text-white"><Play size={20} className="ml-0.5 fill-current" /></span></div>
                 <div className="absolute inset-x-0 bottom-0 h-1 bg-white/25"><div className="h-full bg-accent-500" style={{ width: `${p.finished ? 100 : pct}%` }} /></div>
               </div>
               <p className="mt-1.5 truncate text-xs font-semibold">{p.title}</p>
