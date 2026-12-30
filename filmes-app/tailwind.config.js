@@ -15,7 +15,7 @@ export default {
         fade: { from: { opacity: '0' }, to: { opacity: '1' } },
         rise: { from: { opacity: '0', transform: 'translateY(10px)' }, to: { opacity: '1', transform: 'translateY(0)' } },
       },
-      animation: { shimmer: 'shimmer 1.6s infinite', up: 'up .28s cubic-bezier(.2,.8,.2,1)', fade: 'fade .2s ease-out', rise: 'rise .35s ease-out both' },
+      animation: { shimmer: 'shimmer 1.6s infinite', up: 'up var(--spring-sheet-t) var(--spring-sheet)', fade: 'fade var(--t-screen) ease-out', rise: 'rise var(--t-fly) var(--curve) both' },
     },
   },
   plugins: [],

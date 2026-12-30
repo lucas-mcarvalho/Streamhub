@@ -1,0 +1,53 @@
+/* O movimento comum aos apps Animes e Filmes e Séries, no celular e no computador. Tempos e molas: shared/motion.ts. */
+
+/* boas-vindas */
+.premiere {
+  background: radial-gradient(ellipse at 50% 12%, rgb(var(--accent) / .16), transparent 46%), rgb(var(--base));
+}
+.premiere-content { min-height: 0; overflow-y: auto; justify-content: start; padding: 1rem 0; }
+.premiere-content > div { margin: auto; width: min(100%, 30rem); }
+.premiere-content .mascot { width: clamp(6rem, 22vh, 12rem); margin: auto; animation: launch var(--t-enter) var(--curve); }
+.premiere-content h1, .premiere-content h2 { margin-top: .6rem; letter-spacing: -.035em; }
+.premiere-content ul { padding: 1.15rem; border: 1px solid rgb(var(--line)); border-radius: 1.25rem; background: rgb(var(--surface)); }
+.premiere > button { min-height: 3rem; width: min(100%, 30rem); margin-inline: auto; }
+.premiere > button { position: relative; }
+
+@keyframes launch {
+  0% { opacity: .4; transform: translateY(13%) scale(.87) rotate(-5deg); }
+  68% { transform: translateY(-4%) scale(1.04); }
+}
+
+/* a capa que voa até o cabeçalho (shared/flight.ts): a original some enquanto a cópia está no ar */
+.flight { position: fixed; z-index: 45; overflow: hidden; border-radius: .75rem; pointer-events: none; transform-origin: 0 0; will-change: transform; box-shadow: 0 18px 40px rgb(0 0 0 / .45); }
+.flight img { width: 100%; height: 100%; object-fit: cover; }
+[data-flight] [data-flight-target] { opacity: 0; }
+
+/* entrada em cascata: --i é a posição do item */
+.cascade { animation: cascade var(--t-fly) var(--curve) calc(var(--i, 0) * var(--t-stagger)) backwards; }
+@keyframes cascade { from { opacity: 0; transform: translateY(26px); } }
+
+/* letras do título subindo por trás de uma máscara */
+.letters { display: inline; }
+.letters .word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-block: .06em; margin-block: -.06em; white-space: nowrap; }
+.letters .letter { display: inline-block; animation: letter-up var(--t-fly) var(--curve) calc(var(--i) * var(--t-letter)) backwards; }
+@keyframes letter-up { from { transform: translateY(115%); } }
+
+/* o + que vira check */
+.swap-icon { display: inline-grid; }
+.swap-icon > * { grid-area: 1 / 1; transition: transform var(--spring-check-t) var(--spring-check), opacity var(--t-tap); }
+.swap-icon > [data-off] { opacity: 0; transform: scale(.2) rotate(-90deg); }
+
+.ring-track { position: relative; display: inline-grid; place-items: center; flex: none; border-radius: 999px; }
+.ring-track::before, .ring-fill { content: ''; position: absolute; inset: 0; border: var(--ring, 3px) solid rgb(var(--fg) / .15); border-radius: inherit; }
+.ring-fill { border-color: currentColor; }
+
+/* Movimento reduzido: tudo vira um fade curto e nada sai do lugar. */
+@keyframes still { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important;
+    transition-duration: var(--t-still) !important; transition-delay: 0s !important; transition-property: opacity, color, background-color, border-color !important;
+  }
+  .animate-fade, .animate-rise, .animate-up, .cascade, .letter, .mascot, .tour-bubble, [data-enter] { animation: still var(--t-still) ease-out !important; }
+  .press:active { transform: none !important; opacity: .75; }
+}

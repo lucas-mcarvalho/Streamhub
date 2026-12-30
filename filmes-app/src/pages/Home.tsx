@@ -8,6 +8,7 @@ import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Prog
 import { metaPoster, Row, titleLink } from '../components/cards'
 import { btn, btnGhost, Chip, Img, Notice } from '../components/ui'
 import { UpdateBanner } from '../components/Update'
+import { Breu } from '../components/Breu'
 import { rows as recRows, type RecRow } from '../lib/recs'
 
 const refOf = (m: Pick<MetaPreview, 'type' | 'id'>) => `${m.type}|${m.id}`
@@ -44,7 +45,7 @@ function Hero({ items }: { items: MetaPreview[] }) {
       <div className="fade-bottom absolute inset-0" />
       <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
         <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">{isAndroid && <b className="hub-mark">StreamHub</b>}Filmes e Séries</span>
-        <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">{isAndroid ? <span className="lume" aria-hidden="true" /> : <BookOpen size={14} />}Guia</Link>
+        <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">{isAndroid ? <Breu className="w-8" /> : <BookOpen size={14} />}Guia</Link>
       </div>
       <div className="absolute inset-x-0 bottom-0 animate-rise px-4 pb-4" key={'t' + a.id}>
         <p className="text-[11px] font-bold uppercase tracking-widest text-accent-400">{a.type === 'movie' ? 'Filme em alta' : 'Série em alta'}</p>

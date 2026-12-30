@@ -19,12 +19,12 @@ fi
 HIDE=()
 if [ -f filmes-app/personal-addons.json ]; then
   EMPTY=$(mktemp); chmod 644 "$EMPTY"; trap 'rm -f "$EMPTY"' EXIT
-  HIDE=(-v "$EMPTY:/app/personal-addons.json:ro")
+  HIDE=(-v "$EMPTY:/repo/filmes-app/personal-addons.json:ro")
 fi
 
 echo "==> App web"
-docker run --rm -v "$ROOT/filmes-app":/app -v "$ROOT/android-filmes":/android-filmes "${HIDE[@]}" -w /app node:22-alpine \
-  sh -c "npm install --no-audit --no-fund --loglevel=error && npm run build && chown -R $UIDGID /app/node_modules /android-filmes/app/src/main/assets"
+docker run --rm -v "$ROOT":/repo "${HIDE[@]}" -w /repo/filmes-app node:22-alpine \
+  sh -c "npm install --no-audit --no-fund --loglevel=error && npm run build && chown -R $UIDGID node_modules ../android-filmes/app/src/main/assets"
 
 echo "==> APK"
 docker run --rm -v "$ROOT":/repo -v android-sdk:/sdk -v streamhub-gradle:/root/.gradle \

@@ -9,6 +9,7 @@ import { isDesktop } from '../lib/native'
 import { getSettings, load, save } from '../lib/store'
 import { cachedHashes, torboxKey, torboxLink } from '../lib/torbox'
 import { btn, btnGhost, Chip, Pill, Sheet, Spinner } from './ui'
+import { Breu } from './Breu'
 import { checkName, ident, marksFor, setMark, sourceId, verdictOf, type Expect, type NameCheck } from '../lib/sourceMatch'
 
 /** O que o painel precisa saber do vídeo: ids para os addons, nomes para o player e o progresso. */
@@ -109,7 +110,7 @@ export function CheckPanel({ c }: { c: Check }) {
   return (
     <div className="space-y-3">
       <div className={`rounded-2xl border p-4 ${tone}`}>
-        <p className="flex items-center gap-2 font-bold"><v.icon size={18} />{c.headline}</p>
+        <p className="flex items-center gap-2 font-bold">{c.verdict === 'ESTAVEL' ? <Breu mood="feliz" className="mascot -my-1 w-11 shrink-0" /> : <v.icon size={18} />}{c.headline}</p>
         {c.issues.length ? (
           <ul className="mt-2 space-y-1.5 text-[13px]">{c.issues.map((i) => <li key={i} className="flex gap-2"><AlertTriangle size={14} className="mt-0.5 shrink-0 opacity-70" />{i}</li>)}</ul>
         ) : <p className="mt-1 flex items-center gap-2 text-[13px]"><CheckCircle2 size={14} />Conexão rápida e constante no teste: deve tocar sem parar.</p>}
@@ -469,8 +470,8 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
           : isT || tphase ? (tphase ? <TorrentProgress phase={tphase} onOpenNow={tphase.step === 'buffering' ? () => openNow.current?.() : undefined} /> : <TorrentInfo s={picked} />)
           : checking ? (
           <div className="flex items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4">
-            <Loader2 size={22} className="shrink-0 animate-spin text-accent-400" />
-            <div><p className="font-semibold">Testando a fonte…</p><p className="text-xs text-muted">Velocidade, estabilidade e a resolução real do vídeo. Leva poucos segundos; dá para assistir sem esperar.</p></div>
+            <Breu mood="foco" className="mascot w-14 shrink-0" />
+            <div><p className="flex items-center gap-2 font-semibold"><Loader2 size={15} className="animate-spin text-accent-400" />Testando a fonte…</p><p className="text-xs text-muted">Velocidade, estabilidade e a resolução real do vídeo. Leva poucos segundos; dá para assistir sem esperar.</p></div>
           </div>
         ) : check && <CheckPanel c={check} />}
         <div className="mt-4 flex gap-2">
@@ -523,7 +524,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
             {addonNames.map((n) => <Chip key={n} on={addonF === n} onClick={() => setAddonF(addonF === n ? undefined : n)}>{n}</Chip>)}
           </div>
           {pending.length > 0 && (
-            <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
+            <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Breu mood="foco" className="mascot w-9 shrink-0" /><Loader2 size={13} className="shrink-0 animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
           )}
           {autoAddon && !autoDone.current && <Spinner label="Abrindo o próximo episódio…" />}
           {shown.length > 0 ? inline ? <SourceTable sources={shown} instant={instant} onPick={pick} /> : <ul className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} name={names.get(s.key)} onPick={() => pick(s)} />)}</ul>
@@ -551,7 +552,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
 /** As fontes em tabela, como no desenho do computador: qualidade, fonte, áudio, tamanho e estabilidade. */
 function SourceTable({ sources, instant, onPick }: { sources: Source[]; instant: (s: Source) => boolean; onPick: (s: Source) => void }) {
   const cols = 'grid grid-cols-[64px_minmax(0,1fr)_130px_120px_80px_120px_96px] items-center gap-3 px-3'
-  const state = { OK: ['Estável', 'bg-emerald-400'], ATENCAO: ['Com ressalvas', 'bg-amber-400'], INSTAVEL: ['Instável', 'bg-red-500'], OFFLINE: ['Fora do ar', 'bg-red-500'] } as Record<string, string[]>
+  const state = { ESTAVEL: ['Estável', 'bg-emerald-400'], ATENCAO: ['Com ressalvas', 'bg-amber-400'], INSTAVEL: ['Instável', 'bg-red-500'], OFFLINE: ['Fora do ar', 'bg-red-500'] } as Record<string, string[]>
   return (
     <ul className="space-y-2">
       <li className={cols + ' text-[10px] uppercase tracking-wider text-muted'}><span>Qualidade</span><span>Fonte</span><span>Áudio / legenda</span><span>Como assiste</span><span>Tamanho</span><span>Estabilidade</span></li>

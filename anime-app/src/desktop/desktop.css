@@ -4,7 +4,7 @@ body { overflow-x: hidden; }
 ::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-.tv-card { position: relative; overflow: hidden; border-radius: 12px; background: rgb(var(--surface2)); transition: transform .12s ease, box-shadow .12s ease; }
+.tv-card { position: relative; overflow: hidden; border-radius: 12px; background: rgb(var(--surface2)); transition: transform var(--t-tap) var(--curve); }
 a:hover > .tv-card, a:focus-visible > .tv-card, button:enabled:hover > .tv-card, button:focus-visible > .tv-card { transform: scale(1.06); box-shadow: 0 0 0 3px #fff; z-index: 1; }
 
 body { font-family: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif; }

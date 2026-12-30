@@ -1,10 +1,11 @@
 import { isAndroid } from '../lib/native'
 import { isDesktop } from '../lib/native'
 import { useState } from 'react'
-import { BookOpen, Check, Palette, PlayCircle, Puzzle } from 'lucide-react'
+import { Check, PlayCircle, Puzzle } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
 import { RestoreLink } from './Backup'
+import { Breu } from './Breu'
 import { btn } from './ui'
 
 /** Boas-vindas da primeira abertura: o que o app faz e a escolha do tema e da cor. */
@@ -13,8 +14,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const [s, set] = useSettings()
   const steps = [
     <div key={0} className="animate-rise">
-      {isAndroid ? <span className="lume lume-wave" aria-hidden="true" /> : <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-500 text-onaccent shadow-2xl shadow-accent-500/40"><PlayCircle size={42} /></div>}
-      <h1 className="mt-6 text-center text-3xl font-black">{isAndroid ? 'Oi, eu sou o Lume!' : 'Filmes e Séries'}</h1>
+      <Breu mood="oi" className="mascot mx-auto block w-28" />
+      <h1 className="mt-6 text-center text-3xl font-black">Oi, eu sou o Breu!</h1>
       <p className="mt-3 text-center text-sm text-muted">Filmes e séries, dublados ou legendados, direto no {isDesktop ? 'computador' : 'celular'}.</p>
       <ul className="mt-8 space-y-4 text-sm">
         <li className="flex gap-3"><PlayCircle className="shrink-0 text-accent-400" size={20} /><span><b>Catálogo em português</b>: em alta, lançamentos, gêneros, temporadas e episódios.</span></li>
@@ -23,8 +24,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </ul>
     </div>,
     <div key={1} className="animate-rise">
-      {isAndroid ? <span className="lume lume-point" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><Palette size={32} /></div>}
-      <h2 className="mt-5 text-center text-2xl font-black">{isAndroid ? 'Qual é a sua cor?' : 'Do seu jeito'}</h2>
+      <Breu mood="oi" className="mascot mx-auto block w-28" />
+      <h2 className="mt-5 text-center text-2xl font-black">Qual é a sua cor?</h2>
       <p className="mt-2 text-center text-sm text-muted">Dá para mudar depois em Mais.</p>
       <div className="mt-6 grid grid-cols-2 gap-2">
         {THEMES.map((t) => (
@@ -41,8 +42,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </div>
     </div>,
     <div key={2} className="animate-rise text-center">
-      {isAndroid ? <span className="lume lume-popcorn" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><BookOpen size={32} /></div>}
-      <h2 className="mt-5 text-2xl font-black">{isAndroid ? 'Hora da sessão!' : 'Tudo pronto'}</h2>
+      <Breu mood="feliz" className="mascot mx-auto block w-28" />
+      <h2 className="mt-5 text-2xl font-black">Hora da sessão!</h2>
       <p className="mt-3 text-sm text-muted">Escolha um filme ou série, toque em Assistir e escolha a fonte. Prefere legendado? Troque em Mais → Reprodução. Ficou com dúvida? O <b className="text-fg">Guia</b> (no topo do Início e em Mais) explica cada parte do app.</p>
     </div>,
   ]

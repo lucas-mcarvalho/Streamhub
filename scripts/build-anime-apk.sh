@@ -9,8 +9,8 @@ ROOT="$PWD"
 UIDGID="$(id -u):$(id -g)"
 
 echo "==> App web"
-docker run --rm -v "$ROOT/anime-app":/app -v "$ROOT/android-anime":/android-anime -w /app node:22-alpine \
-  sh -c "npm install --no-audit --no-fund --loglevel=error && npm run build && chown -R $UIDGID /app/node_modules /android-anime/app/src/main/assets"
+docker run --rm -v "$ROOT":/repo -w /repo/anime-app node:22-alpine \
+  sh -c "npm install --no-audit --no-fund --loglevel=error && npm run build && chown -R $UIDGID node_modules ../android-anime/app/src/main/assets"
 
 # chave própria (criada uma vez). Guarde android-anime/keystore/: sem ela o celular não aceita atualizar o app.
 if [ ! -f android-anime/keystore.properties ]; then

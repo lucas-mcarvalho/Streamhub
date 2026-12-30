@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Bookmark, Captions, ChevronDown, Download, Gauge, Home, LifeBuoy, Magnet, Menu, Palette, PlayCircle, Puzzle, Search, ShieldCheck, Tv, Zap } from 'lucide-react'
 import { PageHeader } from '../components/cards'
+import { Breu } from '../components/Breu'
 import { isAndroid, isDesktop } from '../lib/native'
 import { card, Pill } from '../components/ui'
 
@@ -176,9 +177,9 @@ export default function Guide() {
       <PageHeader title="Guia" sub="Como funciona cada parte do app" />
       <div className="px-4 pt-4">
         {isAndroid ? (
-          <div className="lume-tip">
-            <span aria-hidden="true" className="lume lume-point" />
-            <div><b>Guia do Lume</b><p>Abra um filme ou escolha o episódio de uma série. Toque em Assistir e compare as fontes disponíveis.</p></div>
+          <div className="guide-tip">
+            <Breu className="mascot" />
+            <div><b>Guia do Breu</b><p>Abra um filme ou escolha o episódio de uma série. Toque em Assistir e compare as fontes disponíveis.</p></div>
           </div>
         ) : (
           <div className={card + ' flex items-start gap-3 p-4'}>
@@ -197,7 +198,6 @@ export default function Guide() {
                   <ChevronDown size={18} className={`shrink-0 text-muted transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {isOpen && <div className="animate-fade border-t border-line/50 px-4 pb-4 pt-1">
-                  {isAndroid && <span aria-hidden="true" className={`lume topic-lume ${t.id === 'inicio' ? 'lume-popcorn' : t.id === 'fontes' ? 'lume-clap' : 'lume-point'}`} />}
                   {t.body}</div>}
               </li>
             )

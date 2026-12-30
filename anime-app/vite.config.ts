@@ -9,5 +9,6 @@ export default defineConfig(({ mode }) => ({
     name: 'interface-desktop',
     transformIndexHtml: { order: 'pre' as const, handler: (html: string) => html.replace('/src/main.tsx', '/src/desktop/main.tsx') },
   }],
+  server: { fs: { allow: ['..'] } },   // shared/ fica fora da pasta do app
   build: { outDir: '../android-anime/app/src/main/assets/www', emptyOutDir: true, target: 'es2020', chunkSizeWarningLimit: 900 },
 }))

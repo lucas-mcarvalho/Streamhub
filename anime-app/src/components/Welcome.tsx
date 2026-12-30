@@ -1,9 +1,10 @@
-import { isAndroid } from '../lib/native'
+import { isAndroid, isDesktop } from '../lib/native'
 import { useState } from 'react'
-import { BookOpen, Check, Palette, PlayCircle, Puzzle } from 'lucide-react'
+import { Check, PlayCircle, Puzzle } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
 import { RestoreLink } from './Backup'
+import { Personagem } from './Personagem'
 import { btn } from './ui'
 
 /** Boas-vindas da primeira abertura: o que o app faz e a escolha do tema e da cor. */
@@ -12,9 +13,9 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const [s, set] = useSettings()
   const steps = [
     <div key={0} className="animate-rise">
-      {isAndroid ? <span className="lume lume-wave" aria-hidden="true" /> : <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-500 text-onaccent shadow-2xl shadow-accent-500/40"><PlayCircle size={42} /></div>}
-      <h1 className="mt-6 text-center text-3xl font-black">{isAndroid ? 'Oi, eu sou o Lume!' : 'Animes'}</h1>
-      <p className="mt-3 text-center text-sm text-muted">Seus animes, com legenda em português, direto no celular.</p>
+      <Personagem className="w-28" />
+      <h1 className="mt-6 text-center text-3xl font-black">Animes</h1>
+      <p className="mt-3 text-center text-sm text-muted">Seus animes, com legenda em português, direto no {isDesktop ? 'computador' : 'celular'}.</p>
       <ul className="mt-8 space-y-4 text-sm">
         <li className="flex gap-3"><PlayCircle className="shrink-0 text-accent-400" size={20} /><span><b>Catálogo completo</b>: em alta, temporada atual, populares, com episódios e temporadas.</span></li>
         <li className="flex gap-3"><Puzzle className="shrink-0 text-accent-400" size={20} /><span><b>Addons</b> encontram os episódios. Já deixamos instalados os indicados para anime em PT-BR.</span></li>
@@ -22,9 +23,9 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </ul>
     </div>,
     <div key={1} className="animate-rise">
-      {isAndroid ? <span className="lume lume-point" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><Palette size={32} /></div>}
-      <h2 className="mt-5 text-center text-2xl font-black">{isAndroid ? 'Qual é a sua cor?' : 'Do seu jeito'}</h2>
-      <p className="mt-2 text-center text-sm text-muted">Dá para mudar depois em Mais.</p>
+      <Personagem className="w-28" />
+      <h2 className="mt-5 text-center text-2xl font-black">Qual é a sua cor?</h2>
+      <p className="mt-2 text-center text-sm text-muted">Dá para mudar depois em {isDesktop ? 'Ajustes' : 'Mais'}.</p>
       <div className="mt-6 grid grid-cols-2 gap-2">
         {THEMES.map((t) => (
           <button key={t.id} onClick={() => set({ theme: t.id })} className={`press rounded-xl border-2 px-3 py-2.5 text-sm font-semibold ${s.theme === t.id ? 'border-accent-500 bg-accent-500/10' : 'border-line bg-surface'}`}>{t.name}</button>
@@ -40,9 +41,9 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </div>
     </div>,
     <div key={2} className="animate-rise text-center">
-      {isAndroid ? <span className="lume lume-popcorn" aria-hidden="true" /> : <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-500/15 text-accent-400"><BookOpen size={32} /></div>}
-      <h2 className="mt-5 text-2xl font-black">{isAndroid ? 'Hora da sessão!' : 'Tudo pronto'}</h2>
-      <p className="mt-3 text-sm text-muted">Escolha um anime, toque num episódio e escolha a fonte. Ficou com dúvida? O <b className="text-fg">Guia</b> (na aba Mais) explica cada parte do app.</p>
+      <Personagem className="w-28" />
+      <h2 className="mt-5 text-2xl font-black">Hora da sessão!</h2>
+      <p className="mt-3 text-sm text-muted">Escolha um anime, um episódio e a fonte. Agora vou mostrar onde fica cada coisa. O <b className="text-fg">Guia</b> completo está em {isDesktop ? 'Ajustes' : 'Mais'}.</p>
     </div>,
   ]
   const last = step === steps.length - 1

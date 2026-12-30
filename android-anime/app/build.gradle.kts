@@ -22,7 +22,7 @@ android {
         versionCode = 21
         versionName = (findProperty("appVersionName") as String?) ?: "0.16.0"
     }
-    sourceSets["main"].assets.srcDirs("src/main/assets", "../common-assets", "../mobile-assets")
+    sourceSets["main"].assets.srcDirs("src/main/assets", "../mobile-assets")
     signingConfigs {
         if (signing.isNotEmpty()) {
             create("release") {

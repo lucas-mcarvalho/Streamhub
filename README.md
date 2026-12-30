@@ -415,7 +415,7 @@ Autenticação HTTP Basic. Principais grupos de rotas:
 - **Windows:** precisa do WebView2 (já vem no Windows 10/11 atualizado). O áudio AC3/EAC3/DTS/TrueHD, a troca de faixa e as legendas de texto dentro do vídeo passam por um FFmpeg mínimo que vai dentro do `.exe` (**LGPL-2.1+**, compilado por `desktop/Dockerfile.ffmpeg`); a imagem não é reconvertida. Legendas em imagem (PGS/VobSub) não aparecem, e HEVC/4K depende da placa de vídeo.
 - **Qualidade real:** o player mostra no canto superior direito a resolução do vídeo (`4K ✓`) e avisa quando a fonte anunciou mais do que entrega (`1080p · anunciado 4K`).
 
-Os apps de computador ainda não se atualizam sozinhos. Os addons pessoais não entram neles.
+Os apps de computador também se atualizam: procuram a release `desktop-vX.Y.Z` mais nova ao abrir (no máximo a cada 12 h) e em **Ajustes → Atualização do app**, e trocam o programa pelo novo. Os addons pessoais não entram neles.
 
 ## Desenvolvimento
 

@@ -28,7 +28,7 @@ android {
         versionName = (findProperty("appVersionName") as String?) ?: "1.8.0"
     }
     sourceSets["main"].apply {
-        assets.srcDirs("src/main/assets", File(anime, "common-assets"), File(anime, "mobile-assets"))
+        assets.srcDirs("src/main/assets", File(anime, "mobile-assets"))
         java.srcDir(File(anime, "app/src/main/java"))
         res.srcDirs(File(anime, "app/src/main/res"), "src/main/res")
     }

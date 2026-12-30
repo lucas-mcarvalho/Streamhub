@@ -30,9 +30,9 @@ android {
     }
     sourceSets["main"].apply {
         if (project.findProperty("publicApk") == "true") {
-            assets.setSrcDirs(listOf(File(anime, "common-assets")))
+            assets.setSrcDirs(emptyList<File>())
         } else {
-            assets.srcDirs("src/main/assets", File(anime, "common-assets"))
+            assets.srcDirs("src/main/assets")
         }
         // imagens próprias de perfil, só no APK pessoal (scripts/build-tv-pessoal.sh); a release publicada não leva
         if (project.findProperty("personalAvatars") == "true") assets.srcDir(rootProject.file("pessoal"))

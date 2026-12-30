@@ -18,7 +18,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .no-scrollbar { scrollbar-width: none; }
 .safe-top { padding-top: env(safe-area-inset-top); }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-.press { transition: transform .12s ease; }
+.press { transition: transform var(--t-tap) var(--curve); }
 .press:active { transform: scale(.96); }
 .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
