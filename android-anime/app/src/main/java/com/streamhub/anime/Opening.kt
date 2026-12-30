@@ -6,18 +6,29 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.MotionEvent
-import android.view.View
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.PathParser
+import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -32,66 +43,139 @@ import kotlin.random.Random
  * A abertura do app, por cima do WebView enquanto ele carrega. Continua do ponto em que a tela do sistema parou (mesmo
  * lugar e tamanho do ícone) e só cobre o tempo que o app já levaria: quando a primeira tela está desenhada, vai direto
  * para a revelação. Qual abertura usar vem do manifesto (meta-data "opening").
+ *
+ * Ela tem a própria superfície e a própria thread: o WebView ocupa a thread da tela por centenas de milissegundos
+ * enquanto carrega, e a animação parava junto.
  */
-internal abstract class Opening(ctx: Context, protected val accent: Int) : View(ctx) {
+internal abstract class Opening(ctx: Context, protected val accent: Int) : SurfaceView(ctx), SurfaceHolder.Callback, Choreographer.FrameCallback {
     protected val d = resources.displayMetrics.density
     protected val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     protected val still = Motion.reduced(ctx)
     abstract val ground: Int
 
+    private val screen = Handler(Looper.getMainLooper())
+    private val thread = HandlerThread("abertura", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val brush = Handler(thread.looper)
+    /** um quadro por vez, e o Android não destrói a superfície no meio de um */
+    private val gate = Any()
+    private var alive = false
+
+    // daqui para baixo, só a thread da abertura mexe (as outras só leem o que é @Volatile)
     /** o desenho do ícone (108 × 108, como no arquivo dele) na tela */
     protected val mark = RectF()
-    /** ms de animação; conta no máximo 50 por quadro, para um engasgo do WebView não engolir o movimento */
+    /** ms de animação; conta no máximo 50 por quadro, para um engasgo não engolir o movimento */
     protected var t = 0f
     /** a revelação, de 0 a 1; negativa: ainda não começou */
-    protected var out = -1f
+    @Volatile protected var out = -1f
     /** a espera longa entrando, de 0 a 1 */
     protected var wait = 0f
     private var began = 0L
     private var last = 0L
     private var ended = false
+    private var ticking = false
+    private var drawn = 0
+    private var covered: (() -> Unit)? = null
+    /** a marca parada já saiu da janela: a revelação pode mostrar o app */
+    @Volatile private var bare = false
 
     @Volatile var ready = false
     @Volatile var failed = false
-    var label = "Abrindo o app"
+    @Volatile var label = "Abrindo o app"
     var onReveal: () -> Unit = {}
     var onEnd: () -> Unit = {}
     protected val leaving get() = out >= 0f
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription = label }
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES; contentDescription = label
+        setZOrderOnTop(true)
+        holder.setFormat(PixelFormat.TRANSLUCENT)
+        holder.addCallback(this)
+        // até a superfície ter o primeiro quadro, é a janela que mostra a marca parada: sem isto o app aparecia antes
+        background = object : Drawable() {
+            override fun draw(c: Canvas) { synchronized(gate) { if (!still) scene(c) else { c.drawColor(ground); logo(c) } } }
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(filter: ColorFilter?) {}
+            @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.OPAQUE
+        }
+    }
 
-    /** A tela do sistema vai sair: {@code icon} é onde ela deixou o ícone (null: não mostrou nenhum). */
-    fun begin(icon: RectF?) {
-        if (began != 0L) return
-        icon?.let(mark::set)
-        began = SystemClock.uptimeMillis(); last = began
-        invalidate()
+    /**
+     * A tela do sistema vai sair: {@code icon} é onde ela deixou o ícone (null: não mostrou nenhum). {@code shown} é
+     * chamado na thread da tela quando a abertura já cobre tudo.
+     */
+    fun begin(icon: RectF?, shown: () -> Unit = {}) {
+        brush.post {
+            if (began != 0L) { screen.post(shown); return@post }
+            synchronized(gate) { icon?.let(mark::set) }
+            covered = shown
+            began = SystemClock.uptimeMillis(); last = began
+            tick()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
         val s = 288 * d
-        mark.set((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2)
+        synchronized(gate) { mark.set((w - s) / 2, (h - s) / 2, (w + s) / 2, (h + s) / 2) }
     }
 
-    override fun onDraw(c: Canvas) {
-        val now = SystemClock.uptimeMillis()
-        if (began != 0L && !ended) {
-            val dt = min(now - last, 50L).toFloat(); last = now
-            t += dt
-            when (OpeningRule.step(now - began, ready, failed)) {
-                OpeningRule.Step.REVEAL -> if (!leaving) { out = 0f; onReveal() } else out += dt / if (still) Motion.STILL else OpeningRule.REVEAL
-                OpeningRule.Step.WAIT -> wait = min(1f, wait + dt / Motion.SCREEN)
-                OpeningRule.Step.DRAW -> {}
-            }
-            if (out >= 1f) { ended = true; post(onEnd); return }
-        }
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        synchronized(gate) { alive = true }
+        brush.post { tick() }
+        // aparelhos que não avisam da saída da tela do sistema
+        screen.postDelayed({ begin(null) }, 500)
+    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceDestroyed(holder: SurfaceHolder) = synchronized(gate) { alive = false }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        thread.quitSafely()
+    }
+
+    private fun tick() {
+        if (began == 0L || ended || ticking) return
+        ticking = true
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun doFrame(nanos: Long) {
+        ticking = false
         if (ended) return
-        if (still) {
-            val a = if (leaving) ((1 - out) * 255).toInt() else 255
-            val n = c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), a)
-            c.drawColor(ground); logo(c); waiting(c); c.restoreToCount(n)
-        } else scene(c)
-        if (began != 0L) postInvalidateOnAnimation()
+        val now = max(last, nanos / 1_000_000)
+        if (drawn == 2) screen.post { background = null; postOnAnimation { postOnAnimation { bare = true } } }
+        // os dois primeiros quadros saem parados: neles a placa de vídeo ainda está se preparando
+        val dt = if (drawn < 2) 0f else min(now - last, 50L).toFloat()
+        last = now
+        t += dt
+        when (OpeningRule.step(now - began, ready && bare, failed)) {
+            OpeningRule.Step.REVEAL -> if (!leaving) { out = 0f; screen.post { onReveal() } } else out += dt / if (still) Motion.STILL else OpeningRule.REVEAL
+            OpeningRule.Step.WAIT -> wait = min(1f, wait + dt / Motion.SCREEN)
+            OpeningRule.Step.DRAW -> {}
+        }
+        if (out >= 1f) ended = true
+        val on = synchronized(gate) { alive && show() }
+        if (on) drawn++
+        // o terceiro quadro: os dois primeiros já chegaram à tela
+        if (drawn >= 3 || ended) covered?.let { covered = null; screen.post(it) }
+        if (ended) screen.post { onEnd() } else if (on) tick()
+    }
+
+    /** Desenha um quadro. O último fica vazio: a tela de baixo já está inteira. */
+    private fun show(): Boolean {
+        val c = runCatching { if (Build.VERSION.SDK_INT >= 26) holder.lockHardwareCanvas() else holder.lockCanvas() }.getOrNull() ?: return false
+        try {
+            c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            if (!ended) frame(c)
+        } finally { runCatching { holder.unlockCanvasAndPost(c) } }
+        return true
+    }
+
+    private fun frame(c: Canvas) {
+        if (!still) return scene(c)
+        val a = if (leaving) ((1 - out) * 255).toInt() else 255
+        val n = c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), a)
+        c.drawColor(ground); logo(c); waiting(c); c.restoreToCount(n)
     }
 
     /** Um quadro da animação, com a revelação. */
@@ -101,7 +185,8 @@ internal abstract class Opening(ctx: Context, protected val accent: Int) : View(
     /** Até onde a marca desce: o texto da espera vai embaixo. */
     protected abstract val foot: Float
 
-    protected fun ease(from: Float, ms: Float) = Motion.CURVE.getInterpolation(((t - from) / ms).coerceIn(0f, 1f))
+    /** O ícone crescendo até virar a tela: começa e termina devagar, com o movimento repartido por todos os quadros. */
+    protected fun growth(): Float { val x = (t / GROW).coerceIn(0f, 1f); return x * x * (3 - 2 * x) }
     protected inline fun Canvas.icon(scale: Float, draw: Canvas.() -> Unit) {
         val n = save()
         translate(mark.centerX(), mark.centerY()); scale(mark.width() / 108 * scale, mark.width() / 108 * scale); translate(-54f, -54f)
@@ -154,9 +239,10 @@ internal class FilmesOpening(ctx: Context, accent: Int) : Opening(ctx, accent) {
     private val flying = Random(7).let { r -> List(14) { i -> floatArrayOf(40f + i * 2.1f, (i - 6.5f) * 13 + r.nextFloat() * 14 - 7, -(120f + r.nextFloat() * 95), 3.6f + r.nextFloat() * 2.6f) } }
     private val beam = Path()
     private val breu by lazy { Breu(accent) }
+    init { thread(priority = Thread.MIN_PRIORITY) { breu } }
     private var burst = -1f
 
-    private val size get() = 1 + .22f * ease(0f, GROW)
+    private val size get() = 1 + .22f * growth()
     override val foot get() = mark.centerY() + (85 - 54) * mark.width() / 108 * if (still) 1f else size
 
     override fun logo(c: Canvas) = c.icon(1f) { pops(this, 0f); pail(this) }
@@ -172,7 +258,7 @@ internal class FilmesOpening(ctx: Context, accent: Int) : Opening(ctx, accent) {
         if (leaving) { cone(mouth, unit, p); cut(c, beam) }
         c.drawColor(ground)
         // o ícone cresce até virar a tela
-        val grown = ease(0f, GROW)
+        val grown = growth()
         if (grown < 1f) {
             paint.reset(); paint.isAntiAlias = true; paint.color = Color.parseColor("#4F46A5"); paint.alpha = ((1 - grown) * 150).toInt()
             c.drawCircle(mark.centerX(), mark.centerY(), 36 * mark.width() / 108 + grown * hypot(width.toFloat(), height.toFloat()) / 2, paint)
@@ -257,10 +343,11 @@ internal class AnimesOpening(ctx: Context, accent: Int) : Opening(ctx, accent) {
     private val rays = Path()
     private val disc = Path()
     private val half = Path()
-    /** o Nori procurando; só é lido se a espera for longa */
+    /** o Nori procurando, para a espera longa */
     private val nori: Bitmap? by lazy { runCatching { context.assets.open("www/nori-procura.webp").use(BitmapFactory::decodeStream) }.getOrNull() }
+    init { thread(priority = Thread.MIN_PRIORITY) { nori } }
 
-    private val size get() = 1 + .25f * ease(0f, GROW)
+    private val size get() = 1 + .25f * growth()
     override val foot get() = mark.centerY() + 24 * mark.width() / 108 * if (still) 1f else size
 
     override fun logo(c: Canvas) = c.icon(1f) { triangle(this, 1f) }
@@ -298,7 +385,7 @@ internal class AnimesOpening(ctx: Context, accent: Int) : Opening(ctx, accent) {
 
     private fun whole(c: Canvas) {
         c.drawColor(ground)
-        val grown = ease(0f, GROW); val reach = hypot(width.toFloat(), height.toFloat()) / 2 + d
+        val grown = growth(); val reach = hypot(width.toFloat(), height.toFloat()) / 2 + d
         // os raios se abrem do centro: é o ícone virando a tela
         val n = c.save()
         val r = 26 * mark.width() / 108 * grown + reach * grown

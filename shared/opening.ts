@@ -35,21 +35,25 @@ export function screenReady(styles?: Promise<unknown>) {
   })).then(() => {
     if (window.__opening) return reveal(window.__opening)
     if (typeof host()?.ready !== 'function') return finish()
-    window.__reveal = () => rise(30)
-    window.__opened = finish
-    if (!host()!.ready!()) return finish()
+    // os blocos já esperam no começo da subida: se só fossem para lá na revelação, apareceriam, sumiriam e subiriam
+    const up = rise(30)
+    up.forEach((a) => a.pause())
+    const go = () => up.forEach((a) => { if (a.playState === 'paused') a.play() })
+    window.__reveal = go
+    window.__opened = () => { go(); finish() }
+    if (!host()!.ready!()) { up.forEach((a) => a.cancel()); return finish() }
     // se o aviso do fim se perder, o app não fica esperando
-    setTimeout(finish, 2500)
+    setTimeout(window.__opened, 2500)
   })
 }
 
 /** Os blocos do início sobem em cascata. Só os que aparecem na tela. */
-function rise(gap: number) {
+function rise(gap: number): Animation[] {
   const home = document.querySelector('[data-home]')
-  if (!home || reduced()) return
+  if (!home || reduced()) return []
   const blocks = [...home.children].flatMap((e) => (e.hasAttribute('data-group') ? [...e.children] : [e]))
     .filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top < innerHeight })
-  blocks.forEach((e, i) => animate(e, [{ transform: 'translateY(26px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: TIME.fly, delay: i * gap }))
+  return blocks.map((e, i) => animate(e, [{ transform: 'translateY(26px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: TIME.fly, delay: i * gap }))
 }
 
 /** Windows: a logo voa num arco até o lugar dela no menu, os itens entram da esquerda e o conteúdo sobe. */

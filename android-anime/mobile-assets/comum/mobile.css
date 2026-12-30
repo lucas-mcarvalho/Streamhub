@@ -16,9 +16,7 @@
   background: linear-gradient(to top, rgb(var(--base)) 1%, rgb(var(--base) / .91) 25%, rgb(var(--base) / .50) 47%, transparent 74%, #020d1899);
 }
 .cinema > .safe-top { padding-top: max(.75rem, env(safe-area-inset-top)); gap: .45rem; }
-.cinema > .safe-top > span { background: #040e18cc; padding: .52rem .75rem; font-size: .78rem; }
 .cinema > .safe-top a { background: #040e18cc; padding: .25rem .65rem .25rem .3rem; }
-.hub-mark { margin-right: .52rem; border-right: 1px solid #ffffff65; padding-right: .52rem; color: #68efd4; font-weight: 900; }
 .cinema > .cinema-text { padding-bottom: .1rem; }
 .cinema h1 { font-size: clamp(1.75rem, 7.8vw, 2.5rem); line-height: 1.07; letter-spacing: -.045em; text-wrap: balance; }
 .cinema h1 + p { margin-top: .55rem; color: rgb(var(--fg) / .8); }
@@ -32,7 +30,7 @@
 .reel-controls { position: relative; align-items: center; margin-top: .1rem; gap: .2rem; }
 .reel-controls button { width: 1.9rem; height: 2.65rem; background: transparent; border-radius: 0; }
 .reel-controls .play-reel { position: absolute; right: 0; display: grid; place-items: center; width: 2.6rem; }
-nav.safe-bottom { background: rgb(var(--base) / .97); border-top: 1px solid rgb(var(--line)); }
+nav.safe-bottom { background: rgb(var(--base)); border-top: 1px solid rgb(var(--line)); }
 nav.safe-bottom > div { position: relative; }
 .tab-beam { position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: 0 0; transition: opacity var(--t-lost); }
 .tab-beam::before { content: ""; display: block; height: 3px; background: rgb(var(--accent)); border-radius: 0 0 4px 4px; box-shadow: 0 3px 14px rgb(var(--accent) / .55); }
@@ -53,7 +51,6 @@ a.press.block > p.text-muted { font-size: .72rem; }
 @keyframes enter-screen { from { opacity: .42; transform: translateX(10px); } }
 @keyframes lift { from { transform: translateY(30%); opacity: .45; } }
 @media (max-width: 355px) {
-  .hub-mark { display: none; }
   .cinema .press { padding-inline: .65rem; }
   .reel-controls button[aria-current] { width: 1.4rem; }
 }

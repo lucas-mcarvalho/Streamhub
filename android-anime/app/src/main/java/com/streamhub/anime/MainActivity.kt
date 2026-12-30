@@ -112,13 +112,11 @@ class MainActivity : ComponentActivity() {
             else {
                 val icon = runCatching { system.iconView }.getOrNull()?.takeIf { it.width > 0 }
                 val at = IntArray(2).also { a -> icon?.getLocationInWindow(a) }
-                o.begin(icon?.let { RectF(at[0].toFloat(), at[1].toFloat(), at[0] + it.width.toFloat(), at[1] + it.height.toFloat()) })
-                o.postOnAnimation { system.remove(); bars() }
+                val gone = Runnable { system.remove(); bars() }
+                o.begin(icon?.let { RectF(at[0].toFloat(), at[1].toFloat(), at[0] + it.width.toFloat(), at[1] + it.height.toFloat()) }) { gone.run() }
             }
             bars()
         }
-        // aparelhos que não avisam da saída da tela do sistema
-        opening?.let { it.postDelayed({ it.begin(null) }, 700) }
 
         // o conteúdo fica entre a barra de status e a de navegação (e acima do teclado)
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
