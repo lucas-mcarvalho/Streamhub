@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.streamhub.anime.Backup
 import com.streamhub.anime.Net
+import com.streamhub.anime.OpeningRule
 import com.streamhub.anime.PlayerActivity
 import com.streamhub.anime.Torrents
 import com.streamhub.anime.Updater
@@ -64,6 +68,10 @@ class HubActivity : ComponentActivity() {
 
     private val storage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** a abertura (Opening.kt) está na tela */
+    private var opening by mutableStateOf(false)
+    private val ok = OkGuard()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Android 10 e anteriores: a cópia automática precisa da permissão de armazenamento (pede uma vez, com algo para salvar)
@@ -72,6 +80,7 @@ class HubActivity : ComponentActivity() {
         if (savedInstanceState == null) Updater.cleanup(this)
         // abre em "Quem está assistindo?" (como nos streamings)
         if (savedInstanceState == null) { Nav.stack.clear(); Nav.stack.add(Entry(Screen.Profiles)) }
+        opening = OpeningRule.shows(savedInstanceState != null, inMemory)
         Playback.launcher = { json -> player.launch(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.ARGS, json)) }
         // lista de episódios no player: trocar de episódio sem sair dele (a fonte é escolhida aqui, sem a tela de fontes)
         PlayerActivity.switcher = PlayerActivity.EpisodeSwitcher { key, state, report, done -> Playback.switchTo(key, state, report, done) }
@@ -97,6 +106,7 @@ class HubActivity : ComponentActivity() {
                 val home = if (modal) Nav.stack.lastOrNull { it.screen == Screen.Home } else null
                 val page = home ?: top
                 GlideLayer { key(page) { HubPage(page) } }
+                if (opening) TvOpening { opening = false; inMemory = true }
                 if (home != null) key(top) {
                     Dialog(onDismissRequest = { Nav.pop() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                         Box(Modifier.fillMaxSize(.79f).arrive(top).clip(RoundedCornerShape(18.dp))) {
@@ -115,6 +125,7 @@ class HubActivity : ComponentActivity() {
 
     /** Teclas de mídia do controle com o vídeo na janela. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode in CONFIRM && ok.swallows(opening, event.action == KeyEvent.ACTION_DOWN, event.repeatCount)) return true
         val media = event.keyCode in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE)
         val p = Mini.player
         if (!media || p == null) return super.dispatchKeyEvent(event)
@@ -127,6 +138,12 @@ class HubActivity : ComponentActivity() {
         super.onStop()
         Mini.hidden()
         HubBackup.autoSave(applicationContext)
+    }
+
+    companion object {
+        /** a abertura já passou neste processo */
+        private var inMemory = false
+        private val CONFIRM = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A)
     }
 
     override fun onDestroy() {

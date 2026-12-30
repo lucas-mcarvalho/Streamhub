@@ -36,6 +36,7 @@
         <activity
             android:name="com.streamhub.hub.HubActivity"
             android:exported="true"
+            android:theme="@style/TvTheme"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:windowSoftInputMode="adjustNothing">

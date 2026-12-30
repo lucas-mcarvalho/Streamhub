@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="tv_app_name">StreamHub TV</string>
+    <!-- preto desde o primeiro instante: a abertura (Opening.kt) começa daí -->
+    <style name="TvTheme" parent="AppTheme">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

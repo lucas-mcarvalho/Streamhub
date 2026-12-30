@@ -211,7 +211,7 @@ internal fun GlideLayer(content: @Composable BoxScope.() -> Unit) {
  * De 0 a 1 em {@code ms}, contando no máximo 40 ms por quadro: a tela que abre por baixo prende a TV por alguns quadros, e
  * pelo relógio o voo inteiro passaria sem aparecer.
  */
-private suspend fun paced(ms: Int, onFrame: (Float) -> Unit) {
+internal suspend fun paced(ms: Int, onFrame: (Float) -> Unit) {
     var last = 0L
     var t = 0f
     while (t < ms) withFrameNanos { now ->
