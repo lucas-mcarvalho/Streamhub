@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [react(), mode === 'desktop' && {
     name: 'interface-desktop',
-    transformIndexHtml: { order: 'pre' as const, handler: (html: string) => openingHtml(html.replace('/src/main.tsx', '/src/desktop/main.tsx'), mark) },
+    transformIndexHtml: { order: 'pre' as const, handler: (html: string) => openingHtml(html.replace('/src/main.tsx', '/src/desktop/main.tsx'), { ...mark, character: '<img src="./nori-procura.webp" alt="" style="display:block;width:100%">' }) },
   }],
   server: { fs: { allow: ['..'] } },   // shared/ fica fora da pasta do app
   build: { outDir: '../android-anime/app/src/main/assets/www', emptyOutDir: true, target: 'es2020', chunkSizeWarningLimit: 900 },

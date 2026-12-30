@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { animate, done, growFrames, reduced, TIME } from '../../../shared/motion'
 import type { Item } from '../lib/news'
 import { useClock, useOnScreen } from './motion'
-import { Personagem } from './Personagem'
+import { Nori } from './Nori'
 import { useTrap } from './trap'
 import { btn } from './ui'
 
@@ -73,7 +73,7 @@ export default function News({ from, version, items, onClose }: { from: string; 
       <div className="news-back animate-fade" onClick={close} />
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby="news-title" className="free news-box">
         <div className="flex items-center gap-4">
-          <Personagem className="w-16 shrink-0" />
+          <Nori pose="assiste" className="w-16 shrink-0" />
           <div className="min-w-0">
             <h2 id="news-title" className="text-sm font-bold text-muted">O que há de novo</h2>
             <p className="text-4xl font-black leading-tight"><Version from={from} to={version} /></p>

@@ -2,6 +2,8 @@ package com.streamhub.anime
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -255,6 +257,8 @@ internal class AnimesOpening(ctx: Context, accent: Int) : Opening(ctx, accent) {
     private val rays = Path()
     private val disc = Path()
     private val half = Path()
+    /** o Nori procurando; só é lido se a espera for longa */
+    private val nori: Bitmap? by lazy { runCatching { context.assets.open("www/nori-procura.webp").use(BitmapFactory::decodeStream) }.getOrNull() }
 
     private val size get() = 1 + .25f * ease(0f, GROW)
     override val foot get() = mark.centerY() + 24 * mark.width() / 108 * if (still) 1f else size
@@ -310,6 +314,16 @@ internal class AnimesOpening(ctx: Context, accent: Int) : Opening(ctx, accent) {
         // na espera longa o próprio play respira
         val breathe = 1 + .05f * wait * sin((t - OpeningRule.WAIT) / 420f)
         val drawn = max((t - GROW) / 260, if (leaving) out * 5 else 0f).coerceIn(0f, 1f)
+        if (wait > 0f) nori?.let {
+            // ele sobe de trás do play
+            val s = 62 * mark.width() / 108 * size; val foot = mark.centerY() + 6 * mark.width() / 108 * size
+            val k = c.save()
+            c.clipRect(0f, 0f, width.toFloat(), foot)
+            val top = foot - s + (1 - Motion.CURVE.getInterpolation(wait)) * s
+            paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
+            c.drawBitmap(it, null, RectF(mark.centerX() - s / 2, top, mark.centerX() + s / 2, top + s), paint)
+            c.restoreToCount(k)
+        }
         c.icon(size * breathe) { triangle(this, drawn) }
         waiting(c)
     }

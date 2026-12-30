@@ -5,7 +5,7 @@ import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
 import { RestoreLink } from './Backup'
 import { useRecolor } from './motion'
-import { Personagem } from './Personagem'
+import { Nori } from './Nori'
 import { useTrap } from './trap'
 import { btn } from './ui'
 
@@ -16,8 +16,8 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
   const recolor = useRecolor()
   const steps = [
     <div key={0} className="animate-rise">
-      <Personagem className="w-28" />
-      <h1 className="mt-6 text-center text-3xl font-black">Animes</h1>
+      <Nori pose="pipoca" className="w-36" />
+      <h1 className="mt-6 text-center text-3xl font-black">Oi, eu sou o Nori!</h1>
       <p className="mt-3 text-center text-sm text-muted">Seus animes, com legenda em português, direto no {isDesktop ? 'computador' : 'celular'}.</p>
       <ul className="mt-8 space-y-4 text-sm">
         <li className="flex gap-3"><PlayCircle className="shrink-0 text-accent-400" size={20} /><span><b>Catálogo completo</b>: em alta, temporada atual, populares, com episódios e temporadas.</span></li>
@@ -26,7 +26,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </ul>
     </div>,
     <div key={1} className="animate-rise">
-      <Personagem className="w-28" />
+      <Nori pose="controle" className="w-36" />
       <h2 className="mt-5 text-center text-2xl font-black">Qual é a sua cor?</h2>
       <p className="mt-2 text-center text-sm text-muted">Dá para mudar depois em {isDesktop ? 'Ajustes' : 'Mais'}.</p>
       <div className="mt-6 grid grid-cols-2 gap-2">
@@ -44,7 +44,7 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       </div>
     </div>,
     <div key={2} className="animate-rise text-center">
-      <Personagem className="w-28" />
+      <Nori pose="assiste" className="w-36" />
       <h2 className="mt-5 text-2xl font-black">Hora da sessão!</h2>
       <p className="mt-3 text-sm text-muted">Escolha um anime, um episódio e a fonte. Agora vou mostrar onde fica cada coisa. O <b className="text-fg">Guia</b> completo está em {isDesktop ? 'Ajustes' : 'Mais'}.</p>
     </div>,

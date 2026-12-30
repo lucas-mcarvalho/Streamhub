@@ -4,7 +4,7 @@ import { ChevronDown, Compass, MapPin } from 'lucide-react'
 import { animate, TIME } from '../../../shared/motion'
 import { PageHeader } from '../components/cards'
 import { Ring } from '../components/motion'
-import { Personagem } from '../components/Personagem'
+import { Nori } from '../components/Nori'
 import { btn, btnGhost, card, Chip } from '../components/ui'
 import { ask, READ } from '../lib/onboarding'
 import { useStored } from '../lib/store'
@@ -64,7 +64,7 @@ export default function Guide() {
       <PageHeader title="Guia" sub="Como funciona cada parte do StreamHub" />
       <div className="px-4 pt-4">
         <div className={card + ' flex items-center gap-4 p-4'}>
-          <Personagem className="w-14 shrink-0" />
+          <Nori pose="assiste" className="w-16" />
           <div className="min-w-0 flex-1">
             <p className="text-sm text-fg/85">Escolha um anime, um episódio e a fonte: o app testa a fonte e toca com legenda em português quando houver.</p>
             <button className={btn + ' mt-3 px-3.5 py-2 text-xs'} onClick={() => ask({ tour: true })}><Compass size={15} />Ver o guia de novo</button>

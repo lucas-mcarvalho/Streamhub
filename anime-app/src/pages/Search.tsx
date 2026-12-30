@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Nori } from '../components/Nori'
 import { useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon, X } from 'lucide-react'
 import { GENRES, genrePt, list, type Anime } from '../lib/anilist'
@@ -66,7 +67,7 @@ export default function Search() {
       {error ? <div className="px-4"><Notice text={error} /></div>
         : !anime ? <Spinner />
         : anime.length ? <Grid>{anime.map((a) => animePoster(a, true))}</Grid>
-        : <p className="px-4 text-sm text-muted">Nada no catálogo com esse nome. Tente o nome em inglês ou japonês (romaji).</p>}
+        : <div className="grid justify-items-center px-4 pt-4 text-center text-sm text-muted"><Nori pose="procura" className="mb-3 w-28" />Nada no catálogo com esse nome. Tente o nome em inglês ou japonês (romaji).</div>}
       {fromAddons.length > 0 && (
         <>
           <h2 className="px-4 pb-2 pt-6 text-sm font-bold text-muted">Nos catálogos dos addons</h2>

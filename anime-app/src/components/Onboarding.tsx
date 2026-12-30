@@ -8,7 +8,7 @@ import { opened } from '../../../shared/opening'
 import { RestoredNotice } from './Backup'
 import { useOpened } from './motion'
 import News from './News'
-import { Personagem } from './Personagem'
+import { Nori } from './Nori'
 import Tour, { type Step } from './Tour'
 import { btn, btnGhost, Sheet } from './ui'
 import Welcome from './Welcome'
@@ -76,7 +76,7 @@ export default function Onboarding() {
   if (stage === 'invite' && pathname === '/') return (
     <Sheet title="Quer conhecer o app?" onClose={finish}>
       <div className="flex items-center gap-4">
-        <Personagem className="w-16 shrink-0" />
+        <Nori pose="pipoca" className="w-16 shrink-0" />
         <p className="text-sm text-muted">Em um minuto eu mostro onde fica cada coisa, na própria tela. Dá para pular quando quiser e ver de novo no Guia.</p>
       </div>
       <div className="mt-5 flex gap-2">

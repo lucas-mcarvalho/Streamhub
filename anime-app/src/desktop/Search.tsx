@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Nori } from '../components/Nori'
 import { useSearchParams } from 'react-router-dom'
 import { GENRES, genrePt, list, type Anime } from '../lib/anilist'
 import { catalog, searchCatalogs, type MetaPreview } from '../lib/addons'
@@ -38,7 +39,7 @@ export default function Search() {
       </div>
     )}>
       {error ? <Notice text={error} /> : !anime ? <Spinner className="w-full" /> : anime.length ? anime.map(animeCard)
-        : <p className="w-full pt-10 text-center text-muted">Nada no catálogo com esse nome. Tente o nome em inglês ou japonês (romaji).</p>}
+        : <div className="grid w-full justify-items-center pt-10 text-center text-muted"><Nori pose="procura" className="mb-3 w-32" />Nada no catálogo com esse nome. Tente o nome em inglês ou japonês (romaji).</div>}
       {fromAddons.length > 0 && <>
         <h2 className="display w-full pt-4 text-2xl">Nos catálogos dos addons</h2>
         {fromAddons.map((m) => <Card key={m.type + m.id} to={linkOf(`${m.type}|${m.id}`)} title={m.name} cover={m.poster} sub={m.releaseInfo} />)}

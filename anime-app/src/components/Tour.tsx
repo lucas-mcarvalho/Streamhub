@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { animate } from '../../../shared/motion'
 import { isDesktop } from '../lib/native'
-import { Personagem } from './Personagem'
+import { Nori } from './Nori'
 import { backStack, btn, btnGhost } from './ui'
 
 export type Step = { target: string; title: string; text: string }
@@ -168,7 +168,7 @@ export default function Tour({ steps, start = 0, single = false, onStep, onEnd }
       <div ref={line} className="tour-line" style={{ visibility: 'hidden' }} />
       <div ref={bubble} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" className="free tour-bubble" style={{ visibility: 'hidden' }}>
         <div className="flex gap-3">
-          <Personagem className="w-12 shrink-0 self-start" />
+          <Nori pose="controle" className="w-12 shrink-0 self-start" />
           <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
             {!single && <span className="sr-only">Passo {pos + 1} de {left.length}.</span>}
             <p id="tour-title" className="font-bold leading-tight">{s.title}</p>

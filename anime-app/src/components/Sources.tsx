@@ -10,6 +10,7 @@ import { fmtRate, startTorrent, stopTorrent, torrentHash, torrentStatus, torrent
 import { getSettings, load, save } from '../lib/store'
 import { cachedHashes, torboxKey, torboxLink } from '../lib/torbox'
 import { SpeedBar, useRank } from './motion'
+import { Nori } from './Nori'
 import { btn, btnGhost, Chip, Pill, Sheet, Spinner } from './ui'
 
 /** O que o painel precisa saber do vídeo: ids para os addons, nomes para o player e o progresso. */
@@ -427,7 +428,7 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
           : isT || tphase ? (tphase ? <TorrentProgress phase={tphase} onOpenNow={tphase.step === 'buffering' ? () => openNow.current?.() : undefined} /> : <TorrentInfo s={picked} />)
           : checking ? (
           <div className="flex items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4">
-            <Loader2 size={22} className="shrink-0 animate-spin text-accent-400" />
+            <Nori pose="procura" className="w-14" />
             <div><p className="font-semibold">Testando a fonte…</p><p className="text-xs text-muted">Velocidade, estabilidade e a resolução real do vídeo. Leva poucos segundos; dá para assistir sem esperar.</p><div className="mt-2.5"><SpeedBar ratio={live ?? 0} /></div></div>
           </div>
         ) : check && <CheckPanel c={check} />}
@@ -469,7 +470,7 @@ export default function SourcesSheet({ ctx, onClose, autoAddon }: { ctx: WatchCt
             {addonNames.map((n) => <Chip key={n} on={addonF === n} onClick={() => setAddonF(addonF === n ? undefined : n)}>{n}</Chip>)}
           </div>
           {pending.length > 0 && (
-            <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
+            <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Nori pose="procura" className="w-10" /><Loader2 size={13} className="shrink-0 animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
           )}
           {autoAddon && !autoDone.current && <Spinner label="Abrindo o próximo episódio…" />}
           {shown.length > 0 ? <ul ref={listRef} className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} onPick={() => pick(s)} />)}</ul>
