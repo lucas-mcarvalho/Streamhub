@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Loader2, RotateCcw, Trash2 } from 'lucide-react'
 import { restoreBackup, takeRestored, wipeData } from '../lib/backup'
 import { Sheet, btn, btnGhost } from './ui'
@@ -57,9 +57,10 @@ export function WipeButton() {
   )
 }
 
-/** Depois de recuperar, o app recarrega e mostra o que voltou. */
-export function RestoredNotice() {
+/** Depois de recuperar, o app recarrega e mostra o que voltou. {@code onDone}: já foi fechado, ou não havia nada. */
+export function RestoredNotice({ onDone }: { onDone?: () => void }) {
   const [r, setR] = useState(takeRestored)
+  useEffect(() => { if (!r) onDone?.() }, [r]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!r) return null
   return (
     <Sheet title="Dados recuperados" onClose={() => setR(null)}>

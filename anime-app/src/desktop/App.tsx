@@ -12,6 +12,7 @@ import More from '../pages/More'
 import Guide from '../pages/Guide'
 import Browse from '../pages/Browse'
 import { backStack } from '../components/ui'
+import Onboarding from '../components/Onboarding'
 import DesktopPlayer from '../components/DesktopPlayer'
 import { installDefaults } from '../lib/addons'
 import { checkUpdate } from '../lib/update'
@@ -19,21 +20,22 @@ import { UpdateBanner } from '../components/Update'
 import { applyTheme } from '../lib/theme'
 import { getSettings, useSettings } from '../lib/store'
 
-const NAV = [
+type Entry = { to: string; label: string; icon: typeof HomeIcon; guide?: string }
+const NAV: Entry[] = [
   { to: '/', label: 'Início', icon: HomeIcon },
   { to: '/explorar/trending', label: 'Em alta', icon: Flame },
   { to: '/explorar/season', label: 'Temporada', icon: CalendarDays },
   { to: '/explorar/popular', label: 'Populares', icon: Star },
 ]
-const MINE = [
-  { to: '/lista', label: 'Minha lista', icon: Heart },
+const MINE: Entry[] = [
+  { to: '/lista', label: 'Minha lista', icon: Heart, guide: 'lista' },
   { to: '/historico', label: 'Histórico', icon: HistoryIcon },
-  { to: '/addons', label: 'Addons', icon: Puzzle },
-  { to: '/mais', label: 'Ajustes', icon: Settings },
+  { to: '/addons', label: 'Addons', icon: Puzzle, guide: 'addons' },
+  { to: '/mais', label: 'Ajustes', icon: Settings, guide: 'mais' },
 ]
 
-const Item = ({ to, label, icon: Icon }: (typeof NAV)[number]) => (
-  <NavLink to={to} end={to === '/'}
+const Item = ({ to, label, icon: Icon, guide }: Entry) => (
+  <NavLink to={to} end={to === '/'} data-guide={guide}
     className={({ isActive }) => `relative flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] ${isActive ? 'bg-surface2 font-bold text-fg' : 'font-medium text-muted hover:bg-surface hover:text-fg'}`}>
     {({ isActive }) => <>
       {isActive && <span className="absolute left-0 h-5 w-[3px] rounded-sm bg-accent-500" />}
@@ -83,7 +85,7 @@ function TopBar() {
     <header className="fixed left-[220px] right-0 top-0 z-30 flex h-14 items-center gap-2 bg-canvas/95 px-5">
       <button aria-label="Voltar" className={arrow} onClick={() => nav(-1)}><ChevronLeft size={20} /></button>
       <button aria-label="Avançar" className={arrow} onClick={() => nav(1)}><ChevronRight size={20} /></button>
-      <label className="mx-auto flex w-full max-w-md items-center gap-2.5 rounded-lg border border-line/60 bg-surface px-3 py-2 focus-within:border-fg/50">
+      <label data-guide="buscar" className="mx-auto flex w-full max-w-md items-center gap-2.5 rounded-lg border border-line/60 bg-surface px-3 py-2 focus-within:border-fg/50">
         <SearchIcon size={15} className="text-muted" />
         <input ref={input} value={text} onChange={(e) => setText(e.target.value)} onFocus={() => { if (!searching) nav('/buscar') }}
           placeholder="Pesquisar animes" className="w-full bg-transparent text-[13px] outline-none" />
@@ -143,6 +145,7 @@ function Shell() {
         <Route path="/mais" element={column(<More />)} />
         <Route path="/guia" element={column(<Guide />)} />
       </Routes>
+      <Onboarding />
     </div>
   )
 }

@@ -11,8 +11,7 @@ import Addons from './pages/Addons'
 import More from './pages/More'
 import Guide from './pages/Guide'
 import Browse from './pages/Browse'
-import Welcome from './components/Welcome'
-import { RestoredNotice } from './components/Backup'
+import Onboarding from './components/Onboarding'
 import { askPermission, autoBackup } from './lib/backup'
 import { backStack } from './components/ui'
 import { installDefaults } from './lib/addons'
@@ -22,10 +21,10 @@ import { getSettings, useSettings } from './lib/store'
 
 const TABS = [
   { to: '/', label: 'Início', icon: HomeIcon },
-  { to: '/buscar', label: 'Buscar', icon: SearchIcon },
-  { to: '/lista', label: 'Minha lista', icon: Bookmark },
-  { to: '/addons', label: 'Addons', icon: Puzzle },
-  { to: '/mais', label: 'Mais', icon: Menu },
+  { to: '/buscar', label: 'Buscar', icon: SearchIcon, guide: 'buscar' },
+  { to: '/lista', label: 'Minha lista', icon: Bookmark, guide: 'lista' },
+  { to: '/addons', label: 'Addons', icon: Puzzle, guide: 'addons' },
+  { to: '/mais', label: 'Mais', icon: Menu, guide: 'mais' },
 ]
 
 /** Com o teclado aberto (a tela encolhe bastante), a barra de abas sai do caminho. */
@@ -50,8 +49,8 @@ function TabBar() {
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line/50 bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex max-w-2xl">
         {isAndroid && <span aria-hidden="true" className="tab-beam" style={{ width: `${100 / TABS.length}%`, transform: `translateX(${Math.max(0, index) * 100}%)`, opacity: index < 0 ? 0 : 1 }} />}
-        {TABS.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end={to === '/'}
+        {TABS.map(({ to, label, icon: Icon, guide }) => (
+          <NavLink key={to} to={to} end={to === '/'} data-guide={guide}
             className={({ isActive }) => `press flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${isActive ? 'text-accent-400' : 'text-muted'}`}>
             {({ isActive }) => <><Icon size={22} strokeWidth={isActive ? 2.5 : 2} />{label}</>}
           </NavLink>
@@ -87,7 +86,6 @@ function Shell() {
     mq?.addEventListener('change', on)
     return () => mq?.removeEventListener('change', on)
   }, [])
-  const [first, setFirst] = useState(() => !localStorage.getItem('anime.welcomed'))
   useEffect(() => { installDefaults(); checkUpdate() }, [])
   useEffect(() => {
     if (!isAndroid) return
@@ -109,8 +107,7 @@ function Shell() {
         <Route path="/guia" element={<Guide />} />
       </Routes>
       <TabBar />
-      <RestoredNotice />
-      {first && <Welcome onDone={() => { localStorage.setItem('anime.welcomed', '1'); setFirst(false) }} />}
+      <Onboarding />
     </div>
   )
 }

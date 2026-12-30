@@ -1,11 +1,11 @@
 import { isAndroid, isDesktop } from '../lib/native'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, PlayCircle, Puzzle } from 'lucide-react'
 import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
 import { RestoreLink } from './Backup'
 import { Personagem } from './Personagem'
-import { btn } from './ui'
+import { backStack, btn } from './ui'
 
 /** Boas-vindas da primeira abertura: o que o app faz e a escolha do tema e da cor. */
 export default function Welcome({ onDone }: { onDone: () => void }) {
@@ -47,13 +47,33 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
     </div>,
   ]
   const last = step === steps.length - 1
+  // voltar (Android, Esc e Alt+←): um passo; no primeiro, segue o normal do aparelho. O foco não sai daqui.
+  const root = useRef<HTMLDivElement>(null)
+  const main = useRef<HTMLButtonElement>(null)
+  const at = useRef(step)
+  at.current = step
+  useEffect(() => { main.current?.focus({ preventScroll: true }) }, [step])
+  useEffect(() => {
+    const back = () => { if (at.current > 0) { setStep(at.current - 1); return true } return false }
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopImmediatePropagation() }
+      if (e.key !== 'Tab') return
+      const all = Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])
+      const i = all.indexOf(document.activeElement as HTMLElement)
+      e.preventDefault()
+      all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus()
+    }
+    backStack.push(back)
+    window.addEventListener('keydown', key, true)
+    return () => { window.removeEventListener('keydown', key, true); const i = backStack.lastIndexOf(back); if (i >= 0) backStack.splice(i, 1) }
+  }, [])
   return (
-    <div className="premiere safe-top safe-bottom fixed inset-0 z-[60] flex flex-col bg-canvas px-6 animate-fade">
+    <div role="dialog" aria-modal="true" aria-label="Boas-vindas" ref={root} className="free premiere safe-top safe-bottom fixed inset-0 z-[60] flex flex-col bg-canvas px-6 animate-fade">
       <div className="flex justify-end pt-3"><button className="text-sm font-semibold text-muted" onClick={onDone}>Pular</button></div>
       <div className="premiere-content flex flex-1 flex-col justify-center">{steps[step]}</div>
       <div className="flex justify-center gap-1.5 pb-4">{steps.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i === step ? 'w-6 bg-accent-500' : 'w-1.5 bg-line'}`} />)}</div>
       {isAndroid && step === 0 && <RestoreLink />}
-      <button className={btn + ' mb-6 w-full py-3.5 text-base'} onClick={() => (last ? onDone() : setStep(step + 1))}>{last ? 'Começar' : 'Continuar'}</button>
+      <button ref={main} className={btn + ' mb-6 w-full py-3.5 text-base'} onClick={() => (last ? onDone() : setStep(step + 1))}>{last ? 'Começar' : 'Continuar'}</button>
     </div>
   )
 }

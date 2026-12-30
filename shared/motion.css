@@ -51,3 +51,11 @@
   .animate-fade, .animate-rise, .animate-up, .cascade, .letter, .mascot, .tour-bubble, [data-enter] { animation: still var(--t-still) ease-out !important; }
   .press:active { transform: none !important; opacity: .75; }
 }
+
+/* guia em cima da tela real (components/Tour.tsx): a sombra tem um furo no ponto explicado */
+.tour { position: fixed; inset: 0; z-index: 70; }
+.tour-shade { position: absolute; inset: 0; background: rgb(0 0 0 / .76); }
+.tour-bubble { position: absolute; width: min(21.5rem, calc(100vw - 24px)); padding: 1rem; border: 1px solid rgb(var(--accent) / .45); border-radius: 1.25rem; background: rgb(var(--surface)); box-shadow: 0 16px 44px rgb(0 0 0 / .5); color: rgb(var(--fg)); }
+.tour-line { position: absolute; inset: 0; background: rgb(var(--accent)); }
+.tour-dot { width: .7rem; height: .35rem; border-radius: 1rem; background: rgb(var(--line)); transform: scaleX(var(--w)); transition: transform var(--t-screen) var(--curve), background-color var(--t-screen); }
+.tour-dot[data-on] { background: rgb(var(--accent)); }

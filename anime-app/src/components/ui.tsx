@@ -16,9 +16,9 @@ export function Notice({ text, action }: { text: string; action?: ReactNode }) {
   return <div className={`${card} p-4 text-sm text-muted`}>{text}{action && <div className="mt-3">{action}</div>}</div>
 }
 
-export function Chip({ children, on, onClick }: { children: ReactNode; on?: boolean; onClick?: () => void }) {
+export function Chip({ children, on, onClick, role }: { children: ReactNode; on?: boolean; onClick?: () => void; role?: 'tab' }) {
   return (
-    <button type="button" onClick={onClick}
+    <button type="button" role={role} aria-selected={role && !!on} onClick={onClick}
       className={`press shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold ${on ? 'bg-accent-500 text-onaccent' : 'bg-surface2 text-fg/85'}`}>{children}</button>
   )
 }

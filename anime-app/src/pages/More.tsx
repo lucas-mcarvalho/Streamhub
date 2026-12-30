@@ -21,9 +21,9 @@ function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; o
   )
 }
 
-function Section({ icon: Icon, title, children }: { icon: typeof Moon; title: string; children: ReactNode }) {
+function Section({ icon: Icon, title, guide, children }: { icon: typeof Moon; title: string; guide?: string; children: ReactNode }) {
   return (
-    <section>
+    <section data-guide={guide}>
       <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-muted"><Icon size={15} />{title}</h2>
       <div className={card + ' divide-y divide-line/50 overflow-hidden'}>{children}</div>
     </section>
@@ -35,7 +35,7 @@ export default function More() {
   const sizes: { id: Settings['subtitleSize']; name: string }[] = [{ id: 'p', name: 'Pequena' }, { id: 'm', name: 'Média' }, { id: 'g', name: 'Grande' }]
   return (
     <div className="animate-fade">
-      <PageHeader title="Mais" />
+      <PageHeader title={isDesktop ? 'Ajustes' : 'Mais'} />
       <div className="space-y-6 px-4 pt-4">
         <Link to="/guia" className={card + ' press flex items-center gap-3 p-4'}>
           <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent-500 text-onaccent"><BookOpen size={22} /></span>
@@ -43,7 +43,7 @@ export default function More() {
           <ChevronRight size={18} className="text-muted" />
         </Link>
 
-        <Section icon={Moon} title="Tema">
+        <Section icon={Moon} title="Tema" guide="tema">
           <div className="grid grid-cols-2 gap-2 p-3">
             {THEMES.map((t) => (
               <button key={t.id} onClick={() => set({ theme: t.id })}
@@ -75,7 +75,7 @@ export default function More() {
           </div>
         </Section>
 
-        <Section icon={PlayCircle} title="Reprodução">
+        <Section icon={PlayCircle} title="Reprodução" guide="reproducao">
           <Toggle label="Próximo episódio automático" hint="Ao terminar um episódio, abre o seguinte com o mesmo addon" on={s.autoNext} onChange={(v) => set({ autoNext: v })} />
           <Toggle label="Pular abertura sozinho" hint="Quando os tempos da abertura são conhecidos (AniSkip). Desligado, aparece um botão" on={s.autoSkip} onChange={(v) => set({ autoSkip: v })} />
           <div className="px-4 py-3">
@@ -90,13 +90,13 @@ export default function More() {
           <Toggle label="Fontes de torrent" hint={isDesktop ? 'Nyaa e afins: tocam baixando no próprio computador. O arquivo é apagado ao fechar o player' : 'Nyaa e afins: tocam baixando no próprio celular (no 4G, usa os seus dados). O arquivo é apagado ao fechar o player'} on={s.torrents} onChange={(v) => set({ torrents: v })} />
         </Section>
 
-        <Section icon={Zap} title="TorBox">
+        <Section icon={Zap} title="TorBox" guide="torbox">
           <TorboxSection />
         </Section>
 
-        {<Section icon={Download} title="Atualização do app">
+        <Section icon={Download} title="Atualização do app" guide="atualizacao">
           <UpdateSection />
-        </Section>}
+        </Section>
 
         <Section icon={Sparkles} title="Conteúdo">
           <Toggle label="Traduzir sinopses para português" hint="As sinopses do catálogo vêm em inglês" on={s.translate} onChange={(v) => set({ translate: v })} />

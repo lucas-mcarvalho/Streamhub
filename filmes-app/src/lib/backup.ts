@@ -13,7 +13,7 @@ import { TORBOX_KEY, torboxKey } from './torbox'
 const APP = ADDONS_KEY.split('.')[0]
 /** Cada app web guarda tudo com o próprio nome na frente; "pos:" e "sourceMarks" são o progresso e as fontes marcadas. */
 const belongs = (k: string) => (k.startsWith(APP + '.') || k.startsWith('pos:') || k === 'sourceMarks') &&
-  k !== TORBOX_KEY && k !== `${APP}.welcomed` && !k.startsWith(`${APP}.update.`)
+  k !== TORBOX_KEY && k !== `${APP}.welcomed` && k !== `${APP}.guide.step` && !k.startsWith(`${APP}.update.`)
 
 type Missing = { id: string; name: string }
 export type BackupData = { prefs: Record<string, string>; missing: Missing[] }

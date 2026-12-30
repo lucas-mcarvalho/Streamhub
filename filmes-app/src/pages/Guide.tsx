@@ -98,7 +98,7 @@ const TOPICS: Topic[] = [
     id: 'atualizacao', icon: Download, title: 'Atualização', summary: 'Instalar a versão nova sem perder nada',
     body: <>
       <P>O app procura uma versão nova nas releases do projeto no GitHub ao abrir (no máximo a cada 12 horas) e em <B>Mais → Atualização do app → Procurar</B>.</P>
-      <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o app Filmes e Séries: permita, volte e toque em <B>Instalar</B>.</P>
+      {isDesktop ? <P>Quando há uma, aparece um aviso no topo. <B>Baixar e atualizar</B> baixa o programa novo e confere se ele é o mesmo da release; <B>Instalar e reabrir</B> troca o antigo pelo novo.</P> : <P>Quando há uma, aparece um aviso no Início. <B>Baixar e instalar</B> baixa o APK, confere se ele é o mesmo da release e abre o instalador do Android. Na primeira vez, o Android pede para permitir “instalar apps desconhecidos” para o app Filmes e Séries: permita, volte e toque em <B>Instalar</B>.</P>}
       <P>A atualização instala por cima: a Minha lista, o progresso e os addons continuam.</P>
     </>,
   },
@@ -129,7 +129,7 @@ const TOPICS: Topic[] = [
         <Li><Pill tone="warn">torrent</Pill> <B>Torrentio</B>: filmes e séries em até 4K, inclusive os dublados dos sites brasileiros (Comando, BluDV, Mico-Leão). Tocam baixando no celular ou, com o TorBox, na hora.</Li>
         <Li><Pill tone="accent">legendas</Pill> <B>OpenSubtitles</B>: legendas em português para o player.</Li>
       </ul>
-      <P>Também já vêm configurados: <B>FrostStream, Torrentio TB, MediaFusion, Meteor, Comet e FenixFlix</B>.</P>
+      <P>Addons com conta própria (como o <B>FrostStream</B>) entram colando o seu link pessoal.</P>
       <P>Para instalar outro, cole o link do manifest em “Adicionar pelo link”. O botão liga/desliga sem remover; as setas mudam a ordem; a lixeira remove.</P>
     </>,
   },
@@ -148,7 +148,7 @@ const TOPICS: Topic[] = [
       <Li><B>Tamanho da legenda</B>: pequena, média ou grande.</Li>
       <Li><B>Fontes de torrent</B>: mostra ou esconde os torrents nas fontes (os que estão prontos no TorBox aparecem sempre).</Li>
       <Li><B>TorBox</B>: a chave da sua assinatura, para os torrents prontos lá tocarem na hora.</Li>
-      {!isDesktop && <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho a cada 12 horas).</Li>}
+      <Li><B>Atualização do app</B>: mostra a versão instalada e procura a mais nova (o app também procura sozinho, no máximo a cada 12 horas).</Li>
       {isAndroid && <Li><B>Pasta Documentos/StreamHub</B>: o app guarda nela, sozinho, a lista, o histórico, o progresso e os ajustes. Ela continua no celular se você apagar o app: ao instalar de novo, toque em Recuperar na primeira tela. Por segurança, a chave do TorBox e os addons com link pessoal ficam de fora.</Li>}
       {isAndroid && <Li><B>Apagar todos os dados</B>: deixa o app como recém-instalado e apaga também a cópia dessa pasta.</Li>}
       <Li><B>Apagar histórico / Esvaziar lista</B>: limpa o que está salvo no aparelho.</Li>
@@ -188,7 +188,7 @@ export default function Guide() {
           </div>
         )}
         <ul className="mt-4 space-y-2 pb-6">
-          {TOPICS.filter((t) => !(isDesktop && t.id === 'atualizacao')).map((t) => {
+          {TOPICS.map((t) => {
             const isOpen = open === t.id
             return (
               <li key={t.id} id={t.id} className={card + ' scroll-mt-20 overflow-hidden'}>
