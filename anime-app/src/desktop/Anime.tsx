@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Check, CheckCircle2, Clock, Languages, Play, Plus, Star } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { arrived, land } from '../../../shared/flight'
+import { CheckCircle2, Clock, Languages, Play, Star } from 'lucide-react'
 import {
   details, formatPt, genrePt, isMovie, mapping, relationPt, releasedEpisodes, statusPt, synopsisPt, videoIds,
   type Anime, type EpisodeInfo, type Mapping,
@@ -8,6 +9,8 @@ import {
 import { HISTORY_KEY, LIST_KEY, POS_KEY, WATCHED_KEY, getSettings, load, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
+import { ListIcon } from '../components/motion'
+import { HeroStage } from './Hero'
 import { animeCard, Card, primary, secondary, Strip } from './parts'
 import { similar } from '../lib/recs'
 import { btnGhost, Chip, Img, Notice, Pill, Spinner } from '../components/ui'
@@ -39,9 +42,9 @@ function Synopsis({ a }: { a: Anime }) {
   )
 }
 
-function EpisodeRow({ n, info, watched, progress, onPlay }: { n: number; info?: EpisodeInfo; watched: boolean; progress?: number; onPlay: () => void }) {
+function EpisodeRow({ n, order, info, watched, progress, onPlay }: { n: number; order: number; info?: EpisodeInfo; watched: boolean; progress?: number; onPlay: () => void }) {
   return (
-    <li>
+    <li className={order < 16 ? 'cascade' : undefined} style={{ '--i': order } as CSSProperties}>
       <button onClick={onPlay} className="press flex w-full gap-3 rounded-2xl p-1.5 text-left active:bg-surface">
         <div className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-xl bg-surface2">
           {info?.image ? <Img src={info.image} className="h-full w-full" /> : <div className="grid h-full place-items-center text-2xl font-black text-muted/50">{n}</div>}
@@ -73,7 +76,11 @@ export default function AnimePage() {
   const anilistId = Number(id)
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [a, setA] = useState<Anime>()
+  // vindo de uma capa ou do destaque: o que já se sabia do anime aparece na hora
+  const came = useLocation().state as { preview?: Anime; hero?: boolean; scroll?: number } | null
+  const known = came?.preview?.id === anilistId ? came.preview : undefined
+  const [a, setA] = useState(known)
+  const cover = useRef<HTMLDivElement>(null)
   const [m, setM] = useState<Mapping>()
   const [error, setError] = useState<string>()
   const [range, setRange] = useState(0)
@@ -84,10 +91,12 @@ export default function AnimePage() {
   const ref = 'anilist:' + anilistId
 
   useEffect(() => {
-    setA(undefined); setM(undefined); setError(undefined); setWatch(undefined)
+    setA(known); setM(undefined); setError(undefined); setWatch(undefined)
     details(anilistId).then(setA).catch((e) => setError((e as Error).message))
     mapping(anilistId).then(setM)
   }, [anilistId])
+
+  useLayoutEffect(() => { if (a) land(cover.current) }, [!!a]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = useMemo(() => {
     if (!a) return 0
@@ -150,14 +159,35 @@ export default function AnimePage() {
     return pos && dur ? Math.min(100, (pos / dur) * 100) : undefined
   }
 
+  const actions = (
+    <>
+      <button className={primary} disabled={!m || (!movie && !total)} onClick={() => setWatch({ ep: movie ? undefined : nextEp })}>
+        <Play size={17} className="fill-current" />
+        {!m ? 'Carregando…' : movie ? 'Assistir filme' : !total ? 'Ainda não lançado' : last ? `Continuar · Ep. ${nextEp}` : 'Assistir Ep. 1'}
+      </button>
+      <button className={secondary} onClick={() => toggleList({ ref, title: a.title, cover: a.cover, banner: a.banner })}>
+        <ListIcon on={saved} size={17} />{saved ? 'Na minha lista' : 'Minha lista'}
+      </button>
+    </>
+  )
+  const airing = a.nextAiringAt && (
+    <p className="mt-2 flex items-center gap-1 text-xs text-accent-400"><Clock size={12} />Episódio {a.nextEpisode} em {new Date(a.nextAiringAt * 1000).toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>
+  )
+
   return (
     <div className="pb-16">
+      {came?.hero && known ? (
+        <>
+          <HeroStage a={a} scroll={came.scroll}>{actions}</HeroStage>
+          <div className="cascade max-w-3xl px-8">{airing}<Synopsis a={a} /></div>
+        </>
+      ) : <>
       <div className="relative h-[240px]">
         <Img src={a.banner ?? a.cover} className="h-full w-full" />
         <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/40 to-transparent" />
       </div>
       <div className="relative -mt-24 flex gap-7 px-8">
-        <div className="aspect-[2/3] w-[180px] shrink-0 self-start overflow-hidden rounded-xl bg-surface2 shadow-2xl"><Img src={a.cover} className="h-full w-full" /></div>
+        <div ref={cover} data-flight-target className="aspect-[2/3] w-[180px] shrink-0 self-start overflow-hidden rounded-xl bg-surface2 shadow-2xl"><Img src={a.cover} onReady={arrived} className="h-full w-full" /></div>
         <div className="min-w-0 max-w-2xl flex-1 pt-6">
           <h1 className="display text-5xl">{a.title}</h1>
           <p className="mt-1 text-sm text-muted">{[a.romaji !== a.title && a.romaji, a.year, movie ? a.duration && `${a.duration} min` : total ? `${total} episódios` : '', a.studio].filter(Boolean).join('  ·  ')}</p>
@@ -167,21 +197,12 @@ export default function AnimePage() {
             {a.status && <Pill tone={a.status === 'RELEASING' ? 'good' : 'plain'}>{statusPt(a.status)}</Pill>}
             {a.genres.slice(0, 4).map((g) => <Pill key={g}>{genrePt(g)}</Pill>)}
           </div>
-          {a.nextAiringAt && (
-            <p className="mt-2 flex items-center gap-1 text-xs text-accent-400"><Clock size={12} />Episódio {a.nextEpisode} em {new Date(a.nextAiringAt * 1000).toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>
-          )}
+          {airing}
           <Synopsis a={a} />
-          <div className="mt-5 flex gap-3">
-            <button className={primary} disabled={!m || (!movie && !total)} onClick={() => setWatch({ ep: movie ? undefined : nextEp })}>
-              <Play size={17} className="fill-current" />
-              {!m ? 'Carregando…' : movie ? 'Assistir filme' : !total ? 'Ainda não lançado' : last ? `Continuar · Ep. ${nextEp}` : 'Assistir Ep. 1'}
-            </button>
-            <button className={secondary} onClick={() => toggleList({ ref, title: a.title, cover: a.cover, banner: a.banner })}>
-              {saved ? <Check size={17} /> : <Plus size={17} />}{saved ? 'Na minha lista' : 'Minha lista'}
-            </button>
-          </div>
+          <div className="mt-5 flex gap-3">{actions}</div>
         </div>
       </div>
+      </>}
 
       {!movie && total > 0 && (
         <section className="mt-9 px-8">
@@ -192,8 +213,8 @@ export default function AnimePage() {
           </div>
           {!m ? <Spinner /> : (
             <ul className="grid gap-1 xl:grid-cols-2">
-              {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => (
-                <EpisodeRow key={n} n={n} info={m.episodes[n]} watched={watched.has(n)} progress={progressOf(n)} onPlay={() => setWatch({ ep: n })} />
+              {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n, i) => (
+                <EpisodeRow key={n} n={n} order={i} info={m.episodes[n]} watched={watched.has(n)} progress={progressOf(n)} onPlay={() => setWatch({ ep: n })} />
               ))}
             </ul>
           )}

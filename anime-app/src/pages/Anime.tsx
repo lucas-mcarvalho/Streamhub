@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, CheckCircle2, Clock, Languages, Play, Plus, Star } from 'lucide-react'
+import { arrived, land } from '../../../shared/flight'
 import {
   details, formatPt, genrePt, isMovie, mapping, relationPt, releasedEpisodes, statusPt, synopsisPt, videoIds,
   type Anime, type EpisodeInfo, type Mapping,
@@ -39,9 +40,9 @@ function Synopsis({ a }: { a: Anime }) {
   )
 }
 
-function EpisodeRow({ n, info, watched, progress, onPlay }: { n: number; info?: EpisodeInfo; watched: boolean; progress?: number; onPlay: () => void }) {
+function EpisodeRow({ n, order, info, watched, progress, onPlay }: { n: number; order: number; info?: EpisodeInfo; watched: boolean; progress?: number; onPlay: () => void }) {
   return (
-    <li>
+    <li className={order < 12 ? 'cascade' : undefined} style={{ '--i': order } as CSSProperties}>
       <button onClick={onPlay} className="press flex w-full gap-3 rounded-2xl p-1.5 text-left active:bg-surface">
         <div className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-xl bg-surface2">
           {info?.image ? <Img src={info.image} className="h-full w-full" /> : <div className="grid h-full place-items-center text-2xl font-black text-muted/50">{n}</div>}
@@ -72,7 +73,12 @@ export default function AnimePage() {
   const anilistId = Number(id)
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [a, setA] = useState<Anime>()
+  // o que a fileira já sabia do anime: o cabeçalho aparece na hora e os detalhes completam depois
+  const came = useLocation().state as { preview?: Anime; top?: boolean } | null
+  const known = came?.preview?.id === anilistId ? came.preview : undefined
+  const [a, setA] = useState(known)
+  const head = useRef<HTMLDivElement>(null)
+  const cover = useRef<HTMLDivElement>(null)
   const [m, setM] = useState<Mapping>()
   const [error, setError] = useState<string>()
   const [range, setRange] = useState(0)
@@ -83,10 +89,12 @@ export default function AnimePage() {
   const ref = 'anilist:' + anilistId
 
   useEffect(() => {
-    setA(undefined); setM(undefined); setError(undefined); setWatch(undefined)
+    setA(known); setM(undefined); setError(undefined); setWatch(undefined)
     details(anilistId).then(setA).catch((e) => setError((e as Error).message))
     mapping(anilistId).then(setM)
   }, [anilistId])
+
+  useLayoutEffect(() => { if (a) land(came?.top ? head.current : cover.current, came?.top) }, [!!a]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = useMemo(() => {
     if (!a) return 0
@@ -152,13 +160,13 @@ export default function AnimePage() {
   return (
     <div className="animate-fade">
       <div className="relative">
-        <div className="relative h-44 overflow-hidden">
+        <div ref={head} className="relative h-44 overflow-hidden">
           <Img src={a.banner ?? a.cover} className="h-full w-full" />
           <div className="fade-bottom absolute inset-0" />
         </div>
         <button aria-label="Voltar" onClick={() => nav(-1)} className="press absolute left-3 top-3 rounded-full bg-black/60 p-2.5 text-white"><ArrowLeft size={20} /></button>
         <div className="relative -mt-20 flex gap-4 px-4">
-          <Img src={a.cover} className="aspect-[2/3] w-28 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
+          <div ref={cover} data-flight-target className="aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10"><Img src={a.cover} onReady={arrived} className="h-full w-full" /></div>
           <div className="flex min-w-0 flex-col justify-end pb-1">
             <h1 className="line-clamp-3 text-xl font-black leading-tight">{a.title}</h1>
             {a.romaji && a.romaji !== a.title && <p className="mt-0.5 truncate text-xs text-muted">{a.romaji}</p>}
@@ -204,8 +212,8 @@ export default function AnimePage() {
           )}
           {!m ? <Spinner /> : (
             <ul className="mt-2 space-y-1 px-2.5">
-              {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => (
-                <EpisodeRow key={n} n={n} info={m.episodes[n]} watched={watched.has(n)} progress={progressOf(n)} onPlay={() => setWatch({ ep: n })} />
+              {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n, i) => (
+                <EpisodeRow key={n} n={n} order={i} info={m.episodes[n]} watched={watched.has(n)} progress={progressOf(n)} onPlay={() => setWatch({ ep: n })} />
               ))}
             </ul>
           )}

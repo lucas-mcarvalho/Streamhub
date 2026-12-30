@@ -27,24 +27,31 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .shimmer::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgb(var(--fg) / .06), transparent); animation: shimmer 1.6s infinite; }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 
-/* Destaques do Início (components/Carousel.tsx): capas inteiras sobre um fundo desfocado da própria capa. */
+/* Destaques do Início (components/Carousel.tsx): as posições vêm do dedo, quadro a quadro; aqui fica só o desenho parado. */
 .showcase { position: relative; isolation: isolate; overflow: hidden; --card: clamp(7.5rem, min(52vw, 26vh), 16rem); }
 .showcase-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
-.showcase-backdrop img { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; object-fit: cover; filter: blur(28px) saturate(1.25); transition: opacity .45s ease; }
-.showcase-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(var(--base)) 4%, rgb(var(--base) / .86) 38%, rgb(var(--base) / .45)); }
-.showcase-stage { position: relative; height: calc(var(--card) * 1.5); margin: 1.25rem 0 1rem; touch-action: pan-y; }
+.showcase-backdrop img { position: absolute; inset: -12%; width: 124%; height: 124%; max-width: none; object-fit: cover; filter: blur(28px) saturate(1.25); }
+.showcase-tint { position: absolute; inset: 0; opacity: 0; transition: opacity var(--t-tint) ease; }
+.showcase-tint[data-on] { opacity: .34; }
+.showcase-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(var(--base)) 4%, rgb(var(--base) / .82) 38%, rgb(var(--base) / .4)); }
+.showcase-stage { position: relative; height: calc(var(--card) * 1.5); margin: 1.25rem 0 1rem; touch-action: pan-y; perspective: 900px; }
 .showcase-card {
   position: absolute; left: 50%; top: 0; width: var(--card); aspect-ratio: 2 / 3; padding: 0; overflow: hidden; border-radius: 1.1rem;
-  background: rgb(var(--surface2)); box-shadow: 0 14px 34px rgb(0 0 0 / .45); transition: transform .45s cubic-bezier(.2, .78, .18, 1), opacity .45s ease, filter .45s ease;
+  background: rgb(var(--surface2)); box-shadow: 0 14px 34px rgb(0 0 0 / .45); will-change: transform;
 }
 .showcase-card.shimmer { position: absolute; transform: translateX(-50%); }
 .showcase-card img { pointer-events: none; }
-.showcase[data-dragging] :is(.showcase-card, .showcase-backdrop img) { transition: none; }
-.showcase-title { display: grid; place-items: center; min-height: 3.5rem; margin-bottom: .3rem; font-size: 1.45rem; font-weight: 900; line-height: 1.2; letter-spacing: -.03em; text-wrap: balance; }
+.showcase-art, .showcase-gloss, .showcase-shade { position: absolute; inset: 0; display: block; }
+.showcase-gloss { background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / .55) 50%, transparent 70%); opacity: 0; }
+.showcase-shade { background: #000; opacity: 0; }
+.showcase-title { display: grid; min-height: 3.5rem; margin-bottom: .3rem; font-size: 1.45rem; font-weight: 900; line-height: 1.2; letter-spacing: -.03em; text-wrap: balance; }
+.showcase-title > * { grid-area: 1 / 1; align-self: center; }
+.showcase-name i { display: inline-block; font-style: normal; }
 .showcase-dots { position: relative; display: flex; justify-content: center; margin-top: .25rem; }
 .showcase-dots button { display: grid; place-items: center; width: 1.75rem; height: 2.5rem; }
-.showcase-dots button[aria-current]::before { content: ''; width: .4rem; height: .4rem; border-radius: 1rem; background: rgb(var(--fg) / .3); transition: width .3s ease, background-color .3s ease; }
-.showcase-dots button[aria-current=true]::before { width: 1.35rem; background: rgb(var(--accent)); }
+.showcase-dots button > span { display: block; overflow: hidden; width: .4rem; height: .4rem; border-radius: 1rem; background: rgb(var(--fg) / .3); }
+.showcase-dots button[aria-current=true] > span { width: 1.35rem; }
+.showcase-dots button i { display: block; height: 100%; background: rgb(var(--accent)); transform-origin: 0 50%; }
 .showcase-dots .showcase-pause { position: absolute; right: 0; color: rgb(var(--fg) / .75); }
 
 /* Três cartazes inteiros por vez nas fileiras, em qualquer largura de celular. */

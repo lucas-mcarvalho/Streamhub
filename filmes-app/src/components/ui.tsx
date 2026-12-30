@@ -34,10 +34,10 @@ export function Score({ value }: { value?: number }) {
 }
 
 /** Imagem com carregamento suave e um fundo enquanto não chega. */
-export function Img({ src, alt = '', className = '' }: { src?: string; alt?: string; className?: string }) {
+export function Img({ src, alt = '', className = '', onReady }: { src?: string; alt?: string; className?: string; onReady?: () => void }) {
   if (!src) return <div className={`shimmer ${className}`} />
   return <img src={src} alt={alt} loading="lazy" decoding="async" className={`bg-surface2 object-cover ${className}`}
-    onLoad={(e) => e.currentTarget.classList.add('animate-fade')} onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
+    onLoad={(e) => { e.currentTarget.classList.add('animate-fade'); onReady?.() }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; onReady?.() }} />
 }
 
 /** Painel que sobe de baixo (padrão de app de celular). Fecha no X, tocando fora ou no voltar do Android. */

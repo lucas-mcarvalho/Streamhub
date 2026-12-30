@@ -10,11 +10,25 @@ a:hover > .tv-card, a:focus-visible > .tv-card, button:enabled:hover > .tv-card,
 body { font-family: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif; }
 .display { font-family: Roboto, system-ui, sans-serif; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
 
-/* destaque do Início: um cartão com a arte e o texto à esquerda */
-.hero { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: min(42vh, 380px); margin: 4px 32px 12px; padding: 0 32px; border-radius: 14px; background-color: rgb(var(--surface)); }
-.hero > h1, .hero > div:not(.hero-shade), .hero > p { max-width: 520px; }
-.hero-shade { background: linear-gradient(to right, rgb(var(--base)) 0%, rgb(var(--base) / .92) 35%, rgb(var(--base) / .4) 65%, transparent 100%); }
-@media (max-height: 700px) { .hero { height: 260px; } .hero-text { display: none; } }
+/* destaque do Início (Hero.tsx): fundo, arte e texto são camadas que seguem o mouse em velocidades diferentes */
+.hero { position: relative; z-index: 1; isolation: isolate; display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: min(42vh, 380px); margin: 4px 32px 12px; padding: 0 32px; border-radius: 14px; background-color: rgb(var(--surface)); }
+.hero.shimmer { overflow: hidden; margin-bottom: 96px; }
+.hero-slide { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: 14px; background: rgb(var(--surface)); }
+.hero-bg { position: absolute; inset: -16px; }
+.hero-art { position: absolute; right: 72px; top: 24px; bottom: 24px; aspect-ratio: 2 / 3; }
+.hero-art img { border-radius: 12px; box-shadow: 0 18px 44px rgb(0 0 0 / .5); rotate: 3deg; }
+.hero-text-box { position: relative; max-width: min(520px, 100%); }
+.hero-shade { background: linear-gradient(to right, rgb(var(--base)) 0%, rgb(var(--base) / .92) 35%, rgb(var(--base) / .4) 65%, rgb(var(--base) / .1) 100%); }
+.hero-band { position: absolute; inset: 0; z-index: 2; opacity: 0; pointer-events: none; }
+.hero-thumbs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 32px 16px; }
+.hero-thumbs button { position: relative; overflow: hidden; height: 68px; border-radius: 10px; background: rgb(var(--surface2)); text-align: left; }
+.hero-thumbs button::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 0 0 / .8), rgb(0 0 0 / .15)); transition: opacity var(--t-tap); }
+.hero-thumbs button:is(:hover, [aria-current=true])::after { opacity: .7; }
+.hero-thumbs button:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+.hero-thumbs button > span { position: absolute; z-index: 1; left: 9px; right: 9px; bottom: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #fff; }
+.hero-thumbs button > i { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(var(--accent)); transform-origin: 0 50%; }
+@media (max-width: 900px) { .hero-art { display: none; } }
+@media (max-height: 700px) { .hero { height: 260px; } .hero-text { display: none; } .hero-thumbs button { height: 52px; } }
 
 /* os painéis que no celular sobem de baixo (fontes, teste) abrem como painel à direita */
 .tv .fixed.inset-0:has(> [role='dialog']) { justify-content: flex-end; align-items: stretch; }
