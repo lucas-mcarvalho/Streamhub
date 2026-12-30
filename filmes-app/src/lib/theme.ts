@@ -60,6 +60,8 @@ export function applyTheme(s: Pick<Settings, 'theme' | 'accent'>) {
   root.setProperty('--fg', css(p.fg))
   root.setProperty('--muted', css(p.muted))
   root.setProperty('--accent', css(a))
+  // a abertura do Windows é desenhada antes deste código e lê a cor daqui
+  localStorage.setItem('opening.accent', a.join())
   // no tema claro a variação "400" (textos e ícones em destaque) fica mais escura, para ter contraste no branco
   root.setProperty('--accent-300', css(p.dark ? mix(a, [255, 255, 255], 0.5) : mix(a, [0, 0, 0], 0.3)))
   root.setProperty('--accent-400', css(p.dark ? mix(a, [255, 255, 255], 0.3) : mix(a, [0, 0, 0], 0.15)))

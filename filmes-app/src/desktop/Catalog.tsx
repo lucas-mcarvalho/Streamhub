@@ -141,9 +141,9 @@ export default function Catalog({ kind }: { kind?: Kind }) {
 
   const first = (m: MetaPreview) => { setFocus((f) => f ?? m); setHero((h) => h ?? m) }
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col">
+    <div data-home className="flex h-[calc(100vh-56px)] flex-col">
       <Hero m={hero} />
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pb-24 pt-1" onScroll={(e) => memory.set(key, { hero, scroll: e.currentTarget.scrollTop })}>
+      <div data-group ref={scroller} className="min-h-0 flex-1 overflow-y-auto pb-24 pt-1" onScroll={(e) => memory.set(key, { hero, scroll: e.currentTarget.scrollTop })}>
         {!!cont.length && <Strip title="Continuar assistindo">{cont.map((p) => <WideCard key={p.ref} p={p} onFocus={setFocus} onRemove={() => removeProgress(p.ref)} />)}</Strip>}
         {!kind && !!mylist.length && <Strip title="Minha lista">{mylist.map((s) => <Card key={s.ref} m={previewOf(s.ref, s.title, s.cover, s.banner)} onFocus={setFocus} />)}</Strip>}
         {recs.map((r) => <Strip key={r.key} title={r.title} sub={r.subtitle}>{r.items.map((m) => <Card key={m.type + m.id} m={m} onFocus={setFocus} />)}</Strip>)}

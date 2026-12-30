@@ -44,7 +44,7 @@ function Sidebar() {
   return (
     <nav className="fixed inset-y-0 left-0 z-40 flex w-[220px] flex-col gap-1 border-r border-line/50 bg-canvas px-3 py-4">
       <div className="mb-5 flex items-center gap-2.5 px-1">
-        <img src={logo} alt="" className="h-8 w-8 rounded-lg" />
+        <img src={logo} alt="" data-opening-target className="h-8 w-8 rounded-lg" />
         <span className="display text-xl">Filmes e Séries</span>
       </div>
       {NAV.map((n) => <Item key={n.to} {...n} />)}
@@ -111,7 +111,9 @@ function Keys() {
 /** Telas que vêm prontas do app de celular: numa coluna central. */
 const column = (page: ReactNode) => <div className="mx-auto max-w-3xl pb-10 pt-2">{page}</div>
 
-function Shell() {
+function Shell({ onReady }: { onReady: () => void }) {
+  // a primeira tela já foi montada: a abertura pode sair
+  useEffect(onReady, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [settings] = useSettings()
   const loc = useLocation()
   useEffect(() => { applyTheme(settings) }, [settings.theme, settings.accent]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -145,6 +147,6 @@ function Shell() {
   )
 }
 
-export default function App() {
-  return <HashRouter><Shell /><DesktopPlayer /></HashRouter>
+export default function App({ onReady }: { onReady: () => void }) {
+  return <HashRouter><Shell onReady={onReady} /><DesktopPlayer /></HashRouter>
 }

@@ -33,9 +33,9 @@ export default function Home() {
   const cont = Object.values(history).sort((a, b) => b.updated - a.updated).slice(0, 15)
   const seasonName = { WINTER: 'Inverno', SPRING: 'Primavera', SUMMER: 'Verão', FALL: 'Outono' }[season]
   return (
-    <div className="pb-16">
+    <div data-home className="pb-16">
       {trending.error ? <div className="p-8"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Hero items={trending.items ?? []} rows={rows} />}
-      <div ref={rows}>
+      <div data-group ref={rows}>
       {!!cont.length && <Strip title="Continuar assistindo">{cont.map((p) => <WideCard key={p.ref} p={p} onRemove={() => removeProgress(p.ref)} />)}</Strip>}
       {!!mylist.length && <Strip title="Minha lista">{mylist.map((s) => <Card key={s.ref} to={linkOf(s.ref)} title={s.title} cover={s.cover} />)}</Strip>}
       <Row title="Em alta agora" items={trending.items?.map(animeCard)} />

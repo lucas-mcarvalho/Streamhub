@@ -97,6 +97,15 @@ fn open_url(url: String) {
     }
 }
 
+/// A abertura já está desenhada (ou o tempo acabou): a janela aparece.
+#[tauri::command]
+fn show_window(window: WebviewWindow) {
+    if !window.is_visible().unwrap_or(true) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 fn main() {
     // o WebKitGTK vem com o leitor de HLS desligado; sem isso as fontes .m3u8 não tocam no player
     std::env::set_var("WEBKIT_GST_ENABLE_HLS_SUPPORT", "1");
@@ -106,7 +115,7 @@ fn main() {
     }
     update::cleanup();
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![native_request, open_url])
+        .invoke_handler(tauri::generate_handler![native_request, open_url, show_window])
         .setup(|app| {
             tools::init(app.path().app_cache_dir()?.join("ffmpeg"));
             torrent::init(app.path().app_cache_dir()?.join("torrents"));
@@ -122,7 +131,18 @@ fn main() {
             let window = window.additional_browser_args(
                 "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-blink-features=AudioVideoTracks --autoplay-policy=no-user-gesture-required",
             );
-            window.build()?;
+            // a janela nasce escondida e na cor da abertura (shared/opening-page.ts), sem o clarão branco do começo
+            #[cfg(windows)]
+            let window = {
+                let (r, g, b) = if app.package_info().name.contains("Animes") { (0x0f, 0x2a, 0x33) } else { (0x1e, 0x1b, 0x4b) };
+                window.visible(false).background_color(tauri::window::Color(r, g, b, 255))
+            };
+            let window = window.build()?;
+            // se a página falhar, a janela aparece mesmo assim
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                show_window(window);
+            });
             Ok(())
         })
         .build(tauri::generate_context!())
