@@ -12,9 +12,18 @@ body { font-family: 'Inter Variable', sans-serif; }
 
 /* destaque do Início: um cartão com a arte e o texto à esquerda */
 .hero { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; height: min(42vh, 380px); margin: 4px 32px 12px; padding: 0 32px; border-radius: 14px; background-color: rgb(var(--surface)); }
-.hero > h1, .hero > div:not(.hero-shade), .hero > p { max-width: 520px; }
+.hero > h1, .hero > div:not(.absolute), .hero > p { max-width: 520px; }
 .hero-shade { background: linear-gradient(to right, rgb(var(--base)) 0%, rgb(var(--base) / .92) 35%, rgb(var(--base) / .4) 65%, transparent 100%); }
 @media (max-height: 700px) { .hero { height: 260px; } .hero-text { display: none; } }
+
+/* a troca do destaque: um facho de projetor atravessa a arte e revela a nova; o título sobe junto */
+.beam-in { position: absolute; inset: 0; animation: beam-in var(--t-beam) var(--curve) both; }
+@keyframes beam-in { from { clip-path: polygon(-30% 0, -30% 0, -48% 100%, -48% 100%); } to { clip-path: polygon(-30% 0, 130% 0, 112% 100%, -48% 100%); } }
+.beam-light { position: absolute; inset: 0; opacity: 0; background: linear-gradient(99deg, transparent 40%, rgb(255 246 220 / .75) 50%, transparent 57%); animation: beam-light var(--t-beam) var(--curve); }
+@keyframes beam-light { 0% { opacity: 1; transform: translateX(-90%); } 70% { opacity: .9; } 100% { opacity: 0; transform: translateX(72%); } }
+.beam-title { overflow: hidden; }
+.beam-title > span { animation: beam-title var(--t-beam) var(--curve); }
+@keyframes beam-title { from { transform: translateY(100%); } }
 
 /* os painéis que no celular sobem de baixo (fontes, teste) abrem como painel à direita */
 .tv .fixed.inset-0:has(> [role='dialog']) { justify-content: flex-end; align-items: stretch; }

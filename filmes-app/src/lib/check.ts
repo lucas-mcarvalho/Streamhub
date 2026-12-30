@@ -100,6 +100,19 @@ export function judge(sp: Speed, s: Pick<Source, 'resolution' | 'codec' | 'sizeB
 }
 
 const cache = new Map<string, Check>()
+
+/** Velocidade medida contra a que o vídeo precisa (1 = o necessário). Sem saber a do vídeo, vale o mínimo de 4 Mb/s do veredito. */
+export const ratioOf = (mbps?: number, need?: number) => (mbps == null ? undefined : mbps / (need || 4))
+
+/** O teste em andamento conta quanto já baixou: a barra da fonte anda com a medição, nunca sozinha. */
+async function measure(args: Record<string, unknown>, need: number | undefined, onSpeed?: (ratio: number) => void): Promise<Speed> {
+  const id = 's' + Math.random().toString(36).slice(2)
+  const timer = onSpeed && setInterval(() => {
+    nativeCall<{ bytes?: number; ms?: number }>('speed.progress', { id })
+      .then((p) => { if (p.bytes && p.ms && p.ms > 120) onSpeed(ratioOf((p.bytes * 8) / (p.ms / 1000) / 1e6, need)!) }).catch(() => undefined)
+  }, 240)
+  try { return await nativeCall<Speed>('speed', { ...args, id }) } finally { clearInterval(timer) }
+}
 export const cachedCheck = (key: string) => cache.get(key)
 
 /** Lê uma playlist HLS: a melhor qualidade (se houver várias), os trechos e a duração. Exportada para os testes. */
@@ -125,7 +138,7 @@ export function parseM3u8(text: string, base: string) {
 }
 
 /** HLS: playlist → melhor qualidade → um trecho do começo do vídeo, baixado inteiro (velocidade e taxa de bits reais). */
-async function hlsSpeed(s: Source): Promise<Speed> {
+async function hlsSpeed(s: Source, onSpeed?: (ratio: number) => void): Promise<Speed> {
   const t0 = performance.now()
   let url = s.url!
   let pl = parseM3u8(await httpText(url, { headers: s.headers, timeout: 15000 }), url)
@@ -135,7 +148,7 @@ async function hlsSpeed(s: Source): Promise<Speed> {
   // pula os primeiros trechos (abertura de logo, às vezes mais leve que o resto)
   const seg = pl.segments[Math.min(3, Math.max(0, pl.segments.length - 2))]
   if (!seg) return { ok: false, status: 0, error: 'playlist vazia', ttfbMs, bytes: 0, ms: 0, ranged: false }
-  const sp = await nativeCall<Speed>('speed', { url: seg.url, headers: s.headers, maxBytes: 64 << 20, maxMs: 6000, probe: !best?.height })
+  const sp = await measure({ url: seg.url, headers: s.headers, maxBytes: 64 << 20, maxMs: 6000, probe: !best?.height }, best?.bandwidth ? (best.bandwidth / 1e6) * 1.2 : undefined, onSpeed)
   const size = sp.total ?? sp.bytes
   const bitrate = best?.bandwidth || (seg.duration > 0 && size ? (size * 8) / seg.duration : undefined)
   return {
@@ -144,14 +157,14 @@ async function hlsSpeed(s: Source): Promise<Speed> {
   }
 }
 
-export async function checkSource(s: Source, runtimeMin?: number): Promise<Check> {
+export async function checkSource(s: Source, runtimeMin?: number, onSpeed?: (ratio: number) => void): Promise<Check> {
   const hit = cache.get(s.key)
   if (hit) return hit
   const hls = /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(s.url ?? '')
   let sp: Speed
   if (isNative) {
-    sp = hls ? await hlsSpeed(s).catch((e) => ({ ok: false, status: 0, error: (e as Error).message, ttfbMs: 0, bytes: 0, ms: 0, ranged: false }))
-      : await nativeCall<Speed>('speed', { url: s.url, headers: s.headers, maxBytes: 16 << 20, maxMs: 4000, probe: true })
+    sp = hls ? await hlsSpeed(s, onSpeed).catch((e) => ({ ok: false, status: 0, error: (e as Error).message, ttfbMs: 0, bytes: 0, ms: 0, ranged: false }))
+      : await measure({ url: s.url, headers: s.headers, maxBytes: 16 << 20, maxMs: 4000, probe: true }, s.sizeBytes && runtimeMin ? ((s.sizeBytes * 8) / (runtimeMin * 60) / 1e6) * 1.2 : undefined, onSpeed)
   } else {
     // navegador (desenvolvimento): só o tempo de resposta, sem ler o vídeo
     const t0 = performance.now()

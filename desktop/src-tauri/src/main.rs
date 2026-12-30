@@ -48,6 +48,7 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
         match args["op"].as_str().unwrap_or("") {
             "http" => net::http(&args).await,
             "speed" => Ok(net::speed(&args).await),
+            "speed.progress" => Ok(net::speed_progress(&args)),
             "torrent.start" => torrent::start(&args).await,
             "torrent.status" => Ok(torrent::status().await),
             "torrent.stop" => {

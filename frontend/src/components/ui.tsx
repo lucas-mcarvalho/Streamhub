@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { forwardRef, useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, ChevronLeft, ChevronRight, Loader2, Star, X } from 'lucide-react'
 import { genrePt, type CatalogItem } from '../api'
+import { SPRING, TIME } from '../lib/motion'
 import { onBack } from '../lib/tv'
 
 export const btn =
@@ -62,14 +63,15 @@ export function Chip({ children, to }: { children: ReactNode; to?: string }) {
   return to ? <Link to={to} className={cls + ' hover:bg-accent-500/25'}>{children}</Link> : <span className={cls}>{children}</span>
 }
 
-export function Card({ item, index = 0, fluid, wide }: { item: CatalogItem; index?: number; fluid?: boolean; wide?: boolean }) {
+type CardProps = { item: CatalogItem; index?: number; fluid?: boolean; wide?: boolean; /** na grade com filtros: desliza para o lugar novo */ slide?: boolean }
+export const Card = forwardRef<HTMLDivElement, CardProps>(function Card({ item, index = 0, fluid, wide, slide }, ref) {
   const anime = item.kind === 'ANIME'
   const genres = (anime ? item.genres.map(genrePt) : item.genres).slice(0, 3)
   const size = fluid ? 'w-full' : wide ? 'w-44 shrink-0 sm:w-52' : 'w-36 shrink-0 sm:w-44'
   return (
-    <motion.div className={`group ${size}`}
+    <motion.div ref={ref} className={`group ${size}`} layout={slide ? 'position' : undefined} exit={slide ? { opacity: 0, transition: { duration: TIME.still } } : undefined}
       initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '40px' }}
-      transition={{ delay: Math.min(index % 12, 10) * 0.04, duration: 0.45 }} whileHover={{ scale: 1.06 }}>
+      transition={{ delay: Math.min(index % 12, 10) * 0.04, duration: 0.45, layout: SPRING.sort }} whileHover={{ scale: 1.06, transition: { duration: TIME.screen } }}>
       <Link to={`/title/${item.source}/${item.type}/${item.id}`} className="block">
         <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-surface2 shadow-lg ring-1 ring-white/5 transition duration-300 group-hover:shadow-2xl group-hover:shadow-black/70 group-hover:ring-white/30 group-focus-within:ring-white/30">
           {item.posterUrl
@@ -87,7 +89,7 @@ export function Card({ item, index = 0, fluid, wide }: { item: CatalogItem; inde
       </Link>
     </motion.div>
   )
-}
+})
 
 export function PosterSkeleton({ fluid }: { fluid?: boolean }) {
   return (

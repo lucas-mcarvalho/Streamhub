@@ -57,11 +57,11 @@ private fun Section(text: String) {
 fun SettingRow(label: String, value: String?, key: String, hint: String? = null, first: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().focusMemory(key, first),
+        modifier = Modifier.fillMaxWidth().glide(12.dp, 1.01f, 2.dp, if (panelEnabled) C.fg else MaterialTheme.colorScheme.primary).focusMemory(key, first),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
         colors = ClickableSurfaceDefaults.colors(containerColor = C.surface, focusedContainerColor = C.surface2, contentColor = C.fg, focusedContentColor = C.fg),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, if (panelEnabled) C.fg else MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
+        border = ClickableSurfaceDefaults.border(focusedBorder = glideBorder(Border(BorderStroke(2.dp, if (panelEnabled) C.fg else MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp)))),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

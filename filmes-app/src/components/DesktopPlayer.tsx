@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, AudioLines, Captions, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, SkipForward, Volume2, VolumeX } from 'lucide-react'
 import { bestSub, firstAudio, isPt, isTextSub, mimeOf, needsConversion, playConverted, probe, type Probe } from '../lib/convert'
 import { nativeCall } from '../lib/native'
+import { curtain } from '../../../shared/curtain'
+import { reduced, TIME } from '../../../shared/motion'
+import { Opening, useBubble, useHops } from './PlayerMotion'
 import { setDesktopPlayer, type DesktopPayload } from '../lib/player'
 import { cleanCue, parseSubtitles, type Cue } from '../lib/subtitles'
 import { load, POS_KEY, save } from '../lib/store'
@@ -31,7 +34,7 @@ export default function DesktopPlayer() {
     setDesktopPlayer((p) => setRequest({ ...p, id: ++id }))
     return () => setDesktopPlayer(null)
   }, [])
-  return request ? <Screen key={request.id} p={request} onDone={() => setRequest(null)} /> : null
+  return request ? <Screen key={request.id} p={request} onDone={() => setRequest((r) => (r?.id === request.id ? null : r))} /> : null
 }
 
 function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
@@ -57,6 +60,10 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   const cues = useRef<Cue[]>([])
   const chosen = useRef(false)
   const closed = useRef(false)
+  /** o vídeo já tocou uma vez: a abertura sai */
+  const [started, setStarted] = useState(false)
+  const [clapped, setClapped] = useState(false)
+  const track = useRef<HTMLDivElement>(null)
   const hide = useRef<number>()
   /** Windows: tocando pelo conversor do app (áudio e legendas que o navegador não lê); null: direto */
   const [conv, setConv] = useState<{ info: Probe; mime: string; audio: number; sub: number } | null>(null)
@@ -120,7 +127,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
     return () => window.clearInterval(id)
   }, [viaProxy, checked, conv])
 
-  const close = useCallback((ended = false, next = false) => {
+  const close = useCallback((ended = false, next = false, wait = 0) => {
     if (closed.current) return
     closed.current = true
     const v = video.current
@@ -129,15 +136,24 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
     if (v) { v.pause(); v.removeAttribute('src'); v.load() }
     nativeCall('fullscreen', { on: false }).catch(() => undefined)
     if (p.torrent) stopTorrent(p.torrentHash)
-    onDone()
+    // o próximo episódio cresce por cima do player, que só sai depois de coberto
+    if (wait) window.setTimeout(onDone, wait)
+    else onDone()
     window.__playerClosed?.(JSON.stringify(result))
   }, [p, onDone])
+  const next = useCallback(() => {
+    if (closed.current) return
+    curtain(document.querySelector('[data-next]'), p.art, TIME.enter)
+    close(false, true, reduced() ? 0 : TIME.enter)
+  }, [p, close])
 
   const toggle = useCallback(() => { const v = video.current; if (!v) return; if (v.paused) v.play().catch(() => undefined); else v.pause() }, [])
   const seek = useCallback((to: number) => {
     const v = video.current
     if (v && Number.isFinite(v.duration)) { v.currentTime = Math.min(Math.max(0, to), Math.max(0, v.duration - 1)); setTime(v.currentTime) }
   }, [])
+  const [leap, wave] = useHops(useCallback((s: number) => { if (video.current) seek(video.current.currentTime + s) }, [seek]))
+  const [overTrack, bubble] = useBubble(track, (ratio) => clock(ratio * duration))
   const fullscreen = useCallback((on: boolean) => { setFull(on); nativeCall('fullscreen', { on }).catch(() => undefined) }, [])
   const wake = useCallback(() => {
     setVisible(true)
@@ -218,13 +234,13 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       const k = e.key.toLowerCase()
       if (k === ' ' || k === 'k') toggle()
       else if (e.altKey && k === 'arrowleft') close()
-      else if (k === 'arrowleft') seek(v.currentTime - 10)
-      else if (k === 'arrowright') seek(v.currentTime + 10)
+      else if (k === 'arrowleft') leap(-1)
+      else if (k === 'arrowright') leap(1)
       else if (k === 'arrowup') setVolume((x) => Math.min(1, x + 0.05))
       else if (k === 'arrowdown') setVolume((x) => Math.max(0, x - 0.05))
       else if (k === 'f') fullscreen(!full)
       else if (k === 'm') setMuted((x) => !x)
-      else if (k === 'n' && p.hasNext) close(false, true)
+      else if (k === 'n' && p.hasNext) next()
       else if (k === 'escape') { if (menu) setMenu(null); else if (full) fullscreen(false); else close() }
       else return
       e.preventDefault()
@@ -233,7 +249,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [toggle, seek, close, fullscreen, wake, full, menu, p])
+  }, [toggle, leap, next, close, fullscreen, wake, full, menu, p])
 
   useEffect(() => { if (video.current) { video.current.volume = volume; video.current.muted = muted } save('player.volume', volume) }, [volume, muted, src])
 
@@ -273,7 +289,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
             setTimeout(readTracks, 600)
             v.textTracks.onaddtrack = () => readTracks()
           }}
-          onPlaying={() => { setLoading(false); setPaused(false) }} onPause={() => setPaused(true)} onWaiting={() => setLoading(true)} onCanPlay={() => setLoading(false)}
+          onPlaying={() => { setLoading(false); setPaused(false); setStarted(true) }} onPause={() => setPaused(true)} onWaiting={() => setLoading(true)} onCanPlay={() => setLoading(false)}
           onDurationChange={(e) => setDuration(e.currentTarget.duration)}
           onTimeUpdate={(e) => {
             const v = e.currentTarget
@@ -286,11 +302,14 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
           onError={() => conv ? direct() : setError('Não deu para tocar esta fonte. Volte e escolha outra.')} />
       )}
 
+      <Opening art={p.art} ready={started || !!error} onClap={() => setClapped(true)} />
+      {wave}
+
       {line && <p className={'pointer-events-none absolute inset-x-0 whitespace-pre-line px-8 text-center font-semibold leading-snug ' + SIZES[p.subtitleSize] + (show ? ' bottom-28' : ' bottom-10')}
         style={{ textShadow: '0 0 4px #000, 0 2px 4px #000, 1px 1px 2px #000' }}>{line}</p>}
 
       {notice && <p className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-center text-xs font-semibold">{notice}</p>}
-      {loading && !error && <Loader2 className="pointer-events-none absolute left-1/2 top-1/2 -ml-6 -mt-6 animate-spin" size={48} />}
+      {loading && clapped && !error && <Loader2 className="pointer-events-none absolute left-1/2 top-1/2 -ml-6 -mt-6 animate-spin" size={48} />}
       {loading && !error && waited >= 3 && !ready.current && <p className="pointer-events-none absolute left-1/2 top-1/2 mt-10 -translate-x-1/2 text-sm text-white/80">Abrindo o vídeo… {waited}s{viaProxy ? ' (pelo repasse do app)' : ''}</p>}
       {error && <div className="absolute inset-0 grid place-items-center p-8 text-center"><p className="max-w-md text-sm">{error}</p></div>}
 
@@ -303,7 +322,8 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       </div>
 
       <div className={'absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-5 pb-4 pt-10 transition-opacity ' + (show ? '' : 'pointer-events-none opacity-0')}>
-        <div className="relative flex h-5 items-center">
+        <div ref={track} className="relative flex h-5 items-center" {...overTrack}>
+          {duration > 0 && bubble}
           <div className="absolute inset-x-0 h-1 overflow-hidden rounded bg-white/25">
             <div className="absolute h-full bg-white/40" style={{ width: (duration ? (buffered / duration) * 100 : 0) + '%' }} />
             <div className="absolute h-full bg-accent-500" style={{ width: (duration ? (time / duration) * 100 : 0) + '%' }} />
@@ -313,13 +333,13 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
         </div>
         <div className="mt-1 flex items-center gap-1">
           <Btn label="Pausar ou tocar (espaço)" onClick={toggle}>{paused ? <Play size={24} fill="currentColor" /> : <Pause size={24} fill="currentColor" />}</Btn>
-          <Btn label="Voltar 10 segundos" onClick={() => seek(time - 10)}><RotateCcw size={20} /></Btn>
-          <Btn label="Avançar 10 segundos" onClick={() => seek(time + 10)}><RotateCw size={20} /></Btn>
+          <Btn label="Voltar 10 segundos" onClick={() => leap(-1)}><RotateCcw size={20} /></Btn>
+          <Btn label="Avançar 10 segundos" onClick={() => leap(1)}><RotateCw size={20} /></Btn>
           <Btn label="Sem som (m)" onClick={() => setMuted(!muted)}>{muted || volume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}</Btn>
           <input type="range" aria-label="Volume" min={0} max={1} step={0.01} value={muted ? 0 : volume} onChange={(e) => { setMuted(false); setVolume(Number(e.target.value)) }} className="w-24 accent-white" />
           <span className="ml-2 text-xs tabular-nums">{clock(time)} / {clock(duration)}</span>
           <div className="flex-1" />
-          {p.hasNext && <button title="Próximo episódio (n)" onClick={() => close(false, true)} className="mr-1 flex items-center gap-2 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25"><SkipForward size={16} />Próximo episódio</button>}
+          {p.hasNext && <button data-next title="Próximo episódio (n)" onClick={next} className="mr-1 flex items-center gap-2 rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/25"><SkipForward size={16} />Próximo episódio</button>}
           {audios.length > 1 && <Btn label="Áudio" onClick={() => setMenu(menu === 'audio' ? null : 'audio')}><AudioLines size={20} /></Btn>}
           <Btn label="Legendas" onClick={() => setMenu(menu === 'subs' ? null : 'subs')}><Captions size={20} /></Btn>
           <Btn label="Tela cheia (f)" onClick={() => fullscreen(!full)}>{full ? <Minimize size={20} /> : <Maximize size={20} />}</Btn>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { motion, MotionConfig } from 'framer-motion'
 import { api, ApiError, auth } from './api'
 import Layout from './components/Layout'
 import { DownloadsProvider } from './components/DownloadsProvider'
@@ -59,6 +59,8 @@ export default function App() {
   return (
     <ToastProvider>
       <DownloadsProvider>
+      {/* com movimento reduzido, nada sai do lugar: ficam só os fades */}
+      <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <TvNavigator />
         <Routes>
@@ -92,6 +94,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      </MotionConfig>
       </DownloadsProvider>
     </ToastProvider>
   )

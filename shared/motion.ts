@@ -8,7 +8,7 @@ export const TIME = {
   tap: 120, still: 120, lost: 200, screen: 240, tilt: 60,
   /** a capa que voa, a janela que encolhe, o cartão que abre */
   fly: 360,
-  ring: 400, tint: 450, theme: 480, beam: 500,
+  ripple: 300, ring: 400, tint: 450, theme: 480, beam: 500,
   /** entrar no filme e o corte diagonal */
   enter: 520, count: 600,
   stagger: 40, letter: 14,

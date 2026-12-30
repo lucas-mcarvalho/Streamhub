@@ -140,7 +140,8 @@ class MainActivity : ComponentActivity() {
     }
 
     fun play(json: String) = runOnUiThread {
-        player.launch(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.ARGS, json))
+        player.launch(Intent(this, PlayerActivity::class.java).putExtra(PlayerActivity.ARGS, json)
+            .putExtra(PlayerActivity.PORTRAIT, resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT))
     }
 
     fun applyTheme(dark: Boolean, accent: Int, base: Int) = runOnUiThread {
@@ -182,6 +183,7 @@ class Bridge(private val a: MainActivity) {
                 when (args.getString("op")) {
                     "http" -> true to Net.http(args).toString()
                     "speed" -> true to Net.speed(args).toString()
+                    "speed.progress" -> true to Net.speedProgress(args).toString()
                     "torrent.start" -> true to Torrents.start(args).toString()
                     "torrent.status" -> true to Torrents.status().toString()
                     // com hash, só aquele torrent (um pedido antigo não derruba o novo)

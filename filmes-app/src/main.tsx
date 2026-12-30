@@ -5,6 +5,7 @@ import App from './App'
 import '../../shared/motion.css'
 import './index.css'
 import { installMotion } from '../../shared/motion'
+import { installFlights } from '../../shared/flight'
 import { applyTheme } from './lib/theme'
 import { getSettings } from './lib/store'
 
@@ -15,5 +16,6 @@ if (isAndroid) {
   document.head.appendChild(style)
 }
 installMotion()
+installFlights()
 applyTheme(getSettings())
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

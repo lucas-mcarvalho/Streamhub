@@ -76,3 +76,31 @@
 .news-item { position: relative; overflow: hidden; display: flex; width: 100%; padding: .6rem .8rem; border-radius: .75rem; text-align: left; font-size: .8rem; font-weight: 600; color: rgb(var(--muted)); }
 .news-item[aria-current=true] { background: rgb(var(--accent) / .14); color: rgb(var(--fg)); }
 .news-item i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgb(var(--accent)); transform-origin: 0 50%; }
+
+/* o botão Assistir vira a tela (shared/curtain.ts) */
+.curtain { position: fixed; inset: 0; z-index: 1001; overflow: hidden; background: #000; pointer-events: none; }
+.curtain img { width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+.curtain span { position: absolute; inset: 0; background: rgb(var(--accent)); }
+
+/* a cor nova se espalha a partir do toque (shared/spread.ts) */
+[data-spread]::view-transition-old(root), [data-spread]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+/* topo da página do título: a capa encolhe e uma barra fina toma o lugar dela conforme a rolagem */
+.shrink-bar { position: fixed; z-index: 30; visibility: hidden; border-bottom: 1px solid rgb(var(--line) / .5); background: rgb(var(--base) / .96); padding-top: env(safe-area-inset-top); }
+
+/* barra da medição de cada fonte; a marca do meio é o que o vídeo precisa */
+.gauge { position: relative; display: block; overflow: hidden; height: 3px; border-radius: 3px; background: rgb(var(--fg) / .12); }
+.gauge > span { display: block; height: 100%; border-radius: inherit; transform-origin: 0 50%; transition: transform var(--t-screen) linear; }
+/* a fonte que caiu perde a cor: uma camada cinza por cima, no modo saturação */
+.fades { position: relative; isolation: isolate; }
+.fades::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: #808080; mix-blend-mode: saturation; opacity: 0; transition: opacity var(--t-lost); pointer-events: none; }
+.fades > * { transition: opacity var(--t-lost); }
+.fades[data-dead]::after { opacity: 1; }
+.fades[data-dead] > * { opacity: .55; }
+
+/* prévia das fileiras no computador (desktop/Peek.tsx) */
+.peek { position: absolute; z-index: 5; overflow: hidden; border-radius: 12px; background: rgb(var(--surface)); }
+.peek-shade { background: linear-gradient(90deg, rgb(var(--surface) / .9), rgb(var(--surface) / .82)); }
+
+/* claquete do player do computador */
+.slate { background: repeating-linear-gradient(115deg, #fff 0 10px, #171717 10px 20px); }

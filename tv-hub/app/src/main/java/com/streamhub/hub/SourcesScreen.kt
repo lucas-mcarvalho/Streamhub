@@ -321,12 +321,12 @@ private fun SourceRow(s: Source, instant: Boolean, wantEpisode: Boolean, first: 
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = Modifier.fillMaxWidth().focusMemory("src:" + s.key, first),
+        modifier = Modifier.fillMaxWidth().glide(12.dp, 1.02f, 2.dp).focusMemory("src:" + s.key, first),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         colors = ClickableSurfaceDefaults.colors(containerColor = if (bad) C.bad.copy(alpha = 0.12f) else C.surface, focusedContainerColor = C.surface2,
             contentColor = if (bad) C.fg.copy(alpha = 0.75f) else C.fg, focusedContentColor = C.fg),
-        border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp))),
+        border = ClickableSurfaceDefaults.border(focusedBorder = glideBorder(androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(12.dp)))),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(64.dp).clip(RoundedCornerShape(8.dp)).background(C.surface2).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {

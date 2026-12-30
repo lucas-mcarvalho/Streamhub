@@ -1,20 +1,28 @@
 import { useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react'
-import type { MetaPreview } from '../lib/addons'
+import { meta, type MetaPreview } from '../lib/addons'
 import { titleLink } from '../components/cards'
 import { Img } from '../components/ui'
 import type { Progress } from '../lib/store'
+import { usePeek, usePeekRow, type Peeked } from './Peek'
 
 export const previewOf = (ref: string, title: string, poster?: string, background?: string): MetaPreview => {
   const [type, id] = ref.split('|')
   return { type, id, name: title, poster, background }
 }
 
+const factsOf = (m: MetaPreview & { genres?: string[] }) => [m.type === 'movie' ? 'Filme' : 'Série', m.releaseInfo, m.imdbRating ? `★ ${m.imdbRating}` : '', m.genres?.slice(0, 2).join(', ')].filter(Boolean).join(' · ')
+const peekOf = (m: MetaPreview): Peeked => ({
+  to: titleLink(m), saved: { ref: `${m.type}|${m.id}`, title: m.name, cover: m.poster, banner: m.background }, meta: m.releaseInfo ? factsOf(m) : undefined, text: m.description,
+  load: m.description && m.background ? undefined : async () => { const d = await meta(m.type, m.id); return { text: d.description, banner: d.background, meta: factsOf(d) } },
+})
+
 /** Cartaz 2:3, como na TV: ao passar o mouse (ou focar) cresce, ganha borda branca e vira o destaque. */
 export function Card({ m, onFocus, progress, sub }: { m: MetaPreview; onFocus?: (m: MetaPreview) => void; progress?: number; sub?: string }) {
+  const peek = usePeek(peekOf(m))
   return (
-    <Link to={titleLink(m)} title={m.name} className="w-[140px] shrink-0 outline-none" onMouseEnter={() => onFocus?.(m)} onFocus={() => onFocus?.(m)}>
+    <Link to={titleLink(m)} {...peek} className="w-[140px] shrink-0 outline-none" onMouseEnter={() => onFocus?.(m)} onFocus={() => onFocus?.(m)}>
       <div className="tv-card aspect-[2/3]">
         {!m.poster && <span className="absolute inset-0 grid place-items-center p-2 text-center text-sm font-semibold">{m.name}</span>}
         {m.poster && <Img src={m.poster} alt={m.name} className="h-full w-full" />}
@@ -50,6 +58,7 @@ export function WideCard({ p, onFocus, onRemove }: { p: Progress; onFocus?: (m: 
 /** Fileira horizontal com setas; perto do fim pede mais títulos. */
 export function Strip({ title, sub, children, onEnd }: { title: string; sub?: string; children: ReactNode; onEnd?: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  const wrap = usePeekRow(ref)
   const page = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.85, behavior: 'smooth' })
   const arrow = 'absolute top-0 bottom-0 z-10 hidden w-11 place-items-center bg-canvas/75 text-fg group-hover/s:grid'
   return (
@@ -57,9 +66,9 @@ export function Strip({ title, sub, children, onEnd }: { title: string; sub?: st
       <h2 className="display mb-0.5 ml-8 border-l-[3px] border-accent-500 pl-2.5 text-[22px]">{title}{sub && <span className="ml-2.5 text-sm font-normal text-muted">{sub}</span>}</h2>
       <div className="relative">
         <button aria-label="Anteriores" tabIndex={-1} onClick={() => page(-1)} className={arrow + ' left-0'}><ChevronLeft /></button>
-        <div ref={ref} className="no-scrollbar flex scroll-px-8 gap-3.5 overflow-x-auto px-8 py-3"
+        <div ref={ref} className="no-scrollbar relative flex scroll-px-8 gap-3.5 overflow-x-auto px-8 py-3"
           onScroll={(e) => { const el = e.currentTarget; if (el.scrollWidth - el.scrollLeft - el.clientWidth < 700) onEnd?.() }}>
-          {children}
+          {wrap(children)}
         </div>
         <button aria-label="Próximos" tabIndex={-1} onClick={() => page(1)} className={arrow + ' right-0'}><ChevronRight /></button>
       </div>

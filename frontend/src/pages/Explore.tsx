@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Search } from 'lucide-react'
 import { api, genrePt, type CatalogItem, type Genre } from '../api'
 import { btnGhost, Card, Notice, PageTitle, PosterSkeleton } from '../components/ui'
@@ -82,7 +82,7 @@ export default function Explore({ kind }: { kind: Kind }) {
       )}
       {err && <Notice text={err} />}
       <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-        {items.map((i, n) => <Card key={i.ref} item={i} index={n} fluid />)}
+        <AnimatePresence mode="popLayout">{items.map((i, n) => <Card key={i.ref} item={i} index={n} fluid slide />)}</AnimatePresence>
         {loading && Array.from({ length: 12 }).map((_, n) => <PosterSkeleton key={'s' + n} fluid />)}
       </div>
       {!loading && items.length === 0 && !err && <p className="py-10 text-center text-zinc-500">Nada encontrado.</p>}

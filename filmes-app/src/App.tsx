@@ -15,6 +15,7 @@ import Browse from './pages/Browse'
 import Welcome from './components/Welcome'
 import { RestoredNotice } from './components/Backup'
 import { askPermission, autoBackup } from './lib/backup'
+import { TabBeam } from './components/motion'
 import { backStack } from './components/ui'
 import { installDefaults } from './lib/addons'
 import { checkUpdate } from './lib/update'
@@ -50,7 +51,7 @@ function TabBar() {
   return (
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line/50 bg-canvas/95 backdrop-blur">
       <div className="mx-auto flex max-w-2xl">
-        {isAndroid && <span aria-hidden="true" className="tab-beam" style={{ width: `${100 / TABS.length}%`, transform: `translateX(${Math.max(0, index) * 100}%)`, opacity: index < 0 ? 0 : 1 }} />}
+        {isAndroid && <TabBeam index={index} count={TABS.length} />}
         {TABS.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} end={to === '/'}
             className={({ isActive }) => `press flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold ${isActive ? 'text-accent-400' : 'text-muted'}`}>

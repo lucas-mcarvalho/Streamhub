@@ -1,6 +1,6 @@
 //! Requisições (sem as travas de CORS do navegador) e o teste da fonte.
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
@@ -8,6 +8,16 @@ use serde_json::{json, Map, Value};
 use crate::{media, tools};
 
 pub const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+
+/// Testes de fonte em andamento: quanto cada um já baixou e em quantos ms (a barra da fonte anda com isso).
+static RUNNING: LazyLock<Mutex<HashMap<String, (u64, u64)>>> = LazyLock::new(Default::default);
+
+pub fn speed_progress(args: &Value) -> Value {
+    match RUNNING.lock().unwrap().get(args["id"].as_str().unwrap_or("")) {
+        Some((bytes, ms)) => json!({ "bytes": bytes, "ms": ms }),
+        None => json!({}),
+    }
+}
 
 pub static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
@@ -60,6 +70,7 @@ pub async fn http(args: &Value) -> Result<Value, String> {
  * pular?) e lê o próprio vídeo com o ffprobe (largura, altura, taxa de bits, duração).
  */
 pub async fn speed(args: &Value) -> Value {
+    let id = args["id"].as_str().unwrap_or("").to_string();
     let url = args["url"].as_str().unwrap_or("").to_string();
     let h = headers(&args["headers"]);
     let max_bytes = args["maxBytes"].as_u64().unwrap_or(16 << 20);
@@ -98,13 +109,19 @@ pub async fn speed(args: &Value) -> Value {
     let mut bytes = 0u64;
     while bytes < max_bytes && start.elapsed() < deadline {
         match tokio::time::timeout(deadline.saturating_sub(start.elapsed()), r.chunk()).await {
-            Ok(Ok(Some(c))) => bytes += c.len() as u64,
+            Ok(Ok(Some(c))) => {
+                bytes += c.len() as u64;
+                if !id.is_empty() {
+                    RUNNING.lock().unwrap().insert(id.clone(), (bytes, start.elapsed().as_millis() as u64));
+                }
+            }
             _ => break,
         }
     }
     out.insert("bytes".into(), bytes.into());
     out.insert("ms".into(), (start.elapsed().as_millis() as u64).into());
     drop(r);
+    RUNNING.lock().unwrap().remove(&id);
     if let Some(t) = total {
         if t > 8 << 20 && ranged {
             let at = t / 2;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Download } from 'lucide-react'
+import { CURVE, TIME } from '../lib/motion'
 
 const FLY = 'streamhub:download-fly'
 export const LANDED = 'streamhub:download-landed'
@@ -41,14 +42,14 @@ export function DownloadFlyLayer() {
           return (
             <motion.div key={f.id} className="absolute" style={{ left: f.x, top: f.y }}
               initial={{ x: 0, y: 0 }}
-              animate={{ x: [0, f.dx * 0.45, f.dx], y: [0, lift, f.dy] }}
-              transition={{ duration: 0.85, ease: [0.45, 0, 0.25, 1], times: [0, 0.45, 1] }}
+              animate={{ x: f.dx, y: [0, lift, f.dy] }}
+              transition={{ duration: TIME.arc, x: { duration: TIME.arc, ease: CURVE }, y: { duration: TIME.arc, times: [0, 0.4, 1], ease: ['easeOut', 'easeIn'] } }}
               onAnimationComplete={() => done(f.id)}>
               <div className="-translate-x-1/2 -translate-y-1/2">
                 <motion.div className="relative"
                   initial={{ scale: 0.6, rotate: -8, opacity: 0 }}
                   animate={{ scale: [0.6, 1.15, 0.28], rotate: [-8, 6, 0], opacity: [0, 1, 0.9] }}
-                  transition={{ duration: 0.85, times: [0, 0.3, 1], ease: 'easeInOut' }}>
+                  transition={{ duration: TIME.arc, times: [0, 0.3, 1], ease: 'easeInOut' }}>
                   {f.poster
                     ? <img src={f.poster} alt="" className="h-24 w-16 rounded-md object-cover shadow-2xl shadow-accent-600/60 ring-2 ring-white/80" />
                     : <span className="grid h-14 w-14 place-items-center rounded-full bg-accent-600 text-white shadow-2xl shadow-accent-600/60 ring-2 ring-white/70"><Download size={26} /></span>}
@@ -60,7 +61,7 @@ export function DownloadFlyLayer() {
                 <motion.span key={n} className="absolute -left-1 -top-1 h-2 w-2 rounded-full bg-accent-400"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: [0, 0.9, 0], scale: [1, 0.4], x: [0, -f.dx * 0.08 * (n + 1)], y: [0, -(f.dy - lift) * 0.06 * (n + 1)] }}
-                  transition={{ duration: 0.6, delay: 0.12 + n * 0.08 }} />
+                  transition={{ duration: TIME.arc * 0.6, delay: TIME.arc * 0.12 * (n + 1) }} />
               ))}
             </motion.div>
           )

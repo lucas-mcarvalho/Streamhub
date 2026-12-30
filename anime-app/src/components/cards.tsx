@@ -6,9 +6,9 @@ import type { MetaPreview } from '../lib/addons'
 import { Img, Score } from './ui'
 
 /** Pôster de um anime (AniList) ou de um título de catálogo de addon. */
-export function Poster({ to, title, cover, score, badge, sub, wide }: { to: string; title: string; cover?: string; score?: number; badge?: ReactNode; sub?: string; wide?: boolean }) {
+export function Poster({ to, title, cover, score, badge, sub, wide, state }: { to: string; title: string; cover?: string; score?: number; badge?: ReactNode; sub?: string; wide?: boolean; /** o que a página já pode mostrar enquanto carrega */ state?: unknown }) {
   return (
-    <Link to={to} className={`press block shrink-0 ${wide ? 'w-full' : 'row-poster'}`}>
+    <Link to={to} state={state} className={`press block shrink-0 ${wide ? 'w-full' : 'row-poster'}`}>
       <div className="relative aspect-[2/3] overflow-hidden rounded-xl">
         <Img src={cover} alt={title} className="h-full w-full" />
         <div className="absolute left-1.5 top-1.5"><Score value={score} /></div>
@@ -21,7 +21,7 @@ export function Poster({ to, title, cover, score, badge, sub, wide }: { to: stri
 }
 
 export const animePoster = (a: Anime, wide = false) =>
-  <Poster key={a.id} to={`/anime/${a.id}`} title={a.title} cover={a.cover} score={a.score} wide={wide}
+  <Poster key={a.id} to={`/anime/${a.id}`} title={a.title} cover={a.cover} score={a.score} wide={wide} state={{ preview: a }}
     sub={[a.year, a.format === 'MOVIE' ? 'Filme' : a.episodes ? `${a.episodes} ep.` : a.nextEpisode ? `${a.nextEpisode - 1} ep.` : ''].filter(Boolean).join(' · ')} />
 
 export const metaPoster = (m: MetaPreview, wide = false) =>

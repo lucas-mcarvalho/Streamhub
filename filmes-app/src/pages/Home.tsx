@@ -1,8 +1,11 @@
 import { isAndroid } from '../lib/native'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BookOpen, Pause, Play, Plus, Check, X } from 'lucide-react'
-import { catalog, catalogs, type MetaPreview } from '../lib/addons'
+import { BookOpen, Pause, Play, X } from 'lucide-react'
+import { animate, reduced, TIME } from '../../../shared/motion'
+import { offsetOf, Reel } from '../../../shared/reel'
+import { ListIcon, useClock, useOnScreen } from '../components/motion'
+import { catalog, catalogs, type Addon, type MetaPreview } from '../lib/addons'
 import { browseLink, findCatalog, genres, ROWS, rowPage, type Kind, type RowDef } from '../lib/catalog'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { metaPoster, Row, titleLink } from '../components/cards'
@@ -13,56 +16,106 @@ import { rows as recRows, type RecRow } from '../lib/recs'
 
 const refOf = (m: Pick<MetaPreview, 'type' | 'id'>) => `${m.type}|${m.id}`
 
-/** Destaque do topo: filmes e séries em alta, trocando sozinho a cada 7 segundos. */
+/**
+ * Destaque do topo: filmes e séries em alta. A arte segue o dedo, solta numa mola e troca sozinha a cada 7 segundos; por
+ * trás dela a luz da sala pega as cores da capa.
+ */
 function Hero({ items }: { items: MetaPreview[] }) {
-  const [i, setI] = useState(0)
-  const [paused, setPaused] = useState(() => isAndroid && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const start = useRef<React.Touch | null>(null)
+  const [position, setPosition] = useState(0)   // sem limite: o resto da divisão diz qual é o título
+  const [paused, setPaused] = useState(reduced)
+  const [held, setHeld] = useState(false)
+  const [touches, setTouches] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const text = useRef<HTMLDivElement>(null)
+  const fill = useRef<HTMLElement>(null)
+  const swiped = useRef(false)
+  const at = useRef(0)
+  at.current = position
   const [mylist] = useStored<Saved[]>(LIST_KEY, [])
-  const withArt = items.filter((a) => a.background).slice(0, 7)
-  useEffect(() => {
-    if (withArt.length < 2 || paused) return
-    const t = setInterval(() => setI((v) => (v + 1) % withArt.length), 7000)
-    return () => clearInterval(t)
-  }, [withArt.length, paused])
-  const a = withArt[i % Math.max(1, withArt.length)]
-  if (!a) return <div className="shimmer h-[56vh] max-h-[460px]" />
+  const shown = items.filter((a) => a.background).slice(0, 7)
+  const n = shown.length
+
+  const paint = useCallback((r: Reel) => {
+    const arts = stage.current?.children as HTMLCollectionOf<HTMLElement> | undefined
+    if (!arts || !n) return
+    for (let j = 0; j < arts.length; j++) {
+      const d = offsetOf(j, r.position, n), far = Math.abs(d), s = arts[j].style
+      s.visibility = far < 1 ? '' : 'hidden'
+      if (far >= 1) continue
+      s.transform = `translateX(${(d * 100).toFixed(2)}%)`
+      // a imagem anda menos que o quadro dela
+      ;(arts[j].firstElementChild as HTMLElement).style.transform = `translateX(${(-d * 32).toFixed(2)}%) scale(1.05)`
+    }
+    if (text.current) {
+      const d = at.current - r.position
+      text.current.style.transform = d ? `translateX(${(d * 46).toFixed(2)}%)` : ''
+      text.current.style.opacity = String(Math.max(0, 1 - Math.abs(d) * 1.9).toFixed(3))
+    }
+  }, [n])
+  const draw = useRef(paint)
+  draw.current = paint
+  const reel = useRef<Reel>()
+  reel.current ??= new Reel((r) => draw.current(r))
+  useLayoutEffect(() => { paint(reel.current!) }, [paint, position])
+  useEffect(() => () => reel.current?.stop(), [])
+
+  const moveTo = (p: number, velocity?: number) => {
+    setPosition(p); setTouches((t) => t + 1)
+    if (velocity === undefined) reel.current!.to(p, 0, reduced())
+    if (reduced()) [stage.current, text.current].forEach((el) => el && animate(el, []))
+  }
+  const visible = useOnScreen(root, n)
+  const running = n > 1 && !paused && !held && visible
+  useClock(fill, { ms: TIME.reel, cycle: `${position}|${touches}|${paused}|${held}|${visible}|${n}`, running, onDone: () => moveTo(position + 1) })
+
+  if (!n) return <div className="shimmer h-[56vh] max-h-[460px]" />
+  const current = ((position % n) + n) % n
+  const a = shown[current]
   const saved = mylist.some((x) => x.ref === refOf(a))
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    swiped.current = false
+    if (!e.isPrimary) return
+    setHeld(true)
+    if (n > 1) reel.current!.down(e.clientX, e.clientY, e.currentTarget.offsetWidth)
+  }
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.isPrimary && reel.current!.move(e.clientX, e.clientY, !reduced())) { swiped.current = true; e.currentTarget.setPointerCapture(e.pointerId) }
+  }
+  const up = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return
+    setHeld(false)
+    const to = reel.current!.up(e.clientX, e.type !== 'pointerup', !reduced())
+    if (to != null) moveTo(to, 0)
+  }
   return (
-    <div className="cinema relative h-[56vh] max-h-[460px] overflow-hidden"
-      onTouchStart={e => { if (isAndroid) start.current = e.touches.length === 1 ? e.touches[0] : null }}
-      onTouchEnd={e => {
-        if (!start.current || withArt.length < 2) return
-        const dx = e.changedTouches[0].clientX - start.current.clientX
-        const dy = e.changedTouches[0].clientY - start.current.clientY
-        start.current = null
-        if (Math.abs(dx) > Math.max(46, Math.abs(dy) * 1.5)) {
-          setPaused(true)
-          setI((i + withArt.length + (dx < 0 ? 1 : -1)) % withArt.length)
-        }
-      }}>
-      <Img key={a.id} src={a.background} className="absolute inset-0 h-full w-full scale-105" />
-      <div className="fade-bottom absolute inset-0" />
+    <div ref={root} className="cinema relative h-[56vh] max-h-[460px] touch-pan-y overflow-hidden" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      onDragStart={(e) => e.preventDefault()} onClickCapture={(e) => { if (swiped.current) { e.preventDefault(); e.stopPropagation(); swiped.current = false } }}>
+      <div className="cinema-light" aria-hidden="true">{shown.map((x, j) => <img key={x.id} src={x.poster ?? x.background} alt="" decoding="async" data-on={j === current || undefined} />)}</div>
+      <div ref={stage} className="cinema-art">{shown.map((x) => <div key={x.id}><Img src={x.background} className="h-full w-full" /></div>)}</div>
+      <div className="fade-bottom pointer-events-none absolute inset-0" />
       <div className="safe-top absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-3">
         <span className="rounded-full bg-black/40 px-3 py-1 text-sm font-black tracking-tight text-white backdrop-blur">{isAndroid && <b className="hub-mark">StreamHub</b>}Filmes e Séries</span>
         <Link to="/guia" className="press flex items-center gap-1 rounded-full bg-black/40 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">{isAndroid ? <Breu className="w-8" /> : <BookOpen size={14} />}Guia</Link>
       </div>
-      <div className="absolute inset-x-0 bottom-0 animate-rise px-4 pb-4" key={'t' + a.id}>
-        <p className="text-[11px] font-bold uppercase tracking-widest text-accent-400">{a.type === 'movie' ? 'Filme em alta' : 'Série em alta'}</p>
-        <h1 className="mt-1 line-clamp-2 text-3xl font-black leading-tight">{a.name}</h1>
-        <p className="mt-1 line-clamp-2 text-xs text-muted">{[a.releaseInfo, a.imdbRating ? `★ ${a.imdbRating}` : ''].filter(Boolean).join(' · ')}{a.description ? ' · ' + a.description : ''}</p>
+      <div className="cinema-text absolute inset-x-0 bottom-0 px-4 pb-4">
+        <div ref={text}>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-accent-400">{a.type === 'movie' ? 'Filme em alta' : 'Série em alta'}</p>
+          <h1 className="mt-1 line-clamp-2 text-3xl font-black leading-tight">{a.name}</h1>
+          <p className="mt-1 line-clamp-2 text-xs text-muted">{[a.releaseInfo, a.imdbRating ? `★ ${a.imdbRating}` : ''].filter(Boolean).join(' · ')}{a.description ? ' · ' + a.description : ''}</p>
+        </div>
         <div className="mt-3 flex gap-2">
           <Link to={titleLink(a)} className={btn + ' flex-1'}><Play size={17} className="fill-current" />Assistir</Link>
           <button aria-pressed={saved} className={btnGhost} onClick={() => toggleList({ ref: refOf(a), title: a.name, cover: a.poster, banner: a.background })}>
-            {saved ? <Check size={17} /> : <Plus size={17} />}Minha lista
+            <ListIcon on={saved} size={17} />Minha lista
           </button>
         </div>
-        <div className="reel-controls mt-3 flex justify-center gap-1.5">
-          {withArt.map((x, j) => <button key={x.id} aria-label={x.name} onClick={() => { setI(j); if (isAndroid) setPaused(true) }} aria-current={j === i % withArt.length} className={`h-1.5 rounded-full transition-all ${j === i % withArt.length ? 'w-5 bg-accent-500' : 'w-1.5 bg-fg/30'}`} />)}
-          {isAndroid && withArt.length > 1 && <button className="play-reel" onClick={() => setPaused(!paused)} aria-label={paused ? 'Reproduzir destaques' : 'Pausar destaques'}>
-            {paused ? <Play size={15} /> : <Pause size={15} />}
-          </button>}
-        </div>
+        {n > 1 && (
+          <div className="reel-controls mt-3 flex justify-center">
+            {shown.map((x, j) => <button key={x.id} aria-label={x.name} aria-current={j === current} onClick={() => moveTo(position + offsetOf(j, position, n))}><span>{j === current && <i ref={fill} />}</span></button>)}
+            <button className="play-reel" onClick={() => setPaused(!paused)} aria-label={paused ? 'Reproduzir destaques' : 'Pausar destaques'}>{paused ? <Play size={15} /> : <Pause size={15} />}</button>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -152,6 +205,7 @@ function AddonRow({ i }: { i: number }) {
 }
 
 export default function Home() {
+  useStored<Addon[]>('filmes.addons.v1', []) // redesenha quando os addons padrão terminam de instalar
   const tmdb = !!findCatalog('movie', 'tmdb.trending')
   const [hero, setHero] = useState<MetaPreview[]>([])
   const [error, setError] = useState<string>()

@@ -5,6 +5,7 @@ import { ACCENTS, THEMES } from '../lib/theme'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, save, useSettings, type Settings } from '../lib/store'
 import { appVersion, isAndroid, toast } from '../lib/native'
 import { PageHeader } from '../components/cards'
+import { useRecolor } from '../components/motion'
 import { card } from '../components/ui'
 import { UpdateSection } from '../components/Update'
 import { TorboxSection } from '../components/Torbox'
@@ -32,6 +33,7 @@ function Section({ icon: Icon, title, children }: { icon: typeof Moon; title: st
 
 export default function More() {
   const [s, set] = useSettings()
+  const recolor = useRecolor()
   const sizes: { id: Settings['subtitleSize']; name: string }[] = [{ id: 'p', name: 'Pequena' }, { id: 'm', name: 'Média' }, { id: 'g', name: 'Grande' }]
   return (
     <div className="animate-fade">
@@ -46,7 +48,7 @@ export default function More() {
         <Section icon={Moon} title="Tema">
           <div className="grid grid-cols-2 gap-2 p-3">
             {THEMES.map((t) => (
-              <button key={t.id} onClick={() => set({ theme: t.id })}
+              <button key={t.id} onClick={(e) => recolor(e, { theme: t.id })}
                 className={`press rounded-xl border-2 p-3 text-left ${s.theme === t.id ? 'border-accent-500' : 'border-transparent bg-surface2/60'}`}>
                 <div className="flex h-12 overflow-hidden rounded-lg ring-1 ring-line">
                   {t.id === 'system' ? <><div className="flex-1 bg-[#f6f6f9]" /><div className="flex-1 bg-[#101013]" /></>
@@ -64,7 +66,7 @@ export default function More() {
         <Section icon={Palette} title="Cor do aplicativo">
           <div className="grid grid-cols-4 gap-3 p-4">
             {ACCENTS.map((a) => (
-              <button key={a.id} onClick={() => set({ accent: a.id })} className="press flex flex-col items-center gap-1.5" aria-label={a.name}>
+              <button key={a.id} onClick={(e) => recolor(e, { accent: a.id })} className="press flex flex-col items-center gap-1.5" aria-label={a.name}>
                 <span className={`grid h-12 w-12 place-items-center rounded-full ${s.accent === a.id ? 'ring-4 ring-offset-2 ring-offset-surface' : ''}`}
                   style={{ background: `rgb(${a.rgb.join(' ')})`, ['--tw-ring-color' as string]: `rgb(${a.rgb.join(' ')} / .5)` }}>
                   {s.accent === a.id && <Check size={20} className="text-white drop-shadow" />}

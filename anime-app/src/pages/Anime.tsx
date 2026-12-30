@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCircle2, Clock, Languages, Play, Plus, Star } from 'lucide-react'
-import { arrived, land } from '../../../shared/flight'
+import { ArrowLeft, CheckCircle2, Clock, Languages, Play } from 'lucide-react'
+import { arrived } from '../../../shared/flight'
 import {
   details, formatPt, genrePt, isMovie, mapping, relationPt, releasedEpisodes, statusPt, synopsisPt, videoIds,
   type Anime, type EpisodeInfo, type Mapping,
@@ -10,6 +10,7 @@ import { HISTORY_KEY, LIST_KEY, POS_KEY, WATCHED_KEY, getSettings, load, toggleL
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
 import { animePoster, Row, Poster } from '../components/cards'
+import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
 import { similar } from '../lib/recs'
 import { btn, btnGhost, Chip, Img, Notice, Pill, Spinner } from '../components/ui'
 
@@ -77,6 +78,7 @@ export default function AnimePage() {
   const came = useLocation().state as { preview?: Anime; top?: boolean } | null
   const known = came?.preview?.id === anilistId ? came.preview : undefined
   const [a, setA] = useState(known)
+  const top = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLDivElement>(null)
   const cover = useRef<HTMLDivElement>(null)
   const [m, setM] = useState<Mapping>()
@@ -94,7 +96,7 @@ export default function AnimePage() {
     mapping(anilistId).then(setM)
   }, [anilistId])
 
-  useLayoutEffect(() => { if (a) land(came?.top ? head.current : cover.current, came?.top) }, [!!a]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLanding(came?.top ? head : cover, a?.id, came?.top)
 
   const total = useMemo(() => {
     if (!a) return 0
@@ -132,7 +134,7 @@ export default function AnimePage() {
   }, [ref, total])
 
   if (error) return <div className="safe-top p-4 pt-14"><Notice text={`Não deu para abrir este anime: ${error}`} action={<button className={btnGhost} onClick={() => nav(-1)}>Voltar</button>} /></div>
-  if (!a) return <div className="safe-top pt-20"><Spinner label="Carregando…" /></div>
+  if (!a) return <div className="animate-fade"><TitleSkeleton art="h-44" pull="-mt-20" /></div>
 
   const saved = mylist.some((x) => x.ref === ref)
   const movie = isMovie(a)
@@ -159,8 +161,11 @@ export default function AnimePage() {
 
   return (
     <div className="animate-fade">
-      <div className="relative">
-        <div ref={head} className="relative h-44 overflow-hidden">
+      <ShrinkTop head={top} title={a.title} cover={a.cover} onBack={() => nav(-1)}>
+        {m && (movie || total > 0) && <button aria-label="Assistir" onClick={() => setWatch({ ep: movie ? undefined : nextEp })} className="press rounded-full bg-accent-500 p-2.5 text-onaccent"><Play size={16} className="fill-current" /></button>}
+      </ShrinkTop>
+      <div ref={top} className="relative">
+        <div ref={head} data-art className="relative h-44 overflow-hidden">
           <Img src={a.banner ?? a.cover} className="h-full w-full" />
           <div className="fade-bottom absolute inset-0" />
         </div>
@@ -171,7 +176,7 @@ export default function AnimePage() {
             <h1 className="line-clamp-3 text-xl font-black leading-tight">{a.title}</h1>
             {a.romaji && a.romaji !== a.title && <p className="mt-0.5 truncate text-xs text-muted">{a.romaji}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {a.score && <Pill tone="warn"><Star size={10} className="fill-current" />{a.score.toFixed(1).replace('.', ',')}</Pill>}
+              {a.score && <Rating value={a.score} size={38} />}
               <Pill>{formatPt(a.format)}</Pill>
               {a.year && <Pill>{a.year}</Pill>}
               {a.status && <Pill tone={a.status === 'RELEASING' ? 'good' : 'plain'}>{statusPt(a.status)}</Pill>}
@@ -193,7 +198,7 @@ export default function AnimePage() {
             {!m ? 'Carregando…' : movie ? 'Assistir filme' : !total ? 'Ainda não lançado' : last ? `Continuar · Ep. ${nextEp}` : 'Assistir Ep. 1'}
           </button>
           <button className={btnGhost} aria-label="Minha lista" onClick={() => toggleList({ ref, title: a.title, cover: a.cover, banner: a.banner })}>
-            {saved ? <Check size={18} className="text-accent-400" /> : <Plus size={18} />}
+            <span className={'flex ' + (saved ? 'text-accent-400' : '')}><ListIcon on={saved} /></span>
           </button>
         </div>
         <Synopsis a={a} />

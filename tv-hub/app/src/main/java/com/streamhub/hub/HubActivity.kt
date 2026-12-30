@@ -96,7 +96,7 @@ class HubActivity : ComponentActivity() {
                 val modal = panelEnabled && (top.screen is Screen.Title || top.screen is Screen.Anime)
                 val home = if (modal) Nav.stack.lastOrNull { it.screen == Screen.Home } else null
                 val page = home ?: top
-                key(page) { HubPage(page) }
+                GlideLayer { key(page) { HubPage(page) } }
                 if (home != null) key(top) {
                     Dialog(onDismissRequest = { Nav.pop() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                         Box(Modifier.fillMaxSize(.79f).arrive(top).clip(RoundedCornerShape(18.dp))) {

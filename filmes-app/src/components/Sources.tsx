@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, AlertTriangle, CheckCircle2, Clock, Gauge, HardDrive, Info, Loader2, Magnet, MonitorPlay, Move, Play, Puzzle, RefreshCw, ShieldAlert, ShieldCheck, ShieldX, Users, WifiOff, Zap } from 'lucide-react'
 import { score, streamAddons, streamsFor, subtitles as findSubtitles, type AddonResult, type Source, type Subtitle, type VideoFile } from '../lib/addons'
-import { checkSource, cachedCheck, type Check, type Verdict } from '../lib/check'
+import { checkSource, cachedCheck, ratioOf, type Check, type Verdict } from '../lib/check'
 import { play, type Skip } from '../lib/player'
 import { fmtRate, startTorrent, stopTorrent, torrentHash, torrentStatus, torrentSupported, type TorrentStatus } from '../lib/torrent'
 import { isDesktop } from '../lib/native'
 import { getSettings, load, save } from '../lib/store'
 import { cachedHashes, torboxKey, torboxLink } from '../lib/torbox'
+import { SpeedBar, useRank } from './motion'
 import { btn, btnGhost, Chip, Pill, Sheet, Spinner } from './ui'
 import { Breu } from './Breu'
 import { checkName, ident, marksFor, setMark, sourceId, verdictOf, type Expect, type NameCheck } from '../lib/sourceMatch'
@@ -58,11 +59,25 @@ function referencesFor(s: Source, all: Source[], names: Map<string, NameCheck>) 
     .map((x) => ({ url: x.url!, headers: x.headers, name: x.filename || x.description.split('\n')[0] || x.addon }))
 }
 
+/** fontes que já apareceram sem cor: não apagam de novo a cada vez que a lista abre */
+const faded = new Set<string>()
+/** Verdadeiro um instante depois de a fonte cair, para a cor sumir à vista. */
+function useFaded(key: string, dead: boolean) {
+  const [off, setOff] = useState(dead && faded.has(key))
+  useEffect(() => {
+    if (!dead) { setOff(false); return }
+    const id = setTimeout(() => { faded.add(key); setOff(true) }, 120)
+    return () => clearTimeout(id)
+  }, [key, dead])
+  return off || undefined
+}
+
 function SourceRow({ s, check, instant, name, onPick }: { s: Source; check?: Check; instant?: boolean; name?: NameCheck; onPick: () => void }) {
   const lines = s.description.split('\n').filter(Boolean)
+  const dead = useFaded(s.key, check?.verdict === 'OFFLINE')
   const bad = name?.verdict === 'bad'
   return (
-    <li>
+    <li data-k={s.key} data-dead={dead} className="fades rounded-2xl">
       <button onClick={onPick} className={`press flex w-full items-center gap-3 rounded-2xl border p-3 text-left ${bad ? 'border-red-500/40 bg-red-500/5 opacity-75' : 'border-line/60 bg-surface'}`}>
         <div className="grid w-14 shrink-0 place-items-center rounded-xl bg-surface2 py-2.5 text-center">
           <span className="text-base font-extrabold leading-none">{s.resolution >= 2160 ? '4K' : s.resolution ? s.resolution + 'p' : check?.real ? check.real + 'p' : '?'}</span>
@@ -84,6 +99,7 @@ function SourceRow({ s, check, instant, name, onPick }: { s: Source; check?: Che
             {s.codec && <Pill>{s.codec}</Pill>}
             {check && <Badge c={check} />}
           </div>
+          {check?.mbps != null && <span className="mt-2 block"><SpeedBar ratio={ratioOf(check.mbps, check.needMbps)!} /></span>}
         </div>
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent-500 text-onaccent"><Play size={18} className="ml-0.5 fill-current" /></span>
       </button>
@@ -233,6 +249,8 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
   const [picked, setPicked] = useState<Source>()
   const [check, setCheck] = useState<Check>()
   const [checking, setChecking] = useState(false)
+  /** velocidade medida até agora no teste em andamento, contra a que o vídeo precisa */
+  const [live, setLive] = useState<number>()
   const [starting, setStarting] = useState(false)
   const [tphase, setTphase] = useState<TorrentPhase>()
   const [tbPhase, setTbPhase] = useState<TbPhase>()
@@ -306,11 +324,13 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
   const playable = all.filter((s) => s.kind === 'HTTP' || instant(s) || (torrents && s.kind === 'TORRENT'))
   const hidden = all.length - playable.length
   const errors = Object.values(results).filter((r) => r.error)
-  const shown = playable
+  const ordered = playable
     .filter((s) => (filter === 'dub' ? s.dub : filter === 'ptbr' ? s.ptbr : filter === 'hdr' ? !!s.hdr : filter === 'tb' ? instant(s) : true) && (!res || resOf(s) === res) && (!how || (how === 'direct') === direct(s, instant(s))) && (!addonF || s.addon === addonF))
     // fonte que parece outro vídeo vai para o fim
     .sort((a, b) => score(b, cachedCheck(b.key)?.verdict, instant(b), preferDub) - (isBad(b) ? 1000 : 0) - score(a, cachedCheck(a.key)?.verdict, instant(a), preferDub) + (isBad(a) ? 1000 : 0)
       || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
+  const listRef = useRef<HTMLUListElement>(null)
+  const shown = useRank(ordered, (s) => s.key, listRef, !picked)
   const addonNames = [...new Set(playable.map((s) => s.addon))]
 
   // espera só um pouco: o que não chegar a tempo fica de fora, para não atrasar o vídeo
@@ -440,7 +460,8 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
     setPicked(s); setCheck(cachedCheck(s.key)); setTbPhase(undefined)
     if (s.kind !== 'HTTP' || cachedCheck(s.key)) return
     setChecking(true)
-    checkSource(s, ctx.runtimeMin).then((c) => { setCheck(c); setTick((t) => t + 1) })
+    setLive(undefined)
+    checkSource(s, ctx.runtimeMin, setLive).then((c) => { setCheck(c); setTick((t) => t + 1) })
       .catch((e) => setCheck({ verdict: 'ATENCAO', headline: 'Não deu para testar', issues: [(e as Error).message], notes: [] }))
       .finally(() => setChecking(false))
   }
@@ -471,7 +492,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
           : checking ? (
           <div className="flex items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4">
             <Breu mood="foco" className="mascot w-14 shrink-0" />
-            <div><p className="flex items-center gap-2 font-semibold"><Loader2 size={15} className="animate-spin text-accent-400" />Testando a fonte…</p><p className="text-xs text-muted">Velocidade, estabilidade e a resolução real do vídeo. Leva poucos segundos; dá para assistir sem esperar.</p></div>
+            <div><p className="flex items-center gap-2 font-semibold"><Loader2 size={15} className="animate-spin text-accent-400" />Testando a fonte…</p><p className="text-xs text-muted">Velocidade, estabilidade e a resolução real do vídeo. Leva poucos segundos; dá para assistir sem esperar.</p><div className="mt-2.5"><SpeedBar ratio={live ?? 0} /></div></div>
           </div>
         ) : check && <CheckPanel c={check} />}
         <div className="mt-4 flex gap-2">
@@ -483,7 +504,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
               <Magnet size={18} />Tocar pelo celular
             </button>
           ) : (
-            <button className={btn + ' flex-1 py-3.5 text-base'} disabled={starting || (!isT && !isTb && check?.verdict === 'OFFLINE')} onClick={() => start(picked)}>
+            <button className={btn + ' flex-1 py-3.5 text-base'} disabled={starting || (!isT && !isTb && check?.verdict === 'OFFLINE')} data-play onClick={() => start(picked)}>
               {starting ? <Loader2 size={18} className="animate-spin" /> : isTb ? <Zap size={18} className="fill-current" /> : <Play size={18} className="fill-current" />}
               {starting ? 'Abrindo…' : isT ? (tphase?.step === 'error' ? 'Tentar de novo' : 'Assistir') : isTb ? (tbPhase?.step === 'error' ? 'Tentar de novo' : 'Assistir') : check?.verdict === 'INSTAVEL' ? 'Assistir mesmo assim' : checking ? 'Assistir agora' : 'Assistir'}
             </button>
@@ -527,7 +548,7 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
             <p className="mb-3 flex items-center gap-2 text-xs text-muted"><Breu mood="foco" className="mascot w-9 shrink-0" /><Loader2 size={13} className="shrink-0 animate-spin" />Consultando: {pending.map((a) => a.manifest.name).join(', ')}</p>
           )}
           {autoAddon && !autoDone.current && <Spinner label="Abrindo o próximo episódio…" />}
-          {shown.length > 0 ? inline ? <SourceTable sources={shown} instant={instant} onPick={pick} /> : <ul className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} name={names.get(s.key)} onPick={() => pick(s)} />)}</ul>
+          {shown.length > 0 ? inline ? <SourceTable listRef={listRef} sources={shown} instant={instant} onPick={pick} /> : <ul ref={listRef} className="space-y-2">{shown.map((s) => <SourceRow key={s.key} s={s} check={cachedCheck(s.key)} instant={instant(s)} name={names.get(s.key)} onPick={() => pick(s)} />)}</ul>
             : pending.length === 0 && (
               <div className="rounded-2xl border border-line/60 bg-surface p-4 text-sm text-muted">
                 {playable.length ? 'Nenhuma fonte com esse filtro.' : (ctx.episode != null ? 'Os addons não encontraram fontes para este episódio.' : 'Os addons não encontraram fontes para este filme.')}
@@ -550,22 +571,22 @@ export default function SourcesSheet({ ctx, onClose: close_, autoAddon, inline }
 }
 
 /** As fontes em tabela, como no desenho do computador: qualidade, fonte, áudio, tamanho e estabilidade. */
-function SourceTable({ sources, instant, onPick }: { sources: Source[]; instant: (s: Source) => boolean; onPick: (s: Source) => void }) {
+function SourceTable({ listRef, sources, instant, onPick }: { listRef: RefObject<HTMLUListElement>; sources: Source[]; instant: (s: Source) => boolean; onPick: (s: Source) => void }) {
   const cols = 'grid grid-cols-[64px_minmax(0,1fr)_130px_120px_80px_120px_96px] items-center gap-3 px-3'
   const state = { ESTAVEL: ['Estável', 'bg-emerald-400'], ATENCAO: ['Com ressalvas', 'bg-amber-400'], INSTAVEL: ['Instável', 'bg-red-500'], OFFLINE: ['Fora do ar', 'bg-red-500'] } as Record<string, string[]>
   return (
-    <ul className="space-y-2">
+    <ul ref={listRef} className="space-y-2">
       <li className={cols + ' text-[10px] uppercase tracking-wider text-muted'}><span>Qualidade</span><span>Fonte</span><span>Áudio / legenda</span><span>Como assiste</span><span>Tamanho</span><span>Estabilidade</span></li>
       {sources.map((s, i) => {
         const [label, dot] = state[cachedCheck(s.key)?.verdict ?? ''] ?? ['Não testada', 'bg-line']
         return (
-          <li key={s.key} className={cols + ' rounded-lg border bg-surface py-2.5 text-xs ' + (i === 0 ? 'border-accent-500' : 'border-transparent')}>
+          <li key={s.key} data-k={s.key} data-dead={cachedCheck(s.key)?.verdict === 'OFFLINE' || undefined} className={cols + ' fades rounded-lg border bg-surface py-2.5 text-xs ' + (i === 0 ? 'border-accent-500' : 'border-transparent')}>
             <span className="justify-self-start rounded bg-surface2 px-2 py-1 font-bold">{s.resolution >= 2160 ? '4K' : s.resolution ? `${s.resolution}p` : '—'}</span>
             <span className="min-w-0"><b className="block truncate text-[13px]">{s.addon}{instant(s) ? ' ⚡' : ''}</b><span className="block truncate text-muted">{s.description || s.name}</span></span>
             <span className="text-muted">{s.dub ? 'Dublado' : s.ptbr ? 'Legenda PT-BR' : '—'}</span>
             <span className={direct(s, instant(s)) ? 'text-emerald-400' : 'text-muted'}>{direct(s, instant(s)) ? 'Assiste direto' : 'Baixa o filme'}</span>
             <span className="text-muted">{s.sizeBytes ? (s.sizeBytes / 1e9 >= 1 ? `${(s.sizeBytes / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.round(s.sizeBytes / 1e6)} MB`) : '—'}</span>
-            <span className="flex items-center gap-1.5 text-muted"><span className={'h-2 w-2 rounded-full ' + dot} />{label}</span>
+            <span className="flex items-center gap-1.5 text-muted"><span className={'h-2 w-2 rounded-full ' + dot} /><span className="min-w-0 flex-1">{label}{cachedCheck(s.key)?.mbps != null && <span className="mt-1 block"><SpeedBar ratio={ratioOf(cachedCheck(s.key)!.mbps, cachedCheck(s.key)!.needMbps)!} /></span>}</span></span>
             <button className={(i === 0 ? btn : btnGhost) + ' py-2 text-xs'} onClick={() => onPick(s)}><Play size={13} className="fill-current" />Assistir</button>
           </li>
         )

@@ -7,6 +7,7 @@ import Footer from './Footer'
 import { useDownloads } from './DownloadsProvider'
 import { EpisodePickerProvider, useEpisodePicker } from './EpisodePicker'
 import { DownloadFlyLayer, LANDED } from './DownloadFly'
+import { CURVE, TIME } from '../lib/motion'
 
 type Tab = { to: string; label: string; match: (path: string) => boolean }
 
@@ -46,7 +47,7 @@ function SearchBox() {
 
 const ACTIVE = new Set(['DOWNLOADING', 'QUEUED', 'SELECTING'])
 
-/** Ícone de downloads do cabeçalho: contador, anel com o progresso total e uma lista rápida ao passar o mouse. */
+/** Ícone de downloads do cabeçalho: enche com o progresso total, com contador e uma lista rápida ao passar o mouse. */
 function DownloadsButton({ list, className }: { list: DownloadT[]; className: string }) {
   const active = list.filter((d) => ACTIVE.has(d.status))
   const count = active.length
@@ -63,20 +64,17 @@ function DownloadsButton({ list, className }: { list: DownloadT[]; className: st
     return () => window.removeEventListener(LANDED, h)
   }, [])
   const label = count === 0 ? 'Downloads: nenhum em andamento' : `Downloads: ${count} em andamento`
-  const r = 15, c = 2 * Math.PI * r
   return (
     <div className="group/dl relative">
       <Link to="/downloads" title={label} aria-label={label} className={className + ' relative'} data-download-target>
-        <motion.span key={bump} className="relative grid h-9 w-9 place-items-center"
+        <motion.span key={bump} className="relative grid h-9 w-9 place-items-center" data-download-progress={count ? progress.toFixed(3) : undefined}
           animate={bump ? { scale: [1, 1.35, 0.9, 1.08, 1], rotate: [0, -12, 8, 0] } : undefined} transition={{ duration: 0.55 }}>
           {count > 0 && (
-            <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden="true">
-              <circle cx="18" cy="18" r={r} fill="none" stroke="rgb(255 255 255 / 0.12)" strokeWidth="2.5" />
-              <motion.circle cx="18" cy="18" r={r} fill="none" stroke="rgb(var(--accent))" strokeWidth="2.5" strokeLinecap="round"
-                strokeDasharray={c} initial={false} animate={{ strokeDashoffset: c * (1 - Math.max(0.03, progress)) }} transition={{ duration: 0.6 }} />
-            </svg>
+            <span className="absolute inset-0.5 overflow-hidden rounded-full bg-white/10 ring-1 ring-inset ring-white/20" aria-hidden="true">
+              <motion.span className="absolute inset-0 origin-bottom bg-accent-600" initial={false} animate={{ scaleY: Math.min(1, progress) }} transition={{ duration: TIME.fly, ease: CURVE }} />
+            </span>
           )}
-          <motion.span animate={count > 0 ? { y: [0, 2.5, 0] } : { y: 0 }} transition={count > 0 ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut' } : undefined}>
+          <motion.span className="relative" animate={count > 0 ? { y: [0, 2.5, 0] } : { y: 0 }} transition={count > 0 ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut' } : undefined}>
             <Download size={count > 0 ? 16 : 19} aria-hidden="true" />
           </motion.span>
           {bump > 0 && <motion.span key={'ring' + bump} aria-hidden="true" className="absolute inset-0 rounded-full border-2 border-accent-500"
@@ -145,7 +143,7 @@ export default function Layout({ onLogout }: { onLogout: () => void }) {
               const active = t.match(loc.pathname)
               const isTab = TABS.includes(t)
               return (
-                <Link key={t.to} to={t.to} className={`relative py-1 transition ${active ? 'font-bold text-white' : 'text-zinc-300 hover:text-zinc-100'}`}>
+                <Link key={t.to} to={t.to} data-library-target={t.to === '/library' || undefined} className={`relative py-1 transition ${active ? 'font-bold text-white' : 'text-zinc-300 hover:text-zinc-100'}`}>
                   {t.label}
                   {active && isTab && <motion.span layoutId="tab-underline" className="absolute inset-x-0 -bottom-1 h-0.5 rounded-full bg-accent-500" />}
                 </Link>
@@ -165,7 +163,7 @@ export default function Layout({ onLogout }: { onLogout: () => void }) {
           {[...TABS, ...LINKS].map((t) => {
             const active = t.match(loc.pathname)
             return (
-              <Link key={t.to} to={t.to}
+              <Link key={t.to} to={t.to} data-library-target={t.to === '/library' || undefined}
                 className={`shrink-0 rounded-full border px-3.5 py-1 text-xs font-semibold transition ${active ? 'border-white bg-white text-black' : 'border-white/40 bg-black/30 text-zinc-100 backdrop-blur'}`}>
                 {t.label}
               </Link>

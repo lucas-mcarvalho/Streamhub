@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCircle2, Play, Plus } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Play } from 'lucide-react'
 import { meta, type Meta, type MetaVideo } from '../lib/addons'
 import { LIST_KEY, WATCHED_KEY, getSettings, toggleList, useStored, type Saved } from '../lib/store'
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
-import { btn, btnGhost, Chip, Img, Notice, Pill, Spinner } from '../components/ui'
+import { arrived } from '../../../shared/flight'
+import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
+import { btn, btnGhost, Chip, Img, Notice, Pill } from '../components/ui'
 
 /** Título de um catálogo de addon (ex.: AnimesFHD): detalhes e episódios vêm do próprio addon. */
 export default function AddonTitle() {
@@ -13,6 +15,9 @@ export default function AddonTitle() {
   const nav = useNavigate()
   const [m, setM] = useState<Meta & { addon: string }>()
   const [error, setError] = useState<string>()
+  const top = useRef<HTMLDivElement>(null)
+  const cover = useRef<HTMLDivElement>(null)
+  useLanding(cover, !!m)
   const [season, setSeason] = useState<number>()
   const [watch, setWatch] = useState<{ v?: MetaVideo; auto?: string }>()
   const [mylist] = useStored<Saved[]>(LIST_KEY, [])
@@ -37,7 +42,7 @@ export default function AddonTitle() {
   }, [ref, videos])
 
   if (error) return <div className="safe-top p-4 pt-14"><Notice text={`Não deu para abrir: ${error}`} action={<button className={btnGhost} onClick={() => nav(-1)}>Voltar</button>} /></div>
-  if (!m) return <div className="safe-top pt-20"><Spinner label="Carregando…" /></div>
+  if (!m) return <div className="animate-fade"><TitleSkeleton art="h-56" pull="-mt-24" /></div>
 
   const series = videos.length > 0
   const saved = mylist.some((x) => x.ref === ref)
@@ -52,21 +57,24 @@ export default function AddonTitle() {
   }
   return (
     <div className="animate-fade">
-      <div className="relative h-56 overflow-hidden">
+      <ShrinkTop head={top} title={m.name} cover={m.poster} onBack={() => nav(-1)}><button aria-label="Assistir" onClick={() => setWatch({ v: series ? videos.find((v) => !watched.has(order(v))) ?? videos[0] : undefined })} className="press rounded-full bg-accent-500 p-2.5 text-onaccent"><Play size={16} className="fill-current" /></button></ShrinkTop>
+      <div ref={top} className="relative">
+      <div data-art className="relative h-56 overflow-hidden">
         <Img src={m.background ?? m.poster} className="h-full w-full" />
         <div className="fade-bottom absolute inset-0" />
         <button aria-label="Voltar" onClick={() => nav(-1)} className="press absolute left-3 top-3 rounded-full bg-black/60 p-2.5 text-white"><ArrowLeft size={20} /></button>
       </div>
       <div className="relative -mt-24 flex gap-4 px-4">
-        <Img src={m.poster} className="aspect-[2/3] w-28 shrink-0 rounded-xl shadow-2xl ring-1 ring-white/10" />
+        <div ref={cover} data-flight-target className="aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10"><Img src={m.poster} onReady={arrived} className="h-full w-full" /></div>
         <div className="flex min-w-0 flex-col justify-end pb-1">
           <h1 className="line-clamp-3 text-xl font-black leading-tight">{m.name}</h1>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Pill tone="accent">{m.addon}</Pill>
             {m.releaseInfo && <Pill>{m.releaseInfo}</Pill>}
-            {m.imdbRating && <Pill tone="warn">★ {m.imdbRating}</Pill>}
+            {Number(m.imdbRating) > 0 && <Rating value={Number(m.imdbRating)} size={38} />}
           </div>
         </div>
+      </div>
       </div>
       <div className="px-4">
         <div className="mt-4 flex gap-2">
@@ -74,7 +82,7 @@ export default function AddonTitle() {
             <Play size={18} className="fill-current" />{series ? 'Assistir' : 'Assistir filme'}
           </button>
           <button className={btnGhost} aria-label="Minha lista" onClick={() => toggleList({ ref, title: m.name, cover: m.poster, banner: m.background })}>
-            {saved ? <Check size={18} className="text-accent-400" /> : <Plus size={18} />}
+            <span className={'flex ' + (saved ? 'text-accent-400' : '')}><ListIcon on={saved} /></span>
           </button>
         </div>
         {m.description && <p className="mt-4 line-clamp-6 text-sm leading-relaxed text-fg/85">{m.description}</p>}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ListChecks, Pause, Play } from 'lucide-react'
@@ -7,6 +8,7 @@ import { useToast } from '../components/Toast'
 import DubExports from '../components/DubExports'
 import { useDownloads } from '../components/DownloadsProvider'
 import { useEpisodePicker } from '../components/EpisodePicker'
+import { flyToLibrary } from '../lib/motion'
 
 const statusLabel: Record<string, string> = {
   QUEUED: 'Aguardando', SELECTING: 'Escolha os episódios', DOWNLOADING: 'Baixando', PAUSED: 'Pausado', COMPLETED: 'Concluído', ERROR: 'Erro',
@@ -18,6 +20,18 @@ export default function Downloads() {
   const toast = useToast()
   // o seletor abre sozinho (em qualquer tela) quando um download espera a escolha dos episódios
   const setPicker = useEpisodePicker()
+
+  // terminou com a página aberta: a linha vai para a biblioteca (quem já estava concluído não voa)
+  const rows = useRef(new Map<number | string, HTMLDivElement>())
+  const before = useRef(new Map<number | string, string>())
+  useEffect(() => {
+    if (!list) return
+    for (const d of list) {
+      const old = before.current.get(d.id), row = rows.current.get(d.id)
+      if (old && old !== 'COMPLETED' && d.status === 'COMPLETED' && row) flyToLibrary(row)
+    }
+    before.current = new Map(list.map((d) => [d.id, d.status]))
+  }, [list])
 
   const act = async (fn: () => Promise<unknown>) => {
     try { await fn() } catch (e) { toast((e as Error).message, 'err') }
@@ -32,7 +46,7 @@ export default function Downloads() {
       <div className="space-y-3">
         <AnimatePresence>
         {list?.map((d) => (
-          <motion.div key={d.id} layout initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -40 }} className="glass rounded-2xl p-4">
+          <motion.div key={d.id} ref={(e) => { if (e) rows.current.set(d.id, e); else rows.current.delete(d.id) }} layout initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -40 }} className="glass rounded-2xl p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate font-medium">{d.title}</div>

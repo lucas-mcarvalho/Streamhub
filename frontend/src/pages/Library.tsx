@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { forwardRef, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { CheckCircle2, ExternalLink, Film, HardDrive, LayoutGrid, Play, Search, Trash2, X } from 'lucide-react'
+import { SPRING, TIME } from '../lib/motion'
 import { api, fmtBytes, genrePt, progressOf, type CatalogItem, type GuideEpisode, type LibraryFile } from '../api'
 import ContinueRow from '../components/ContinueRow'
 import { useProgressSync } from '../lib/progress'
@@ -33,15 +34,16 @@ function useMetas(groups: Group[]) {
   return metas
 }
 
-function LibraryCard({ g, meta, index, onOpen, onDelete }: { g: Group; meta: Meta; index: number; onOpen: () => void; onDelete: () => void }) {
+type LibraryCardProps = { g: Group; meta: Meta; index: number; onOpen: () => void; onDelete: () => void }
+const LibraryCard = forwardRef<HTMLDivElement, LibraryCardProps>(function LibraryCard({ g, meta, index, onOpen, onDelete }, ref) {
   const anime = meta?.kind === 'ANIME' || g.kind === 'ANIME'
   const watched = g.files.filter((f) => progressOf(f.id).done).length
   const genres = (meta?.genres ?? []).map((x) => (anime ? genrePt(x) : x)).slice(0, 2)
   const resume = resumeOf(g.files)
   return (
-    <motion.div role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
+    <motion.div ref={ref} layout="position" exit={{ opacity: 0, transition: { duration: TIME.still } }} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
       className="group w-full cursor-pointer text-left" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: Math.min(index, 12) * 0.04 }} whileHover={{ y: -8 }} whileTap={{ scale: 0.97 }}>
+      transition={{ delay: Math.min(index, 12) * 0.04, layout: SPRING.sort }} whileHover={{ y: -8, transition: { duration: TIME.screen } }} whileTap={{ scale: 0.97 }}>
       <div className={`relative aspect-[2/3] overflow-hidden bg-surface2 shadow-lg ring-1 ring-white/5 transition duration-300 group-hover:shadow-2xl group-hover:shadow-accent-500/30 group-hover:ring-accent-500/60 ${anime ? 'rounded-2xl' : 'rounded-lg'}`}>
         {meta?.posterUrl ? <img src={meta.posterUrl} alt={g.name} className="h-full w-full object-cover transition duration-500 group-hover:scale-110" />
           : <div className="grid h-full place-items-center bg-gradient-to-br from-accent-700/40 to-surface2 p-4 text-center"><Film size={32} className="mb-2 text-accent-400" />{meta === undefined ? '' : g.name}</div>}
@@ -65,7 +67,7 @@ function LibraryCard({ g, meta, index, onOpen, onDelete }: { g: Group; meta: Met
       <div className="truncate text-xs text-zinc-400">{[meta?.year, ...genres, fmtBytes(g.size)].filter(Boolean).join(' · ')}</div>
     </motion.div>
   )
-}
+})
 
 function Detail({ g, meta, onClose, onChanged }: { g: Group; meta: Meta; onClose: () => void; onChanged: () => void }) {
   const toast = useToast()
@@ -251,7 +253,9 @@ export default function Library() {
         </motion.div>
       ) : (
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-          {visible.map((g, i) => <LibraryCard key={g.key} g={g} meta={metas[g.key]} index={i} onOpen={() => setOpenKey(g.key)} onDelete={() => removeGroup(g)} />)}
+          <AnimatePresence mode="popLayout">
+            {visible.map((g, i) => <LibraryCard key={g.key} g={g} meta={metas[g.key]} index={i} onOpen={() => setOpenKey(g.key)} onDelete={() => removeGroup(g)} />)}
+          </AnimatePresence>
           {groups.length > 0 && Object.keys(metas).length < groups.length && <PosterSkeleton fluid />}
         </div>
       )}

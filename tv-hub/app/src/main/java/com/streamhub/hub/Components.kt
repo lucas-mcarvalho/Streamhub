@@ -1,5 +1,6 @@
 package com.streamhub.hub
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -117,6 +121,30 @@ fun Img(url: String?, w: Dp, h: Dp, modifier: Modifier = Modifier, fade: Boolean
         alignment = if (alignStart) Alignment.CenterStart else Alignment.Center)
 }
 
+/** A arte de fundo: a nova entra por cima da anterior em 450 ms, só depois de baixada. */
+@Composable
+internal fun FadingArt(url: String?) {
+    val ctx = LocalContext.current
+    val d = LocalDensity.current
+    val still = reducedMotion()
+    // a de baixo (já inteira) e a que está entrando
+    var under by remember { mutableStateOf<String?>(null) }
+    @Composable
+    fun art(u: String, modifier: Modifier, ready: () -> Unit) {
+        val req = remember(u) { ImageRequest.Builder(ctx).data(u).size(with(d) { 960.dp.roundToPx() }, with(d) { 540.dp.roundToPx() }).build() }
+        AsyncImage(req, null, modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { ready() })
+    }
+    under?.let { key(it) { art(it, Modifier) {} } }
+    if (url != null && url != under) key(url) {
+        val show = remember { Animatable(0f) }
+        var ready by remember { mutableStateOf(false) }
+        // trocou no meio do caminho: a que estava entrando passa para baixo, e o fundo não fica preto
+        DisposableEffect(Unit) { onDispose { if (ready) under = url } }
+        LaunchedEffect(ready) { if (ready) { show.animateTo(1f, Motion.of(if (still) Motion.STILL else Motion.TINT)); under = url } }
+        art(url, Modifier.graphicsLayer { alpha = show.value }) { ready = true }
+    }
+}
+
 val POSTER_W = 124.dp
 val POSTER_H = 186.dp
 val WIDE_W = 232.dp
@@ -124,7 +152,7 @@ val WIDE_H = 130.dp
 
 @Composable
 private fun cardBorder(radius: Dp = 12.dp) = CardDefaults.border(
-    focusedBorder = Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(radius)),
+    focusedBorder = glideBorder(Border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(radius))),
 )
 
 /** Cartaz (2:3). O nome aparece por cima só quando não há imagem. */
@@ -132,7 +160,7 @@ private fun cardBorder(radius: Dp = 12.dp) = CardDefaults.border(
 fun PosterCard(item: Item, focusKey: String, first: Boolean = false, onFocus: () -> Unit = {}, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = Modifier.size(POSTER_W, POSTER_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+        modifier = Modifier.size(POSTER_W, POSTER_H).glide(12.dp, 1.08f).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
         shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
         scale = CardDefaults.scale(focusedScale = 1.08f),
         border = cardBorder(),
@@ -155,7 +183,7 @@ val TILE_H = 107.dp
 fun TileCard(item: Item, focusKey: String, first: Boolean = false, onFocus: () -> Unit = {}, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = Modifier.size(TILE_W, TILE_H).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+        modifier = Modifier.size(TILE_W, TILE_H).glide(10.dp, 1.08f).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
         shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
         scale = CardDefaults.scale(focusedScale = 1.08f),
         border = cardBorder(10.dp),
@@ -180,7 +208,7 @@ fun WideCard(
     Column(Modifier.width(w)) {
         Card(
             onClick = onClick, onLongClick = onLongClick,
-            modifier = Modifier.size(w, h).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+            modifier = Modifier.size(w, h).glide(12.dp, 1.06f).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
             shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
             scale = CardDefaults.scale(focusedScale = 1.06f),
             border = cardBorder(),
@@ -263,7 +291,7 @@ fun CatalogRow(def: RowDef, first: Boolean, onFocus: (Item) -> Unit, onOpen: (It
 fun Backdrop(url: String?, modifier: Modifier = Modifier) {
     // a arte na tela inteira, escurecida da esquerda (onde ficam os textos) e de baixo (onde ficam as fileiras)
     Box(modifier.fillMaxSize()) {
-        Img(url, 960.dp, 540.dp, Modifier.fillMaxSize(), fade = true)
+        FadingArt(url)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
             0f to C.base.copy(alpha = 0.96f), 0.25f to C.base.copy(alpha = 0.86f), 0.5f to C.base.copy(alpha = if (C.light) .86f else .5f), 0.78f to C.base.copy(alpha = if (C.light) .24f else .12f), 1f to Color.Transparent,
         )))

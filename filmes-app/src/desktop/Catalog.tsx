@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Check, Info, Play, Plus } from 'lucide-react'
+import { Info, Play } from 'lucide-react'
 import { meta, type Addon, type Meta, type MetaPreview } from '../lib/addons'
 import { browseLink, findCatalog, genres, ROWS, rowPage, type Kind, type RowDef } from '../lib/catalog'
 import { HISTORY_KEY, LIST_KEY, removeProgress, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { rows as recRows, type RecRow } from '../lib/recs'
 import { titleLink } from '../components/cards'
-import { Chip, Img, Notice } from '../components/ui'
+import { ListIcon } from '../components/motion'
+import { Chip, Notice } from '../components/ui'
 import { Card, previewOf, primary, secondary, Strip, WideCard } from './parts'
 
 // o que já foi carregado fica guardado: voltar de um título não busca de novo nem perde o lugar
@@ -40,8 +41,39 @@ function CatalogRow({ r, onFocus, onFirst }: { r: RowDef; onFocus: (m: MetaPrevi
   )
 }
 
+/** O título que está na tela: só troca quando a arte nova já baixou, para o facho nunca revelar um quadro vazio. */
+function useReady(next?: MetaPreview) {
+  const [m, setM] = useState(next)
+  useEffect(() => {
+    const art = next?.background ?? next?.poster
+    if (!art) { setM(next); return }
+    const img = new Image()
+    const show = () => { clearTimeout(late); setM(next) }
+    const late = setTimeout(show, 1200)
+    img.onload = img.onerror = show
+    img.src = art
+    return () => { clearTimeout(late); img.onload = img.onerror = null }
+  }, [next?.type, next?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  return m
+}
+
+/** A arte de trás: a nova entra num facho de luz por cima da anterior. */
+function Stage({ id, src }: { id: string; src?: string }) {
+  const [layers, setLayers] = useState<{ id: string; src: string; beam: boolean }[]>([])
+  useEffect(() => {
+    if (src) setLayers((l) => (l[l.length - 1]?.src === src ? l : [...l.slice(-1), { id, src, beam: l.length > 0 && l[l.length - 1].id !== id }]))
+  }, [id, src])
+  return (
+    <div className="absolute inset-0 -z-20 overflow-hidden" aria-hidden="true">
+      {layers.map((x) => <div key={x.id + x.src} className={x.beam ? 'beam-in' : 'absolute inset-0'}><img src={x.src} alt="" className="h-full w-full object-cover" /></div>)}
+      {layers.length > 1 && layers[1].beam && <span key={layers[1].id} className="beam-light" />}
+    </div>
+  )
+}
+
 /** Destaque: logotipo (ou nome), notas, sinopse e ações do título em foco. */
-function Hero({ m }: { m?: MetaPreview }) {
+function Hero({ m: next }: { m?: MetaPreview }) {
+  const m = useReady(next)
   const [full, setFull] = useState<Meta>()
   const [mylist] = useStored<Saved[]>(LIST_KEY, [])
   const [history] = useStored<Record<string, Progress>>(HISTORY_KEY, {})
@@ -59,10 +91,10 @@ function Hero({ m }: { m?: MetaPreview }) {
   const saved = mylist.some((x) => x.ref === ref)
   return (
     <div className="hero">
-      {(d.background ?? d.poster) && <Img key={d.background ?? d.poster} src={(d.background ?? d.poster)!} className="absolute inset-0 -z-20 h-full w-full" />}
+      <Stage id={ref} src={m.background ?? full?.background ?? m.poster} />
       <div className="hero-shade absolute inset-0 -z-10" />
-      <h1 className="display line-clamp-2 text-5xl">{d.name}</h1>
-      <div className="mt-2.5 flex flex-wrap items-center gap-2.5 text-sm text-muted">
+      <h1 className="beam-title display text-5xl"><span key={ref} className="line-clamp-2">{d.name}</span></h1>
+      <div key={'f' + ref} className="animate-fade mt-2.5 flex flex-wrap items-center gap-2.5 text-sm text-muted">
         <span className="rounded-full bg-accent-500 px-2.5 py-0.5 text-xs font-semibold text-onaccent">{m.type === 'movie' ? 'Filme' : 'Série'}</span>
         {d.imdbRating && <span className="font-bold text-yellow-400">IMDb ★ {d.imdbRating}</span>}
         {d.releaseInfo && <span>{d.releaseInfo}</span>}
@@ -73,9 +105,9 @@ function Hero({ m }: { m?: MetaPreview }) {
         <Link to={titleLink(m) + (p ? '?continuar=1' : '')} className={primary}><Play size={17} className="fill-current" />{p ? 'Continuar' : 'Assistir'}</Link>
         <Link to={titleLink(m)} className={secondary}><Info size={17} />Detalhes</Link>
         <button className={secondary + ' px-3'} title={saved ? 'Tirar da minha lista' : 'Pôr na minha lista'} onClick={() => toggleList({ ref, title: d.name, cover: d.poster, banner: d.background })}>
-          {saved ? <Check size={17} /> : <Plus size={17} />}
+          <ListIcon on={saved} size={17} />
         </button>
-              </div>
+      </div>
     </div>
   )
 }

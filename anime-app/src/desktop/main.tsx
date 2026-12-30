@@ -8,6 +8,7 @@ import '../../../shared/motion.css'
 import '../index.css'
 import './desktop.css'
 import { installMotion } from '../../../shared/motion'
+import { installFlights } from '../../../shared/flight'
 import { enableDragScroll } from './dragScroll'
 import { applyTheme } from '../lib/theme'
 import { getSettings } from '../lib/store'
@@ -15,6 +16,7 @@ import { getSettings } from '../lib/store'
 // Interface do computador: o mesmo desenho do StreamHub TV (menu lateral, arte do título ao fundo e fileiras), com
 // mouse e teclado. Catálogo, fontes, addons e player são os do app de celular.
 installMotion()
+installFlights()
 applyTheme(getSettings())
 enableDragScroll()
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

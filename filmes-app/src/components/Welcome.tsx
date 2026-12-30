@@ -6,12 +6,14 @@ import { ACCENTS, THEMES } from '../lib/theme'
 import { useSettings } from '../lib/store'
 import { RestoreLink } from './Backup'
 import { Breu } from './Breu'
+import { useRecolor } from './motion'
 import { btn } from './ui'
 
 /** Boas-vindas da primeira abertura: o que o app faz e a escolha do tema e da cor. */
 export default function Welcome({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0)
-  const [s, set] = useSettings()
+  const [s] = useSettings()
+  const recolor = useRecolor()
   const steps = [
     <div key={0} className="animate-rise">
       <Breu mood="oi" className="mascot mx-auto block w-28" />
@@ -29,12 +31,12 @@ export default function Welcome({ onDone }: { onDone: () => void }) {
       <p className="mt-2 text-center text-sm text-muted">Dá para mudar depois em Mais.</p>
       <div className="mt-6 grid grid-cols-2 gap-2">
         {THEMES.map((t) => (
-          <button key={t.id} onClick={() => set({ theme: t.id })} className={`press rounded-xl border-2 px-3 py-2.5 text-sm font-semibold ${s.theme === t.id ? 'border-accent-500 bg-accent-500/10' : 'border-line bg-surface'}`}>{t.name}</button>
+          <button key={t.id} onClick={(e) => recolor(e, { theme: t.id })} className={`press rounded-xl border-2 px-3 py-2.5 text-sm font-semibold ${s.theme === t.id ? 'border-accent-500 bg-accent-500/10' : 'border-line bg-surface'}`}>{t.name}</button>
         ))}
       </div>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         {ACCENTS.map((a) => (
-          <button key={a.id} aria-label={a.name} onClick={() => set({ accent: a.id })} className="press grid h-11 w-11 place-items-center rounded-full"
+          <button key={a.id} aria-label={a.name} onClick={(e) => recolor(e, { accent: a.id })} className="press grid h-11 w-11 place-items-center rounded-full"
             style={{ background: `rgb(${a.rgb.join(' ')})`, boxShadow: s.accent === a.id ? `0 0 0 3px rgb(var(--base)), 0 0 0 5px rgb(${a.rgb.join(' ')})` : undefined }}>
             {s.accent === a.id && <Check size={20} className="text-white drop-shadow" />}
           </button>

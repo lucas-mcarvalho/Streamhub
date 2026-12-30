@@ -26,3 +26,13 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .shimmer { position: relative; overflow: hidden; background: rgb(var(--surface2)); }
 .shimmer::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgb(var(--fg) / .06), transparent); animation: shimmer 1.6s infinite; }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
+
+/* Início no celular: a arte segue o dedo e a luz da sala troca com a capa */
+.cinema { isolation: isolate; }
+.cinema-light, .cinema-art { position: absolute; inset: 0; overflow: hidden; }
+.cinema-light img { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(26px) saturate(1.5); opacity: 0; transition: opacity var(--t-tint) linear; }
+.cinema-light img[data-on] { opacity: 1; }
+.cinema-art { -webkit-mask-image: linear-gradient(#000 46%, transparent 88%); mask-image: linear-gradient(#000 46%, transparent 88%); }
+.cinema-art > div { position: absolute; inset: 0; overflow: hidden; }
+.reel-controls button[aria-current] > span { display: block; overflow: hidden; width: 100%; height: .22rem; border-radius: 1rem; background: rgb(var(--fg) / .28); }
+.reel-controls button[aria-current] i { display: block; height: 100%; border-radius: inherit; background: rgb(var(--accent)); transform-origin: 0 50%; transform: scaleX(0); }

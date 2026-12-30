@@ -89,7 +89,7 @@ internal fun CinemaBar(selected: Int, focus: Map<Int, FocusRequester>, select: (
         }
         Surface(onClick = { Nav.push(Screen.Profiles) }, modifier = Modifier.padding(start = 6.dp).size(32.dp).focusMemory("nav:profile"),
             shape = round, border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = CircleShape))) {
-            AvatarView(Store.profile, 32.dp)
+            Box(Modifier.profileCorner()) { AvatarView(Store.profile, 32.dp) }
         }
     }
 }
@@ -97,7 +97,7 @@ internal fun CinemaBar(selected: Int, focus: Map<Int, FocusRequester>, select: (
 @Composable
 internal fun CinemaBackdrop(url: String?, immersive: Boolean = false) {
     Box(Modifier.fillMaxSize().background(C.base)) {
-        Img(url, 960.dp, 540.dp, Modifier.fillMaxSize(), fade = true)
+        FadingArt(url)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
             0f to C.base.copy(if (immersive) .84f else .98f), .33f to C.base.copy(if (immersive && !C.light) .64f else .91f),
             .6f to C.base.copy(if (C.light) .69f else .13f), .86f to Color.Transparent)))
@@ -124,7 +124,7 @@ internal fun CinemaCatalog(tab: Int) {
     val featured = picked ?: features.firstOrNull() ?: watching.firstOrNull()?.item ?: library.firstOrNull()
     var art by remember(tab) { mutableStateOf(featured) }
     LaunchedEffect(featured) {
-        if (art != null && art?.ref != featured?.ref) delay(125)
+        if (art != null && art?.ref != featured?.ref) delay(Motion.REST)
         art = featured
         e.hero = featured
     }
@@ -196,12 +196,12 @@ private fun Filmstrip(items: List<Item>, selected: Item, modifier: Modifier, pic
                 key(movie.ref) {
                     val active = movie.ref == selected.ref
                     Card(onClick = { open(movie) },
-                        modifier = Modifier.size(86.dp, 49.dp).focusMemory("film:${movie.ref}")
+                        modifier = Modifier.size(86.dp, 49.dp).glide(6.dp, 1.08f, 2.5.dp, C.fg).focusMemory("film:${movie.ref}")
                             .onFocusChanged { if (it.isFocused) pick(movie) },
                         shape = CardDefaults.shape(corner), scale = CardDefaults.scale(focusedScale = 1.08f),
                         border = CardDefaults.border(
                             border = Border(BorderStroke(1.5.dp, if (active) C.fg else Color.Transparent), shape = corner),
-                            focusedBorder = Border(BorderStroke(2.5.dp, C.fg), shape = corner)),
+                            focusedBorder = glideBorder(Border(BorderStroke(2.5.dp, C.fg), shape = corner))),
                         colors = CardDefaults.colors(containerColor = C.surface2)) {
                         Box(Modifier.fillMaxSize()) {
                             Text(movie.title, Modifier.align(Alignment.Center).padding(4.dp),
@@ -310,9 +310,9 @@ private fun RankedPoster(rank: Int, item: Item, focusKey: String, onFocus: () ->
         Text(item.title, Modifier.align(Alignment.BottomEnd).width(84.dp), color = C.fg, fontWeight = FontWeight.SemiBold,
             fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Card(onClick = { open(item) }, modifier = Modifier.align(Alignment.TopEnd).size(84.dp, 126.dp)
-            .focusMemory(focusKey).onFocusChanged { if (it.isFocused) onFocus() },
+            .glide(6.dp, 1.06f, 2.dp, C.fg).focusMemory(focusKey).onFocusChanged { if (it.isFocused) onFocus() },
             shape = CardDefaults.shape(corner), scale = CardDefaults.scale(focusedScale = 1.06f),
-            border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = corner)),
+            border = CardDefaults.border(focusedBorder = glideBorder(Border(BorderStroke(2.dp, C.fg), shape = corner))),
             colors = CardDefaults.colors(containerColor = C.surface2)) {
             Box(Modifier.fillMaxSize()) {
                 Text(item.title, Modifier.align(Alignment.Center).padding(6.dp), color = C.fg, fontSize = 12.sp, maxLines = 4)
@@ -326,9 +326,9 @@ private fun RankedPoster(rank: Int, item: Item, focusKey: String, onFocus: () ->
 internal fun CinemaTile(item: Item, focusKey: String, first: Boolean = false, progress: Progress? = null,
                         onFocus: () -> Unit, onClick: () -> Unit) {
     Card(onClick = onClick, onLongClick = if (progress != null) ({ Store.removeProgress(item.ref) }) else null,
-        modifier = Modifier.size(202.dp, 114.dp).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
+        modifier = Modifier.size(202.dp, 114.dp).glide(6.dp, 1.055f, 2.dp, C.fg).focusMemory(focusKey, first).onFocusChanged { if (it.isFocused) onFocus() },
         shape = CardDefaults.shape(corner), scale = CardDefaults.scale(focusedScale = 1.055f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = corner)),
+        border = CardDefaults.border(focusedBorder = glideBorder(Border(BorderStroke(2.dp, C.fg), shape = corner))),
         colors = CardDefaults.colors(containerColor = C.surface2)) {
         Box(Modifier.fillMaxSize()) {
             Img(progress?.thumb ?: item.backdrop ?: item.poster, 202.dp, 114.dp, Modifier.fillMaxSize())

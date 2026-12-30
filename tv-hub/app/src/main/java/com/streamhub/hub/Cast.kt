@@ -82,9 +82,9 @@ fun CastRow(people: List<Person>) {
             itemsIndexed(people.take(20), key = { i, p -> "$i:${p.name}" }) { i, p ->
                 Column(Modifier.width(112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Card(
-                        onClick = { Nav.push(Screen.Person(p.name, p.photo)) }, modifier = Modifier.size(96.dp).focusMemory("cast:$i"),
+                        onClick = { Nav.push(Screen.Person(p.name, p.photo)) }, modifier = Modifier.size(96.dp).glide(48.dp, 1.1f, 3.dp, C.fg).focusMemory("cast:$i"),
                         shape = CardDefaults.shape(CircleShape), scale = CardDefaults.scale(focusedScale = 1.1f),
-                        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, C.fg), shape = CircleShape)),
+                        border = CardDefaults.border(focusedBorder = glideBorder(Border(BorderStroke(3.dp, C.fg), shape = CircleShape))),
                         colors = CardDefaults.colors(containerColor = C.surface2),
                     ) {
                         Box(Modifier.fillMaxSize()) {

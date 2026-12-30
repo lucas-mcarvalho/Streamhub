@@ -3,6 +3,7 @@ import type { Source, Subtitle } from './addons'
 /** Trecho para pular (abertura, recapitulação): os filmes e séries ainda não têm de onde tirar. */
 export type Skip = { kind: 'op' | 'ed' | 'recap'; start: number; end: number }
 import { isDesktop } from './native'
+import { curtain } from '../../../shared/curtain'
 import { getSettings, load, POS_KEY, save, saveProgress, type Progress } from './store'
 import { setMark } from './sourceMatch'
 
@@ -11,7 +12,7 @@ export type DesktopPayload = {
   url: string; headers: Record<string, string>; torrent: boolean; torrentHash?: string; title: string; subtitle: string; ptbr: boolean
   /** resolução anunciada pelo addon (0: não diz) */
   advertised: number; hls: boolean
-  subtitles: Subtitle[]; startMs: number; hasNext: boolean; dubFirst: boolean; subtitleSize: 'p' | 'm' | 'g'
+  subtitles: Subtitle[]; art?: string; startMs: number; hasNext: boolean; dubFirst: boolean; subtitleSize: 'p' | 'm' | 'g'
 }
 let openDesktop: ((p: DesktopPayload) => void) | null = null
 export function setDesktopPlayer(fn: typeof openDesktop) { openDesktop = fn }
@@ -70,11 +71,12 @@ export const hardsub = (s: PlayRequest['source']) => s.ptbr && s.kind === 'HTTP'
 
 export function play(r: PlayRequest) {
   current = r
+  curtain(document.querySelector('[data-play]'), r.banner ?? r.cover)
   const s = getSettings()
   const start = load<number>(POS_KEY(r.ref, r.episode), 0)
   const url = r.torrent?.url ?? r.source.url
   const payload = {
-    url, headers: r.torrent ? {} : r.source.headers, torrent: !!r.torrent, torrentHash: r.torrent?.hash, title: r.title, subtitle: r.label,
+    url, headers: r.torrent ? {} : r.source.headers, torrent: !!r.torrent, torrentHash: r.torrent?.hash, title: r.title, subtitle: r.label, art: r.banner ?? r.cover,
     advertised: r.source.resolution || 0, ptbr: hardsub(r.source), hls: !r.torrent && /\.m3u8($|[?&#])|[?&][^=]*=\.m3u8/i.test(url ?? ''), subtitles: r.subtitles, skips: r.skips, startMs: Math.max(0, Math.round(start * 1000)),
     hasNext: r.hasNext, autoSkip: false,
     // dublado: áudio em português primeiro e, tocando dublado, sem legenda automática; legendado: áudio original

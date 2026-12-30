@@ -122,6 +122,7 @@ fun AvatarView(p: Profile, size: Dp) {
 
 /** Entra no perfil e abre a tela inicial dele. */
 private fun enter(p: Profile) {
+    Glide.current?.enter(p)
     Store.select(p)
     Nav.stack.clear()
     Nav.stack.add(Entry(Screen.Home))
@@ -180,11 +181,11 @@ private fun ProfileTile(p: Profile, key: String, first: Boolean, managing: Boole
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (panelEnabled) 104.dp else 140.dp)) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(size).focusMemory(key, first).onFocusChanged { focused = it.isFocused },
+            modifier = Modifier.size(size).glide(size * .24f, 1.1f, 4.dp).focusMemory(key, first).onFocusChanged { focused = it.isFocused },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(size * .24f)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f))),
+            border = ClickableSurfaceDefaults.border(focusedBorder = glideBorder(Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f)))),
         ) {
             Box(Modifier.fillMaxSize()) {
                 AvatarView(p, size)
@@ -206,13 +207,13 @@ private fun AddTile(onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (panelEnabled) 104.dp else 140.dp)) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.size(size).focusMemory("profile:add").onFocusChanged { focused = it.isFocused },
+            modifier = Modifier.size(size).glide(size * .24f, 1.1f, 4.dp).focusMemory("profile:add").onFocusChanged { focused = it.isFocused },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(size * .24f)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = C.surface2, focusedContainerColor = C.surface2),
             border = ClickableSurfaceDefaults.border(
                 border = Border(BorderStroke(2.dp, C.line), shape = RoundedCornerShape(size * .24f)),
-                focusedBorder = Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f)),
+                focusedBorder = glideBorder(Border(BorderStroke(4.dp, MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(size * .24f))),
             ),
         ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("+", color = C.fg, fontSize = 56.sp, fontWeight = FontWeight.Light) } }
         Spacer(Modifier.height(14.dp))

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { arrived, land } from '../../../shared/flight'
-import { CheckCircle2, Clock, Languages, Play, Star } from 'lucide-react'
+import { arrived } from '../../../shared/flight'
+import { CheckCircle2, Clock, Languages, Play } from 'lucide-react'
 import {
   details, formatPt, genrePt, isMovie, mapping, relationPt, releasedEpisodes, statusPt, synopsisPt, videoIds,
   type Anime, type EpisodeInfo, type Mapping,
@@ -9,7 +9,7 @@ import {
 import { HISTORY_KEY, LIST_KEY, POS_KEY, WATCHED_KEY, getSettings, load, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
-import { ListIcon } from '../components/motion'
+import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
 import { HeroStage } from './Hero'
 import { animeCard, Card, primary, secondary, Strip } from './parts'
 import { similar } from '../lib/recs'
@@ -81,6 +81,7 @@ export default function AnimePage() {
   const known = came?.preview?.id === anilistId ? came.preview : undefined
   const [a, setA] = useState(known)
   const cover = useRef<HTMLDivElement>(null)
+  const top = useRef<HTMLDivElement>(null)
   const [m, setM] = useState<Mapping>()
   const [error, setError] = useState<string>()
   const [range, setRange] = useState(0)
@@ -96,7 +97,7 @@ export default function AnimePage() {
     mapping(anilistId).then(setM)
   }, [anilistId])
 
-  useLayoutEffect(() => { if (a) land(cover.current) }, [!!a]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLanding(cover, !!a)
 
   const total = useMemo(() => {
     if (!a) return 0
@@ -134,7 +135,7 @@ export default function AnimePage() {
   }, [ref, total])
 
   if (error) return <div className="safe-top p-4 pt-14"><Notice text={`Não deu para abrir este anime: ${error}`} action={<button className={btnGhost} onClick={() => nav(-1)}>Voltar</button>} /></div>
-  if (!a) return <div className="safe-top pt-20"><Spinner label="Carregando…" /></div>
+  if (!a) return <div className="pb-16"><TitleSkeleton art="h-[240px]" pull="-mt-24" wide /></div>
 
   const saved = mylist.some((x) => x.ref === ref)
   const movie = isMovie(a)
@@ -182,7 +183,9 @@ export default function AnimePage() {
           <div className="cascade max-w-3xl px-8">{airing}<Synopsis a={a} /></div>
         </>
       ) : <>
-      <div className="relative h-[240px]">
+      <ShrinkTop head={top} title={a.title} cover={a.cover} />
+      <div ref={top} className="relative">
+      <div data-art className="relative h-[240px] overflow-hidden">
         <Img src={a.banner ?? a.cover} className="h-full w-full" />
         <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/40 to-transparent" />
       </div>
@@ -192,7 +195,7 @@ export default function AnimePage() {
           <h1 className="display text-5xl">{a.title}</h1>
           <p className="mt-1 text-sm text-muted">{[a.romaji !== a.title && a.romaji, a.year, movie ? a.duration && `${a.duration} min` : total ? `${total} episódios` : '', a.studio].filter(Boolean).join('  ·  ')}</p>
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            {a.score && <Pill tone="warn"><Star size={10} className="fill-current" />{a.score.toFixed(1).replace('.', ',')}</Pill>}
+            {a.score && <Rating value={a.score} />}
             <Pill>{formatPt(a.format)}</Pill>
             {a.status && <Pill tone={a.status === 'RELEASING' ? 'good' : 'plain'}>{statusPt(a.status)}</Pill>}
             {a.genres.slice(0, 4).map((g) => <Pill key={g}>{genrePt(g)}</Pill>)}
@@ -201,6 +204,7 @@ export default function AnimePage() {
           <Synopsis a={a} />
           <div className="mt-5 flex gap-3">{actions}</div>
         </div>
+      </div>
       </div>
       </>}
 

@@ -58,6 +58,7 @@ import androidx.media3.ui.SubtitleView
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -69,6 +70,8 @@ import kotlin.math.roundToInt
 class PlayerActivity : ComponentActivity() {
     companion object {
         const val ARGS = "args"
+        /** o app estava em pé quando abriu o player: a arte gira junto com a tela */
+        const val PORTRAIT = "portrait"
         const val RESULT = "result"
         private const val SEEK_MS = 10_000L
         /** marca, no id da faixa, as legendas que vieram dos addons (as outras são do próprio arquivo) */
@@ -152,6 +155,13 @@ class PlayerActivity : ComponentActivity() {
     /** controles da TV (no celular, null: valem os do ExoPlayer) */
     private var ctl: TvControls? = null
     private var tracks: TrackPanel? = null
+    /** a arte e a claquete, até o vídeo chegar (só no celular) */
+    private var opening: OpeningView? = null
+    private lateinit var ripple: RippleView
+    /** "Pular abertura": o trecho em que ele está, quanto já encheu e se já sumiu */
+    private var skipOf: Skip? = null
+    private var skipMs = 0f
+    private val skipPill by lazy { FillPill(mix(accent, 0xFF0B1216.toInt(), .62f), accent) }
     /** miniaturas da linha do tempo (só na TV) */
     private var frames: SeekFrames? = null
     /** imagem ajustada à mão: preencher (true) ou inteira (false); nulo = automático */
@@ -211,12 +221,20 @@ class PlayerActivity : ComponentActivity() {
             sourceBtn.background = GradientDrawable().apply { cornerRadius = 999f; setColor(0x66000000); setStroke(2, 0x66FFFFFF) }
             sourceBtn.setOnClickListener { showSources() }
         }
-        nextBtn.setOnClickListener { if (switcher != null) switchEpisode(-1) else { wantNext = true; finishWithResult() } }
+        nextBtn.setOnClickListener { goNext() }
 
         readArgs()
         if (tv) {
             top.visibility = View.GONE
             flash(args.optString("subtitle").ifBlank { args.optString("title") })
+        }
+        if (!tv) {
+            opening = OpeningView(this, intent.getBooleanExtra(PORTRAIT, false)).also {
+                // por cima do vídeo e por baixo do título e dos avisos
+                (view.parent as FrameLayout).addView(it, 1, FrameLayout.LayoutParams(-1, -1))
+                it.start(args.optString("art"))
+            }
+            setupBubble()
         }
         setupPlayer()
         setupGestures()
@@ -344,7 +362,7 @@ class PlayerActivity : ComponentActivity() {
     /** "Pular abertura" e "Próximo episódio" na TV: na cor do app quando o OK vale para eles. */
     private fun paintExtra(b: TextView) {
         val on = b.isFocused || ctl?.visible != true
-        b.background = GradientDrawable().apply { cornerRadius = 999f; setColor(if (on) accent else 0xCC081118.toInt()) }
+        b.background = if (b === skipBtn && on) skipPill else GradientDrawable().apply { cornerRadius = 999f; setColor(if (on) accent else 0xCC081118.toInt()) }
         b.setTextColor(if (on) onAccent(accent) else Color.WHITE)
     }
 
@@ -682,6 +700,8 @@ class PlayerActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_READY -> {
+                        opening?.leave()
+                        opening = null
                         readyOnce = true
                         if (notice.tag == "slow") notice.visibility = View.GONE
                         if (!durationChecked && exo.duration != C.TIME_UNSET && exo.duration > 0) {
@@ -732,6 +752,8 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                opening?.leave()
+                opening = null
                 val cause = error.cause
                 val msg = when {
                     error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
@@ -914,8 +936,82 @@ class PlayerActivity : ComponentActivity() {
             flash(if (s.kind == "recap") "Recapitulação pulada" else "Abertura pulada")
         }
         nextBtn.visibility = if (showNext) View.VISIBLE else View.GONE
-        skipBtn.visibility = if (s != null && !showNext && !inPip && !listOpen() && ctl?.scrubbing != true) View.VISIBLE else View.GONE
+        if (s != skipOf) { skipOf = s; skipMs = 0f }
+        // cheio, ele some; com os controles na tela continua à mão
+        val spent = skipMs >= Motion.SKIP && !controlsVisible()
+        val was = skipBtn.visibility
+        skipBtn.visibility = if (s != null && !spent && !showNext && !inPip && !listOpen() && ctl?.scrubbing != true) View.VISIBLE else View.GONE
+        if (was != View.VISIBLE && skipBtn.visibility == View.VISIBLE) { paintExtra(skipBtn); skipTick = System.nanoTime(); skipBtn.postOnAnimation(skipFill) }
         if (s != null) skipBtn.text = when (s.kind) { "ed" -> "Pular encerramento  ›"; "recap" -> "Pular recapitulação  ›"; else -> "Pular abertura  ›" }
+    }
+
+    private var skipTick = 0L
+    /** Enche "Pular abertura" no tempo do relógio, parado com o vídeo parado. */
+    private val skipFill = object : Runnable {
+        override fun run() {
+            if (skipBtn.visibility != View.VISIBLE || done) return
+            val now = System.nanoTime()
+            if (exo.isPlaying) skipMs += (now - skipTick) / 1e6f
+            skipTick = now
+            skipPill.progress = (skipMs / Motion.SKIP).coerceAtMost(1f)
+            if (skipMs < Motion.SKIP) skipBtn.postOnAnimation(this) else extras()
+        }
+    }
+
+    private fun mix(a: Int, b: Int, f: Float): Int {
+        fun part(shift: Int) = ((a shr shift and 255) * (1 - f) + (b shr shift and 255) * f).roundToInt()
+        return Color.rgb(part(16), part(8), part(0))
+    }
+
+    /** O botão cresce até virar a tela. Na TV o episódio já está sendo buscado por baixo; no celular quem busca é o app. */
+    private fun goNext() {
+        if (switching || done) return
+        val here = switcher != null
+        if (Motion.reduced(this)) { if (here) switchEpisode(-1) else { wantNext = true; finishWithResult() }; return }
+        val box = findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as FrameLayout
+        val d = resources.displayMetrics.density
+        val from = if (nextBtn.visibility == View.VISIBLE && nextBtn.width > 0) android.graphics.RectF(nextBtn.x, nextBtn.y, nextBtn.x + nextBtn.width, nextBtn.y + nextBtn.height)
+            else android.graphics.RectF(box.width - 220 * d, box.height - 130 * d, box.width - 48 * d, box.height - 86 * d)
+        val grow = GrowView(this, from, accent, "Próximo episódio")
+        box.addView(grow, FrameLayout.LayoutParams(-1, -1))
+        if (here) switchEpisode(-1) else exo.pause()
+        grow.start {
+            if (here) grow.animate().alpha(0f).setDuration(Motion.SCREEN).withEndAction { box.removeView(grow) }.start()
+            else { wantNext = true; finishWithResult() }
+        }
+    }
+
+    /** No celular, ao arrastar a linha do tempo: o tempo do ponto acompanha o dedo por cima dela (as miniaturas são só da TV). */
+    private fun setupBubble() {
+        val bar = view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress) ?: return
+        val box = view.parent as FrameLayout
+        val d = resources.displayMetrics.density
+        val bubble = TextView(this).apply {
+            background = GradientDrawable().apply { cornerRadius = 10 * d; setColor(0xF2101418.toInt()); setStroke((1.5f * d).toInt(), accent) }
+            setPadding((14 * d).toInt(), (7 * d).toInt(), (14 * d).toInt(), (7 * d).toInt())
+            setTextColor(Color.WHITE); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+            gravity = android.view.Gravity.CENTER; minWidth = (76 * d).toInt()
+            visibility = View.GONE
+        }
+        box.addView(bubble, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.TOP or android.view.Gravity.START))
+        val follow = Follower(bubble)
+        bar.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
+            private fun move(ms: Long) {
+                val dur = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
+                bubble.text = TvControls.clock(ms)
+                bubble.measure(0, 0)
+                val w = bubble.measuredWidth
+                val at = IntArray(2); bar.getLocationInWindow(at)
+                val root = IntArray(2); box.getLocationInWindow(root)
+                bubble.pivotX = w / 2f; bubble.pivotY = bubble.measuredHeight * 1.4f
+                bubble.translationY = at[1] - root[1] - bubble.measuredHeight - 6 * d
+                follow.to((at[0] - root[0] + bar.width * (ms.toFloat() / dur) - w / 2f).coerceIn(8 * d, max(8 * d, box.width - w - 8 * d)))
+                bubble.visibility = View.VISIBLE
+            }
+            override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) = move(position)
+            override fun onScrubMove(timeBar: androidx.media3.ui.TimeBar, position: Long) = move(position)
+            override fun onScrubStop(timeBar: androidx.media3.ui.TimeBar, position: Long, canceled: Boolean) { follow.stop(); bubble.visibility = View.GONE }
+        })
     }
 
     /** Carregando do torrent: mostra de quantos participantes e a que velocidade, para a pessoa saber que está andando. */
@@ -1014,6 +1110,9 @@ class PlayerActivity : ComponentActivity() {
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
         val layer = View(this)
         view.overlayFrameLayout?.addView(layer, FrameLayout.LayoutParams(-1, -1))
+        ripple = RippleView(this)
+        view.overlayFrameLayout?.addView(ripple, FrameLayout.LayoutParams(-1, -1))
+        ripple.isClickable = false
         var mode = 0  // 1 = brilho, 2 = volume, 3 = horizontal (ignorado)
         var startValue = 0f
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -1027,8 +1126,8 @@ class PlayerActivity : ComponentActivity() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 val w = layer.width
                 when {
-                    e.x < w / 3f -> stepSeek(-SEEK_MS)
-                    e.x > w * 2 / 3f -> stepSeek(SEEK_MS)
+                    e.x < w / 3f -> { stepSeek(-SEEK_MS); wave(e, true) }
+                    e.x > w * 2 / 3f -> { stepSeek(SEEK_MS); wave(e, false) }
                     else -> { if (exo.isPlaying) exo.pause() else exo.play(); flash(if (exo.playWhenReady) "▶" else "❚❚") }
                 }
                 return true
@@ -1061,6 +1160,8 @@ class PlayerActivity : ComponentActivity() {
         })
         layer.setOnTouchListener { _, e -> detector.onTouchEvent(e); true }
     }
+
+    private fun wave(e: MotionEvent, back: Boolean) { if (!Motion.reduced(this)) ripple.hit(e.x, e.y, back) }
 
     private fun brightness(): Float {
         val b = window.attributes.screenBrightness

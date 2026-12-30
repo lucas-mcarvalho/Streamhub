@@ -1,3 +1,4 @@
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Bookmark } from 'lucide-react'
 import { HISTORY_KEY, LIST_KEY, useStored, type Progress, type Saved } from '../lib/store'
@@ -6,7 +7,12 @@ import { btn } from '../components/ui'
 
 const linkOf = (ref: string) => (ref.startsWith('anilist:') ? `/anime/${ref.slice(8)}` : `/titulo/${ref.split('|').map(encodeURIComponent).join('/')}`)
 
+/** a cascata é só na primeira vez que a lista aparece */
+let entered = false
+
 export default function MyList() {
+  const [first] = useState(!entered)
+  useEffect(() => { entered = true }, [])
   const [list] = useStored<Saved[]>(LIST_KEY, [])
   const [history] = useStored<Record<string, Progress>>(HISTORY_KEY, {})
   return (
@@ -22,10 +28,10 @@ export default function MyList() {
       ) : (
         <div className="pt-4">
           <Grid>
-            {list.map((s) => {
+            {list.map((s, i) => {
               const p = history[s.ref]
-              return <Poster key={s.ref} wide to={linkOf(s.ref)} title={s.title} cover={s.cover}
-                sub={p?.episode != null ? (p.finished ? `Visto até o ep. ${p.episode}` : `Parou no ep. ${p.episode}`) : 'Não começou'} />
+              return <div key={s.ref} className={first && i < 18 ? 'cascade' : undefined} style={{ '--i': i } as CSSProperties}><Poster wide to={linkOf(s.ref)} title={s.title} cover={s.cover}
+                sub={p?.episode != null ? (p.finished ? `Visto até o ep. ${p.episode}` : `Parou no ep. ${p.episode}`) : 'Não começou'} /></div>
             })}
           </Grid>
         </div>

@@ -81,9 +81,9 @@ fun SearchTab() {
                             Card(onClick = { open(item) },
                                 modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3)
                                     .then(if (index == 0) Modifier.focusRequester(first) else Modifier)
-                                    .focusMemory("result:${item.ref}"),
+                                    .glide(8.dp, 1.05f, 2.dp, C.fg).focusMemory("result:${item.ref}"),
                                 shape = CardDefaults.shape(shape), scale = CardDefaults.scale(focusedScale = 1.05f),
-                                border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, C.fg), shape = shape)),
+                                border = CardDefaults.border(focusedBorder = glideBorder(Border(BorderStroke(2.dp, C.fg), shape = shape))),
                                 colors = CardDefaults.colors(containerColor = C.surface2)) {
                                 Img(item.poster ?: item.backdrop, 156.dp, 234.dp, Modifier.fillMaxSize())
                             }

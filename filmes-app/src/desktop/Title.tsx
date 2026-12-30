@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Check, CheckCircle2, Play, Plus } from 'lucide-react'
+import { CheckCircle2, Play } from 'lucide-react'
 import { meta, type Meta, type MetaPreview, type MetaVideo } from '../lib/addons'
 import { minutes } from '../lib/catalog'
 import { similar } from '../lib/recs'
 import { HISTORY_KEY, LIST_KEY, WATCHED_KEY, getSettings, toggleList, useStored, type Progress, type Saved } from '../lib/store'
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
-import { Chip, Img, Notice, Spinner } from '../components/ui'
+import { arrived } from '../../../shared/flight'
+import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
+import { Chip, Img, Notice } from '../components/ui'
 import { Bar, Card, primary, secondary, Strip } from './parts'
 
 // Mesma lógica de pages/AddonTitle.tsx (celular), com o desenho da tela de título da TV.
@@ -30,6 +32,9 @@ export default function Title() {
   const nav = useNavigate()
   const [m, setM] = useState<Meta & { addon: string }>()
   const [error, setError] = useState<string>()
+  const top = useRef<HTMLDivElement>(null)
+  const cover = useRef<HTMLDivElement>(null)
+  useLanding(cover, !!m)
   const [season, setSeason] = useState<number>()
   const [watch, setWatch] = useState<{ v?: MetaVideo; auto?: string }>()
   const [mylist] = useStored<Saved[]>(LIST_KEY, [])
@@ -75,7 +80,7 @@ export default function Title() {
   }, [nextUp?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="safe-top p-4 pt-14"><Notice text={`Não deu para abrir: ${error}`} action={<button className={secondary} onClick={() => nav(-1)}>Voltar</button>} /></div>
-  if (!m) return <div className="safe-top pt-20"><Spinner label="Carregando…" /></div>
+  if (!m) return <div className="min-h-screen pb-16"><TitleSkeleton art="h-[220px]" pull="-mt-24" wide /></div>
 
   const series = type !== 'movie' && videos.length > 0
   const saved = mylist.some((x) => x.ref === ref)
@@ -101,17 +106,19 @@ export default function Title() {
   const resume = series && nextUp ? (progress?.episode != null ? `Continuar ${epLabel(nextUp)}` : `Assistir ${epLabel(nextUp)}`) : progress && !progress.finished && pct > 1 ? 'Continuar' : 'Assistir'
   return (
     <div className="min-h-screen pb-16">
-      <div className="relative h-[220px]">
+      <ShrinkTop head={top} title={m.name} cover={m.poster} />
+      <div ref={top} className="relative">
+      <div data-art className="relative h-[220px] overflow-hidden">
         {(m.background ?? m.poster) && <Img src={(m.background ?? m.poster)!} className="h-full w-full" />}
         <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/40 to-transparent" />
       </div>
       <div className="relative -mt-24 flex gap-7 px-8">
-        <div className="aspect-[2/3] w-[180px] shrink-0 self-start overflow-hidden rounded-xl bg-surface2 shadow-2xl">{m.poster && <Img src={m.poster} className="h-full w-full" />}</div>
+        <div ref={cover} data-flight-target className="aspect-[2/3] w-[180px] shrink-0 self-start overflow-hidden rounded-xl bg-surface2 shadow-2xl">{m.poster && <Img src={m.poster} onReady={arrived} className="h-full w-full" />}</div>
         <div className="min-w-0 max-w-2xl flex-1 pt-6">
         <h1 className="display text-5xl">{m.name}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2.5 text-sm text-muted">
           <span className="rounded-full bg-accent-500 px-2.5 py-0.5 text-xs font-semibold text-onaccent">{type === 'movie' ? 'Filme' : 'Série'}</span>
-          {m.imdbRating && <span className="font-bold text-yellow-400">IMDb ★ {m.imdbRating}</span>}
+          {Number(m.imdbRating) > 0 && <span className="flex items-center gap-2 font-bold text-yellow-400">IMDb<Rating value={Number(m.imdbRating)} /></span>}
           {m.releaseInfo && <span>{m.releaseInfo}</span>}
           {runtime && type === 'movie' && <span>{runtime >= 60 ? `${Math.floor(runtime / 60)}h ${runtime % 60}min` : `${runtime} min`}</span>}
           {m.ageRating && <span>{m.ageRating}</span>}
@@ -123,10 +130,11 @@ export default function Title() {
             <Play size={17} className="fill-current" />{resume}{pct > 1 && !series ? ` · ${Math.round(pct)}%` : ''}
           </button>
           <button className={secondary} onClick={() => toggleList({ ref, title: m.name, cover: m.poster, banner: m.background })}>
-            {saved ? <Check size={17} /> : <Plus size={17} />}{saved ? 'Na minha lista' : 'Minha lista'}
+            <ListIcon on={saved} size={17} />{saved ? 'Na minha lista' : 'Minha lista'}
           </button>
         </div>
         </div>
+      </div>
       </div>
       <div className="mt-9">
         {(!!m.director?.length || !!m.cast?.length) && (

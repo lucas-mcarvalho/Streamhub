@@ -89,7 +89,7 @@ internal fun PanelHome(focus: Map<Int, FocusRequester>, onContent: (Boolean) -> 
         Column(Modifier.width(138.dp).fillMaxHeight().background(C.surface.copy(.96f)).focusGroup()
             .padding(horizontal = 9.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PanelButton("StreamHub", false, Modifier.focusMemory("nav:profile"), { Nav.push(Screen.Profiles) }) {
-                AvatarView(Store.profile, 21.dp)
+                Box(Modifier.profileCorner()) { AvatarView(Store.profile, 21.dp) }
             }
             Spacer(Modifier.height(7.dp))
             menu.forEach { n ->

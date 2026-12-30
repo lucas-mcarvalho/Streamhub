@@ -1,3 +1,4 @@
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Bookmark } from 'lucide-react'
 import { HISTORY_KEY, LIST_KEY, useStored, type Progress, type Saved } from '../lib/store'
@@ -6,7 +7,12 @@ import { btn } from '../components/ui'
 
 const linkOf = (ref: string) => `/titulo/${ref.split('|').map(encodeURIComponent).join('/')}`
 
+/** a cascata é só na primeira vez que a lista aparece */
+let entered = false
+
 export default function MyList() {
+  const [first] = useState(!entered)
+  useEffect(() => { entered = true }, [])
   const [list] = useStored<Saved[]>(LIST_KEY, [])
   const [history] = useStored<Record<string, Progress>>(HISTORY_KEY, {})
   return (
@@ -22,10 +28,10 @@ export default function MyList() {
       ) : (
         <div className="pt-4">
           <Grid>
-            {list.map((s) => {
+            {list.map((s, i) => {
               const p = history[s.ref]
-              return <Poster key={s.ref} wide to={linkOf(s.ref)} title={s.title} cover={s.cover}
-                sub={p ? (p.episode != null ? (p.finished ? 'Próximo episódio' : p.episodeTitle?.split(' · ').slice(0, 2).join(' ') ?? 'Em andamento') : p.finished ? 'Visto' : 'Em andamento') : s.ref.startsWith('movie|') ? 'Filme' : 'Série'} />
+              return <div key={s.ref} className={first && i < 18 ? 'cascade' : undefined} style={{ '--i': i } as CSSProperties}><Poster wide to={linkOf(s.ref)} title={s.title} cover={s.cover}
+                sub={p ? (p.episode != null ? (p.finished ? 'Próximo episódio' : p.episodeTitle?.split(' · ').slice(0, 2).join(' ') ?? 'Em andamento') : p.finished ? 'Visto' : 'Em andamento') : s.ref.startsWith('movie|') ? 'Filme' : 'Série'} /></div>
             })}
           </Grid>
         </div>

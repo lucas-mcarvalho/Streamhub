@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -25,6 +26,7 @@ object Net {
     /** Para o servidor local (torrent): a leitura espera as peças chegarem, sem o limite de 30 s das fontes HTTP. */
     val local: OkHttpClient by lazy { client.newBuilder().readTimeout(5, TimeUnit.MINUTES).retryOnConnectionFailure(true).build() }
 
+    private val running = ConcurrentHashMap<String, LongArray>()
     private val probes = Executors.newCachedThreadPool { r -> Thread(r, "probe").apply { isDaemon = true } }
 
     private fun request(url: String, headers: JSONObject?): Request.Builder {
@@ -55,6 +57,7 @@ object Net {
      * trecho do meio (dá para pular?) e lê o próprio vídeo (largura, altura, taxa de bits, duração).
      */
     fun speed(args: JSONObject): JSONObject {
+        val id = args.optString("id")
         val url = args.getString("url")
         val headers = args.optJSONObject("headers")
         val maxBytes = args.optLong("maxBytes", 16L shl 20)
@@ -82,6 +85,7 @@ object Net {
                     val n = src.read(buf)
                     if (n < 0) break
                     bytes += n
+                    if (id.isNotEmpty()) running[id] = longArrayOf(bytes, (System.nanoTime() - start) / 1_000_000)
                 }
                 out.put("bytes", bytes).put("ms", (System.nanoTime() - start) / 1_000_000)
                 if (total != null && total > 8L shl 20 && out.getBoolean("ranged")) out.put("seekOk", seekTest(url, headers, total / 2))
@@ -89,6 +93,8 @@ object Net {
         } catch (e: Exception) {
             out.put("ok", false).put("status", 0).put("error", e.message ?: e.javaClass.simpleName)
                 .put("ttfbMs", (System.nanoTime() - t0) / 1_000_000).put("bytes", 0).put("ms", 0).put("ranged", false)
+        } finally {
+            running.remove(id)
         }
         if (probe != null && out.optBoolean("ok")) {
             try {
@@ -99,6 +105,12 @@ object Net {
             }
         }
         return out
+    }
+
+    /** Quanto o teste em andamento já baixou, para a barra da fonte andar com a medição. */
+    fun speedProgress(args: JSONObject): JSONObject {
+        val now = running[args.optString("id")] ?: return JSONObject()
+        return JSONObject().put("bytes", now[0]).put("ms", now[1])
     }
 
     private fun seekTest(url: String, headers: JSONObject?, at: Long): Boolean = try {

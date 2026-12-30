@@ -97,6 +97,9 @@ internal class TvControls(private val ctx: Context, parent: ViewGroup, private v
         addView(clockText, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
     }
 
+    /** a miniatura chega um pouco depois do marcador, inclinando no caminho */
+    private val follow = Follower(preview)
+
     private val play = round(R.drawable.ic_tv_pause, "Pausar ou continuar") { host.toggle(); refresh() }
     private val next = pill(R.drawable.ic_tv_next, "Próximo episódio") { host.next() }
     private val episodes = pill(R.drawable.ic_tv_episodes, "Episódios") { host.episodes() }
@@ -233,6 +236,7 @@ internal class TvControls(private val ctx: Context, parent: ViewGroup, private v
         val ms = target
         target = -1
         preview.visibility = View.GONE
+        follow.stop()
         picture.setImageBitmap(null)
         host.scrubEnded()
         if (go) host.seek(ms)
@@ -254,7 +258,7 @@ internal class TvControls(private val ctx: Context, parent: ViewGroup, private v
         val edge = dp(10)
         val x = row.left + bar.left + edge + (bar.width - 2 * edge) * (target.toFloat() / dur)
         val w = dp(PREVIEW_W)
-        preview.translationX = (x - w / 2f).coerceIn(dp(40).toFloat(), (root.width - dp(40) - w).coerceAtLeast(dp(40)).toFloat())
+        follow.to((x - w / 2f).coerceIn(dp(40).toFloat(), (root.width - dp(40) - w).coerceAtLeast(dp(40)).toFloat()))
         preview.visibility = View.VISIBLE
     }
 

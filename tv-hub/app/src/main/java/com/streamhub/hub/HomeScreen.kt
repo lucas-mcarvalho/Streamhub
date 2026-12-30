@@ -89,8 +89,10 @@ internal val NAV = listOf(
     MenuItem(7, Icons.Default.Settings, "Ajustes"),
 )
 
-fun open(item: Item, resume: Boolean = false) =
+fun open(item: Item, resume: Boolean = false) {
+    Glide.current?.open(item)
     Nav.push(if (item.kind == Kind.ANIME) Screen.Anime(item, resume) else Screen.Title(item, resume))
+}
 
 @Composable
 fun HomeScreen() {
@@ -138,7 +140,7 @@ fun HomeScreen() {
         if (catalogTab) {
             var shown by remember { mutableStateOf(e.hero) }
             // a arte só troca quando o foco para um instante (andar rápido pelos cartazes não carrega cada imagem)
-            LaunchedEffect(e.hero) { delay(220); shown = e.hero }
+            LaunchedEffect(e.hero) { delay(Motion.REST); shown = e.hero }
             Backdrop(shown?.backdrop)
         }
         Box(Modifier.fillMaxSize().arrive(e.tab).padding(start = if (c) 0.dp else RAIL, top = if (c) TOP else 0.dp).onFocusChanged { inContent = it.hasFocus }) {
@@ -180,7 +182,7 @@ private fun TopBar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (In
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             border = ClickableSurfaceDefaults.border(focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, C.fg), shape = CircleShape)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-        ) { AvatarView(Store.profile, 42.dp) }
+        ) { Box(Modifier.profileCorner()) { AvatarView(Store.profile, 42.dp) } }
     }
 }
 
@@ -271,7 +273,7 @@ private fun Sidebar(selected: Int, focus: Map<Int, FocusRequester>, onSelect: (I
             colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = C.fg, contentColor = C.fg, focusedContentColor = C.base),
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AvatarView(Store.profile, 36.dp)
+                Box(Modifier.profileCorner()) { AvatarView(Store.profile, 36.dp) }
                 if (open) {
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -479,11 +481,11 @@ private fun HistoryCard(p: Progress, editing: Boolean, marked: Boolean, first: B
     Column(Modifier.width(POSTER_W)) {
         androidx.tv.material3.Card(
             onClick = onClick, onLongClick = onLongClick,
-            modifier = Modifier.size(POSTER_W, POSTER_H).focusMemory("hist:${p.item.ref}", first),
+            modifier = Modifier.size(POSTER_W, POSTER_H).glide(12.dp, 1.08f, 3.dp, C.fg).focusMemory("hist:${p.item.ref}", first),
             shape = androidx.tv.material3.CardDefaults.shape(RoundedCornerShape(12.dp)),
             scale = androidx.tv.material3.CardDefaults.scale(focusedScale = 1.08f),
             border = androidx.tv.material3.CardDefaults.border(
-                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(12.dp)),
+                focusedBorder = glideBorder(androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, C.fg), shape = RoundedCornerShape(12.dp))),
             ),
             colors = androidx.tv.material3.CardDefaults.colors(containerColor = C.surface2),
         ) {
