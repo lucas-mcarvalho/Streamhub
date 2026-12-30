@@ -33,7 +33,8 @@ async function work(items: Anime[], stopped: () => boolean, changed: () => void)
   const left: Anime[] = []
   for (const a of items) {
     if (known.has(a.cover!)) continue
-    const hit = await box?.match(key(a.id, a.cover!))
+    // o cache pode não abrir (acontece quando o WebView se atualiza): aí a capa é recortada de novo
+    const hit = await box?.match(key(a.id, a.cover!)).catch(() => undefined)
     if (!hit) { left.push(a); continue }
     const top = Number(hit.headers.get('x-top'))
     settle(a.cover!, top ? { top, blob: await hit.blob() } : null)
@@ -62,7 +63,7 @@ async function work(items: Anime[], stopped: () => boolean, changed: () => void)
       changed()
       await box?.put(key(a.id, a.cover!), new Response(r.cut?.blob ?? null, { headers: { 'x-top': String(r.cut?.top ?? 0) } })).catch(() => undefined)
     }
-    const all = (await box?.keys()) ?? []
+    const all = (await box?.keys().catch(() => [])) ?? []
     await Promise.all(all.slice(0, Math.max(0, all.length - KEEP)).map((k) => box!.delete(k)))
   } catch (e) { console.warn(e) } finally { worker.terminate() }
 }
