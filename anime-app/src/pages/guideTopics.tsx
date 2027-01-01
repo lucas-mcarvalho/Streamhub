@@ -18,14 +18,14 @@ const B = ({ children }: { children: ReactNode }) => <b className="font-semibold
 
 const ANIMES: Topic[] = [
   {
-    show: { to: '/', target: 'carrossel', title: 'Em alta', text: isDesktop ? 'O que está em alta agora, um de cada vez.' : 'As capas do que está em alta agora.' },
+    show: { to: '/', target: 'carrossel', title: 'Em alta', text: 'O que está em alta agora, um de cada vez.' },
     id: 'inicio', icon: Home, title: 'Início', summary: 'A vitrine: o que está em alta e de onde você parou',
     body: <>
       <P>A primeira aba mostra os animes do momento, com dados do <B>AniList</B> (um catálogo grande e atualizado de anime).</P>
       <ul className="mt-2 space-y-1">
         {isDesktop
           ? <Li><B>Destaque do topo</B>: os animes em alta, trocando sozinhos. Passe com as setas, pelas barras ou arrastando. “Assistir Agora” abre as fontes do episódio, e o marcador guarda na sua lista.</Li>
-          : <Li><B>Capas do topo</B>: os animes em alta. Arraste para os lados e toque numa capa para abrir o anime.</Li>}
+          : <Li><B>Destaque do topo</B>: os animes em alta, trocando sozinhos. Arraste para os lados para passar e toque na imagem para abrir o anime. “Assistir Agora” abre as fontes do episódio, e o marcador guarda na sua lista.</Li>}
         <Li><B>Continuar assistindo</B>: cada anime que você começou, com a barra de progresso. Tocar continua do ponto exato; se o episódio acabou, já abre o próximo. O “×” tira o anime da fileira.</Li>
         <Li><B>Recomendados</B>: sugestões a partir do que você assistiu e guardou na Minha lista.</Li>
         <Li><B>Explorar por categoria</B>: toque num gênero para ver os animes dele, com opções de ordem.</Li>

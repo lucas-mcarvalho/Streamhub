@@ -27,9 +27,39 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .shimmer::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgb(var(--fg) / .06), transparent); animation: shimmer 1.6s infinite; }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 
-/* Topo do Início (components/Carousel.tsx): só as capas, maiores que as das fileiras. */
-.covers-row { gap: .75rem; padding: 1rem; scroll-padding: 1rem; scroll-snap-type: x proximity; }
-.cover { position: relative; flex: none; width: clamp(8.5rem, 42vw, 13rem); aspect-ratio: 2 / 3; overflow: hidden; border-radius: .9rem; background: rgb(var(--surface2)); scroll-snap-align: start; }
+/* Destaque do Início no celular (components/Hero.tsx): a arte ocupa o alto e some no fundo escuro, onde fica o texto;
+   é escuro em todos os temas, como no computador (desktop/desktop.css). Sem máscara nem desfoque, para ficar leve. */
+.phone.hero { position: relative; overflow: hidden; height: clamp(400px, min(138vw, 74svh), 640px); background: #050506; color: #fff; touch-action: pan-y; }
+.phone .hero-art { position: absolute; inset: 0 0 auto; width: 100%; height: 74%; object-fit: cover; object-position: 50% 20%; opacity: 0; transition: opacity .6s ease; }
+.phone .hero-art[data-on] { opacity: 1; }
+.phone .hero-shade { position: absolute; inset: 0; background: linear-gradient(0deg, #050506 27%, rgb(5 5 6 / .82) 42%, rgb(5 5 6 / .3) 60%, transparent 76%); }
+.phone .hero-text { position: absolute; inset: auto 1rem 3rem; animation: hero-in .45s ease both; }
+@keyframes hero-in { from { opacity: 0; transform: translateY(10px); } }
+.phone h2 { display: block; }
+.phone h2::before { content: none; }
+.phone .hero-logo { max-width: min(15rem, 72%); max-height: clamp(56px, 12svh, 96px); object-fit: contain; object-position: left bottom; }
+.phone .hero-name { display: -webkit-box; font-size: 1.75rem; font-weight: 800; line-height: 1.12; letter-spacing: -.03em; }
+.phone .hero-meta { display: flex; flex-wrap: wrap; align-items: center; margin-top: .75rem; font-size: .78rem; color: #b9b9bd; }
+.phone .hero-meta > span + span::before { content: '◆'; margin: 0 .4rem; font-size: .4rem; vertical-align: 2px; }
+.phone .hero-plot { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.8em; margin-top: .4rem; font-size: .84rem; line-height: 1.4; color: #e6e6e8; }
+.phone .hero-actions { margin-top: .9rem; }
+.phone .hero-play { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; height: 2.85rem; padding: 0 1.5rem; border-radius: 999px; background: rgb(var(--accent)); color: rgb(var(--on-accent)); font-size: .95rem; font-weight: 700; }
+.phone .hero-save { display: grid; place-items: center; width: 2.85rem; height: 2.85rem; border: 2px solid rgb(var(--accent)); border-radius: 999px; color: rgb(var(--accent)); }
+.phone .hero-play, .phone .hero-save { transition: transform var(--t-tap) var(--curve); }
+.phone .hero-play:active, .phone .hero-save:active { transform: scale(.95); }
+.phone .hero-bars { position: absolute; left: .75rem; bottom: .25rem; display: flex; }
+.phone .hero-bars button { padding: 1.1rem .25rem; }
+.phone .hero-bars span { display: block; width: 1.1rem; height: .3rem; overflow: hidden; border-radius: 99px; background: rgb(255 255 255 / .4); transition: width .3s ease; }
+.phone .hero-bars [aria-current='true'] span { width: 2.2rem; }
+.phone .hero-bars i { display: block; height: 100%; border-radius: 99px; background: rgb(var(--accent)); transform-origin: left; }
+.phone .hero-all { position: absolute; right: .25rem; bottom: .1rem; padding: .8rem .75rem; font-size: .8rem; font-weight: 600; color: rgb(255 255 255 / .8); }
+/* celular deitado: cabe inteiro acima da barra de abas */
+@media (max-height: 480px) {
+  .phone.hero { height: max(285px, calc(100svh - 5.5rem)); }
+  .phone .hero-art { height: 100%; }
+  .phone .hero-shade { background: linear-gradient(0deg, #050506 12%, rgb(5 5 6 / .72) 55%, transparent); }
+  .phone .hero-plot { -webkit-line-clamp: 1; min-height: 1.4em; }
+}
 
 /* Três cartazes inteiros por vez nas fileiras, em qualquer largura de celular. */
 .row-poster { width: calc((100vw - 3.25rem) / 3); max-width: 150px; }

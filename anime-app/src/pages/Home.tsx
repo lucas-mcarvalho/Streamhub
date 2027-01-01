@@ -7,7 +7,7 @@ import { HISTORY_KEY, removeProgress, useStored, type Progress } from '../lib/st
 import { animePoster, metaPoster, Row } from '../components/cards'
 import { rows as recRows, type RecRow } from '../lib/recs'
 import { card, Chip, Img, Notice } from '../components/ui'
-import Carousel from '../components/Carousel'
+import Hero from '../components/Hero'
 import { UpdateBanner } from '../components/Update'
 
 function useList(key: string, load: () => Promise<Anime[]>) {
@@ -94,7 +94,7 @@ export default function Home() {
   const seasonName = { WINTER: 'Inverno', SPRING: 'Primavera', SUMMER: 'Verão', FALL: 'Outono' }[season]
   return (
     <div data-home className="animate-fade">
-      {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Carousel items={trending.items} />}
+      {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Hero items={trending.items} />}
       <UpdateBanner />
       <ContinueRow />
       <RecsRows />

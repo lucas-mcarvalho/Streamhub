@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { currentSeason, genrePt, GENRES, list, type Anime } from '../lib/anilist'
 import { HISTORY_KEY, LIST_KEY, removeProgress, useStored, type Progress, type Saved } from '../lib/store'
 import { rows as recRows, type RecRow } from '../lib/recs'
+import Hero from '../components/Hero'
 import { Chip, Notice } from '../components/ui'
-import Hero from './Hero'
 import { animeCard, Card, linkOf, Strip, WideCard } from './parts'
 
 function useList(load: () => Promise<Anime[]>) {
