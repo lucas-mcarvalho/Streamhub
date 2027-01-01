@@ -13,6 +13,7 @@ import { animePoster, Row, Poster } from '../components/cards'
 import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
 import { similar } from '../lib/recs'
 import { btn, btnGhost, Chip, Img, Notice, Pill, Spinner } from '../components/ui'
+import { ZoomImage } from '../components/ImageViewer'
 
 const PAGE = 50
 
@@ -166,12 +167,12 @@ export default function AnimePage() {
       </ShrinkTop>
       <div ref={top} className="relative">
         <div ref={head} data-art className="relative h-44 overflow-hidden">
-          <Img src={a.banner ?? a.cover} className="h-full w-full" />
-          <div className="fade-bottom absolute inset-0" />
+          <ZoomImage src={a.banner ?? a.cover} label={`Imagem de fundo de ${a.title}`} />
+          <div className="fade-bottom pointer-events-none absolute inset-0" />
         </div>
         <button aria-label="Voltar" onClick={() => nav(-1)} className="press absolute left-3 top-3 rounded-full bg-black/60 p-2.5 text-white"><ArrowLeft size={20} /></button>
-        <div className="relative -mt-20 flex gap-4 px-4">
-          <div ref={cover} data-flight-target className="aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10"><Img src={a.cover} onReady={arrived} className="h-full w-full" /></div>
+        <div className="pointer-events-none relative -mt-20 flex gap-4 px-4">
+          <div ref={cover} data-flight-target className="pointer-events-auto aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10"><ZoomImage src={a.cover} onReady={arrived} label={`Capa de ${a.title}`} /></div>
           <div className="flex min-w-0 flex-col justify-end pb-1">
             <h1 className="line-clamp-3 text-xl font-black leading-tight">{a.title}</h1>
             {a.romaji && a.romaji !== a.title && <p className="mt-0.5 truncate text-xs text-muted">{a.romaji}</p>}

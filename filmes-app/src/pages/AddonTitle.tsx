@@ -11,6 +11,7 @@ import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
 import { arrived } from '../../../shared/flight'
 import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
 import { btn, btnGhost, Chip, Img, Notice, Pill } from '../components/ui'
+import { ZoomImage } from '../components/ImageViewer'
 
 const released = (v: MetaVideo) => !v.released || new Date(v.released).getTime() <= Date.now() + 12 * 3600_000
 const epLabel = (v: MetaVideo) => `T${v.season ?? 1} · E${v.episode ?? '?'}`
@@ -114,12 +115,12 @@ export default function TitlePage() {
       <ShrinkTop head={top} title={m.name} cover={m.poster} onBack={() => nav(-1)}><button aria-label="Assistir" onClick={() => setWatch({ v: series ? nextUp : undefined })} className="press rounded-full bg-accent-500 p-2.5 text-onaccent"><Play size={16} className="fill-current" /></button></ShrinkTop>
       <div ref={top} className="relative">
       <div data-art className="relative h-60 overflow-hidden">
-        <Img src={m.background ?? m.poster} className="h-full w-full" />
-        <div className="fade-bottom absolute inset-0" />
+        <ZoomImage src={m.background ?? m.poster} label={`Imagem de fundo de ${m.name}`} />
+        <div className="fade-bottom pointer-events-none absolute inset-0" />
         <button aria-label="Voltar" onClick={() => nav(-1)} className="safe-top absolute left-3 top-3 rounded-full bg-black/45 p-2 text-white backdrop-blur"><ArrowLeft size={20} /></button>
       </div>
-      <div className="relative -mt-24 flex gap-4 px-4">
-        <div ref={cover} data-flight-target className="aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10"><Img src={m.poster} onReady={arrived} className="h-full w-full" /></div>
+      <div className="pointer-events-none relative -mt-24 flex gap-4 px-4">
+        <div ref={cover} data-flight-target className="pointer-events-auto aspect-[2/3] w-28 shrink-0 self-start overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/10"><ZoomImage src={m.poster} onReady={arrived} label={`Capa de ${m.name}`} /></div>
         <div className="flex min-w-0 flex-col justify-end pb-1">
           {m.logo ? <img src={m.logo} alt={m.name} className="max-h-16 max-w-full self-start object-contain object-left drop-shadow-lg" />
             : <h1 className="line-clamp-3 text-xl font-black leading-tight">{m.name}</h1>}
