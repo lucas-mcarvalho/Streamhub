@@ -19,13 +19,17 @@ struct Session {
     input: String,
     audio: Option<u64>,
     sub: Option<u64>,
-    /** legenda lida até agora (WebVTT) e a conversão em andamento */
+    /** legenda ASS: sai como está no arquivo, com estilos e posições */
+    ass: bool,
+    /** legenda lida até agora (ASS ou WebVTT) e a conversão em andamento */
     cues: Arc<Mutex<String>>,
     running: Option<tokio::task::AbortHandle>,
 }
 
 /** Um vídeo por vez: abrir outro encerra a conversão do anterior. */
 static CURRENT: LazyLock<Mutex<Option<(String, Session)>>> = LazyLock::new(Default::default);
+/** Fontes do arquivo aberto, com o número que vai no endereço de cada leitura. */
+static FONTS: LazyLock<Mutex<(String, Vec<Vec<u8>>)>> = LazyLock::new(Default::default);
 
 fn target(args: &Value) -> Result<(String, HashMap<String, String>), String> {
     let url = args["url"].as_str().filter(|u| u.starts_with("http")).ok_or("Fonte sem endereço de vídeo")?;
@@ -37,7 +41,7 @@ pub async fn probe(args: &Value) -> Result<Value, String> {
     let (url, headers) = target(args)?;
     let input = media::local(url, headers).await?;
     let mut cmd = tools::command("ffprobe").await?;
-    cmd.args(["-v", "error", "-show_entries", "stream=codec_type,codec_name,profile,level,pix_fmt,width,height,channels:stream_tags=language,title:stream_disposition=default,forced,attached_pic:format=duration", "-of", "json", &input]);
+    cmd.args(["-v", "error", "-show_entries", "stream=index,codec_type,codec_name,profile,level,pix_fmt,width,height,channels:stream_tags=language,title,filename,mimetype:stream_disposition=default,forced,attached_pic:format=duration", "-of", "json", &input]);
     let out = tokio::time::timeout(Duration::from_secs(20), cmd.output())
         .await
         .map_err(|_| "A fonte demorou para responder")?
@@ -61,7 +65,52 @@ fn tracks(v: &Value) -> Value {
             .collect()
     };
     let duration = v["format"]["duration"].as_str().and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0);
-    json!({ "duration": duration, "video": of("video").into_iter().next(), "audio": of("audio"), "subs": of("subtitle") })
+    let fonts: Vec<&Value> = streams.iter().filter(|s| s["codec_type"] == "attachment" && is_font(&s["tags"])).map(|s| &s["index"]).collect();
+    json!({ "duration": duration, "video": of("video").into_iter().next(), "audio": of("audio"), "subs": of("subtitle"), "fonts": fonts })
+}
+
+fn is_font(tags: &Value) -> bool {
+    let tag = |k: &str| tags[k].as_str().unwrap_or("").to_lowercase();
+    let (kind, name) = (tag("mimetype"), tag("filename"));
+    kind.contains("font") || [".ttf", ".otf", ".ttc"].iter().any(|e| name.ends_with(e))
+}
+
+/** Tira do arquivo as fontes que a legenda usa; devolve o endereço local de cada uma. */
+pub async fn fonts(args: &Value) -> Result<Value, String> {
+    let (url, headers) = target(args)?;
+    let wanted: Vec<u64> = args["fonts"].as_array().map(|a| a.iter().filter_map(Value::as_u64).take(80).collect()).unwrap_or_default();
+    let input = media::local(url, headers).await?;
+    let id = media::next_id();
+    // os nomes são nossos: o que vem escrito no arquivo não escolhe onde gravar
+    let dir = std::env::temp_dir().join(format!("streamhub-fontes-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let run = async {
+        let mut cmd = tools::command("ffmpeg").await?;
+        cmd.args(["-v", "quiet", "-nostdin", "-y"]);
+        for n in &wanted {
+            cmd.arg(format!("-dump_attachment:{n}")).arg(dir.join(n.to_string()));
+        }
+        // sem saída, o ffmpeg termina com erro depois de gravar; é o esperado
+        let _ = tokio::time::timeout(Duration::from_secs(40), cmd.args(["-i", &input]).output()).await;
+        Ok::<_, String>(wanted.iter().filter_map(|n| std::fs::read(dir.join(n.to_string())).ok()).filter(|f| !f.is_empty()).collect::<Vec<_>>())
+    }
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    let found = run?;
+    let port = media::port().await?;
+    let urls: Vec<String> = (0..found.len()).map(|n| format!("http://127.0.0.1:{port}/f/{id}/{n}")).collect();
+    *FONTS.lock().expect("fontes") = (id, found);
+    Ok(json!({ "urls": urls }))
+}
+
+pub async fn font(Path((id, n)): Path<(String, usize)>, incoming: HeaderMap) -> Response {
+    let origin = incoming.get(header::ORIGIN).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    if !allowed(&origin) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let fonts = FONTS.lock().expect("fontes");
+    let Some(data) = fonts.1.get(n).filter(|_| fonts.0 == id) else { return StatusCode::NOT_FOUND.into_response() };
+    ([(header::CONTENT_TYPE, "font/ttf".to_string()), (header::ACCESS_CONTROL_ALLOW_ORIGIN, origin)], data.clone()).into_response()
 }
 
 /** Prepara a conversão; o vídeo sai do endereço devolvido, com ?t=segundos para começar de outro ponto. */
@@ -69,13 +118,14 @@ pub async fn open(args: &Value) -> Result<Value, String> {
     let (url, headers) = target(args)?;
     let input = media::local(url, headers).await?;
     let id = media::next_id();
-    let session = Session { input, audio: args["audio"].as_u64(), sub: args["sub"].as_u64(), cues: Default::default(), running: None };
+    let session = Session { input, audio: args["audio"].as_u64(), sub: args["sub"].as_u64(), ass: args["ass"] == true, cues: Default::default(), running: None };
     replace(Some((id.clone(), session)));
     Ok(json!({ "id": id, "url": format!("http://127.0.0.1:{}/s/{id}", media::port().await?) }))
 }
 
 pub fn close() {
     replace(None);
+    *FONTS.lock().expect("fontes") = Default::default();
 }
 
 fn replace(next: Option<(String, Session)>) {
@@ -96,7 +146,7 @@ pub fn cues(args: &Value) -> Value {
     json!({ "size": text.len(), "text": *text })
 }
 
-fn arguments(input: &str, start: f64, audio: Option<u64>, sub: Option<u64>) -> Vec<String> {
+fn arguments(input: &str, start: f64, audio: Option<u64>, sub: Option<u64>, ass: bool) -> Vec<String> {
     let mut a: Vec<String> = ["-v", "quiet", "-nostdin", "-nostats", "-copyts", "-start_at_zero"].map(String::from).to_vec();
     let mut add = |items: &[&str]| a.extend(items.iter().map(|s| s.to_string()));
     if start > 0.0 {
@@ -112,7 +162,9 @@ fn arguments(input: &str, start: f64, audio: Option<u64>, sub: Option<u64>) -> V
     add(&["-c:v", "copy", "-sn", "-dn", "-map_chapters", "-1", "-movflags", "frag_keyframe+empty_moov+default_base_moof+frag_discont", "-use_editlist", "0"]);
     add(&["-frag_duration", "500000", "-f", "mp4", "pipe:1"]);
     if let Some(n) = sub {
-        add(&["-map", &format!("0:s:{n}"), "-c:s", "webvtt", "-flush_packets", "1", "-f", "webvtt", "pipe:2"]);
+        add(&["-map", &format!("0:s:{n}"), "-flush_packets", "1"]);
+        // ignore_readorder: depois de um pulo, as frases de antes não chegam, e ele ficaria esperando por elas
+        add(if ass { &["-c:s", "copy", "-ignore_readorder", "1", "-f", "ass", "pipe:2"] } else { &["-c:s", "webvtt", "-f", "webvtt", "pipe:2"] });
     }
     a
 }
@@ -134,7 +186,7 @@ pub async fn serve(Path(id): Path<String>, Query(q): Query<HashMap<String, Strin
     if let Some(task) = s.running.take() {
         task.abort();
     }
-    let spawned = cmd.args(arguments(&s.input, start, s.audio, s.sub)).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+    let spawned = cmd.args(arguments(&s.input, start, s.audio, s.sub, s.ass)).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let Ok(mut child) = spawned else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     let (mut out, mut err) = (child.stdout.take().expect("saída"), child.stderr.take().expect("legenda"));
     // uma legenda nova a cada começo: a página junta com o que já tinha
@@ -183,12 +235,15 @@ mod tests {
             { "codec_type": "video", "codec_name": "hevc", "profile": "Main 10", "level": 150, "disposition": { "default": 1 } },
             { "codec_type": "audio", "codec_name": "eac3", "tags": { "language": "jpn" }, "disposition": { "default": 1 } },
             { "codec_type": "subtitle", "codec_name": "ass", "tags": { "language": "por", "title": "Brazilian" } },
+            { "index": 4, "codec_type": "attachment", "tags": { "filename": "Trebuc.TTF", "mimetype": "application/octet-stream" } },
+            { "index": 5, "codec_type": "attachment", "tags": { "filename": "capa.jpg", "mimetype": "image/jpeg" } },
         ] });
         let t = tracks(&v);
         assert_eq!(t["duration"], 1440.5);
         assert_eq!(t["video"]["codec"], "hevc");
         assert_eq!(t["audio"][0]["main"], true);
         assert_eq!(t["subs"][0]["title"], "Brazilian");
+        assert_eq!(t["fonts"], json!([4]));
     }
 
     #[test]
@@ -199,9 +254,11 @@ mod tests {
 
     #[test]
     fn legenda_e_audio_so_quando_existem() {
-        let a = arguments("http://x", 0.0, None, None).join(" ");
+        let a = arguments("http://x", 0.0, None, None, false).join(" ");
         assert!(!a.contains("-ss") && !a.contains("0:a") && !a.contains("pipe:2"));
-        let b = arguments("http://x", 62.5, Some(1), Some(2)).join(" ");
-        assert!(b.contains("-ss 62.500") && b.contains("-map 0:a:1") && b.contains("-map 0:s:2"));
+        let b = arguments("http://x", 62.5, Some(1), Some(2), false).join(" ");
+        assert!(b.contains("-ss 62.500") && b.contains("-map 0:a:1") && b.contains("-map 0:s:2") && b.contains("-f webvtt"));
+        let c = arguments("http://x", 62.5, Some(1), Some(2), true).join(" ");
+        assert!(c.contains("-c:s copy -ignore_readorder 1 -f ass pipe:2") && !c.contains("webvtt"));
     }
 }

@@ -23,7 +23,7 @@ pub async fn port() -> Result<u16, String> {
     PORT.get_or_try_init(|| async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let app = axum::Router::new().route("/p/{id}/{name}", axum::routing::get(proxy)).route("/s/{id}", axum::routing::get(convert::serve));
+        let app = axum::Router::new().route("/p/{id}/{name}", axum::routing::get(proxy)).route("/s/{id}", axum::routing::get(convert::serve)).route("/f/{id}/{n}", axum::routing::get(convert::font));
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });

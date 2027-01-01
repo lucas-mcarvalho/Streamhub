@@ -63,6 +63,7 @@ async fn native_request(window: WebviewWindow, id: String, payload: String) {
             "media.probe" => convert::probe(&args).await,
             "media.convert" => convert::open(&args).await,
             "media.cues" => Ok(convert::cues(&args)),
+            "media.fonts" => convert::fonts(&args).await,
             "media.close" => {
                 convert::close();
                 Ok(json!({}))

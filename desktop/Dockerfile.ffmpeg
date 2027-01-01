@@ -13,7 +13,7 @@ RUN ./configure --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-ming
       --enable-w32threads --enable-zlib --extra-ldflags=-static \
       --enable-protocol=http,tcp,file,pipe \
       --enable-demuxer=matroska,mov,mpegts,avi,flac,webvtt,srt,ass \
-      --enable-muxer=mp4,webvtt,null \
+      --enable-muxer=mp4,webvtt,ass,null \
       --enable-parser=h264,hevc,av1,vp8,vp9,mpeg4video,aac,aac_latm,ac3,dca,mlp,flac,opus,vorbis,mpegaudio \
       --enable-decoder=h264,hevc,vp8,vp9,mpeg4,aac,aac_latm,ac3,eac3,dca,truehd,mlp,flac,alac,opus,vorbis,mp2,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_bluray,ass,ssa,subrip,srt,mov_text,webvtt,text \
       --enable-encoder=aac,webvtt,pcm_s16le \

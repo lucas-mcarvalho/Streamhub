@@ -9,10 +9,13 @@ const seconds = (t: string) => {
 /** Tira marcações (<i>, {\an8}) e troca as quebras do formato ASS por linhas. */
 export const cleanCue = (text: string) => text.replace(/\{\\[^}]*\}/g, '').replace(/<[^>]*>/g, '').replace(/\\[Nn]/g, '\n').replace(/\\h/g, ' ').trim()
 
+/** Legenda no formato ASS: tem estilos e posição própria para cada frase (falas, placas, letreiros). */
+export const isAss = (text: string) => /^\uFEFF?\s*\[Script Info\]/i.test(text)
+
 export function parseSubtitles(raw: string): Cue[] {
   const text = raw.replace(/\r/g, '')
   const cues: Cue[] = []
-  if (/^\s*\[Script Info\]/i.test(text)) {
+  if (isAss(text)) {
     for (const line of text.split('\n')) {
       if (!line.startsWith('Dialogue:')) continue
       const f = line.slice(9).split(',')
@@ -29,4 +32,26 @@ export function parseSubtitles(raw: string): Cue[] {
     }
   }
   return cues.filter((c) => c.text && c.end > c.start).sort((a, b) => a.start - b.start)
+}
+
+/** As frases de agora, como na web: falas simultâneas ficam, repetidas saem. Atraso positivo mostra a legenda depois. */
+export function subtitleAt(cues: Cue[], videoTime: number, delay = 0): string {
+  const at = videoTime - delay
+  const active: string[] = []
+  for (const c of cues) {
+    if (c.start > at) break
+    if (at < c.end && !active.includes(c.text)) active.push(c.text)
+  }
+  return active.join('\n')
+}
+
+/** Junta dois pedaços da mesma legenda ASS (a leitura recomeça a cada pulo): um cabeçalho só e cada frase uma vez. */
+export function mergeAss(old: string, text: string): string {
+  const head: string[][] = [], events = new Set<string>()
+  for (const part of [old, text]) {
+    const lines = part.replace(/\r/g, '').split('\n').filter((l) => l.trim())
+    head.push(lines.filter((l) => !l.startsWith('Dialogue:')))
+    lines.forEach((l) => { if (l.startsWith('Dialogue:')) events.add(l) })
+  }
+  return [...(head[1].length >= head[0].length ? head[1] : head[0]), ...events].join('\n') + '\n'
 }

@@ -29,3 +29,11 @@ body { font-family: 'Inter Variable', sans-serif; }
 .tv .fixed.inset-0:has(> [role='dialog']) { justify-content: flex-end; align-items: stretch; }
 .tv [role='dialog'] { width: 560px; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; border-top: 0; border-left: 1px solid rgb(var(--line)); animation: none; }
 .tv [role='dialog'] > .mx-auto:first-child { display: none; }
+
+/* Legenda em texto simples no estilo da versão web: branca, sem caixa, contorno preto grosso e sombra. */
+.anime-sub {
+  font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif; font-weight: 700; line-height: 1.22; letter-spacing: .01em; color: #fff;
+  font-size: calc(clamp(17px, 3.1vw, 46px) * var(--sub-scale, 1));
+  -webkit-text-stroke: .14em #000; paint-order: stroke fill;
+  text-shadow: 0 .06em .12em rgb(0 0 0 / .85), 0 0 .25em rgb(0 0 0 / .5);
+}
