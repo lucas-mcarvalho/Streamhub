@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { mark } from './src/desktop/opening'
@@ -10,6 +11,13 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), mode === 'desktop' && {
     name: 'interface-desktop',
     transformIndexHtml: { order: 'pre' as const, handler: (html: string) => openingHtml(html.replace('/src/main.tsx', '/src/desktop/main.tsx'), { ...mark, character: '<img src="./nori-procura.webp" alt="" style="display:block;width:100%">' }) },
+  }, mode === 'desktop' && {
+    // renderizador das legendas ASS (libass), o mesmo da web; só o player do computador usa, então não vai no APK
+    name: 'jassub',
+    generateBundle() {
+      for (const f of ['jassub-worker.js', 'jassub-worker.wasm', 'jassub-worker-modern.wasm', 'default.woff2', 'COPYRIGHT'])
+        (this as unknown as { emitFile(o: object): void }).emitFile({ type: 'asset', fileName: 'jassub/' + f, source: readFileSync('node_modules/jassub/dist/' + f) })
+    },
   }],
   server: { fs: { allow: ['..'] } },   // shared/ fica fora da pasta do app
   build: { outDir: '../android-anime/app/src/main/assets/www', emptyOutDir: true, target: 'es2020', chunkSizeWarningLimit: 900 },

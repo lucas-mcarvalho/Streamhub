@@ -1,6 +1,7 @@
 import './setup'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { isAss, mergeAss, parseSubtitles, subtitleAt } from '../src/lib/subtitles'
 import { rankSubtitles, releaseGroup, similarity, subtitleExtra } from '../src/lib/addons'
 
 test('grupo do release e semelhança com o vídeo', () => {
@@ -29,4 +30,24 @@ test('PT-BR primeiro; dentro dele, a da mesma versão do vídeo; repetidas e out
   assert.equal(r[0].sameRelease, true)
   assert.match(r[0].label, /mesma versão/)
   assert.equal(r[2].lang, 'pt')
+})
+
+test('frases de agora: simultâneas ficam, repetidas saem, e o atraso vale', () => {
+  const cues = [{ start: 1, end: 5, text: 'Placa' }, { start: 2, end: 4, text: 'Oi' }, { start: 2.01, end: 4, text: 'Oi' }, { start: 4, end: 6, text: 'Tchau' }]
+  assert.equal(subtitleAt(cues, 3), 'Placa\nOi')
+  assert.equal(subtitleAt(cues, 4), 'Placa\nTchau')
+  assert.equal(subtitleAt(cues, 4, 1), 'Placa\nOi')
+  assert.equal(subtitleAt(cues, 7), '')
+})
+
+test('ASS lido em pedaços: um cabeçalho, cada frase uma vez, estilos e posição intactos', () => {
+  const head = '[Script Info]\r\nPlayResY: 1080\r\n\r\n[V4+ Styles]\r\nStyle: Placa,Arial,60\r\n\r\n[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n'
+  const a = 'Dialogue: 0,0:00:01.00,0:00:03.00,Placa,,0,0,0,,{\\an8\\pos(960,80)}Escola\r\n', b = 'Dialogue: 0,0:00:02.00,0:00:04.00,Default,,0,0,0,,Bom dia\r\n'
+  const once = mergeAss('', head + a)
+  const both = mergeAss(once, head + a + b)
+  assert.ok(isAss(both) && !isAss('WEBVTT\n\n'))
+  assert.equal(both.match(/\[Events\]/g)?.length, 1)
+  assert.equal(both.match(/Escola/g)?.length, 1)
+  assert.ok(both.includes('{\\an8\\pos(960,80)}Escola'))
+  assert.deepEqual(parseSubtitles(both).map((c) => c.text), ['Escola', 'Bom dia'])
 })

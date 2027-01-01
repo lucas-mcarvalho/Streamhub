@@ -10,7 +10,6 @@ import { HISTORY_KEY, LIST_KEY, POS_KEY, WATCHED_KEY, getSettings, load, toggleL
 import { setPlayerListener } from '../lib/player'
 import SourcesSheet, { lastAddon, type WatchCtx } from '../components/Sources'
 import { ListIcon, Rating, ShrinkTop, TitleSkeleton, useLanding } from '../components/motion'
-import { HeroStage } from './Hero'
 import { animeCard, Card, primary, secondary, Strip } from './parts'
 import { similar } from '../lib/recs'
 import { btnGhost, Chip, Img, Notice, Pill, Spinner } from '../components/ui'
@@ -77,7 +76,7 @@ export default function AnimePage() {
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   // vindo de uma capa ou do destaque: o que já se sabia do anime aparece na hora
-  const came = useLocation().state as { preview?: Anime; hero?: boolean; scroll?: number } | null
+  const came = useLocation().state as { preview?: Anime } | null
   const known = came?.preview?.id === anilistId ? came.preview : undefined
   const [a, setA] = useState(known)
   const cover = useRef<HTMLDivElement>(null)
@@ -177,12 +176,6 @@ export default function AnimePage() {
 
   return (
     <div className="pb-16">
-      {came?.hero && known ? (
-        <>
-          <HeroStage a={a} scroll={came.scroll}>{actions}</HeroStage>
-          <div className="cascade max-w-3xl px-8">{airing}<Synopsis a={a} /></div>
-        </>
-      ) : <>
       <ShrinkTop head={top} title={a.title} cover={a.cover} />
       <div ref={top} className="relative">
       <div data-art className="relative h-[240px] overflow-hidden">
@@ -206,7 +199,6 @@ export default function AnimePage() {
         </div>
       </div>
       </div>
-      </>}
 
       {!movie && total > 0 && (
         <section className="mt-9 px-8">

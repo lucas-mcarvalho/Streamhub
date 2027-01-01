@@ -124,10 +124,11 @@ export type EpisodeInfo = {
   number: number; title?: string; image?: string; overview?: string; airDate?: string; runtime?: number
   season?: number; episode?: number; absolute?: number
 }
-export type Mapping = { kitsu?: number; imdb?: string; mal?: number; tmdb?: string; episodes: Record<number, EpisodeInfo> }
+export type Mapping = { kitsu?: number; imdb?: string; mal?: number; tmdb?: string; fanart?: string; logo?: string; episodes: Record<number, EpisodeInfo> }
 
 type AniZip = {
   mappings?: { kitsu_id?: number; imdb_id?: string; mal_id?: number; themoviedb_id?: string }
+  images?: { coverType: string; url: string }[] | null
   episodes?: Record<string, {
     title?: Record<string, string | null>; image?: string; overview?: string; summary?: string; airdate?: string; airDate?: string
     runtime?: number; length?: number; seasonNumber?: number; episodeNumber?: number; absoluteEpisodeNumber?: number
@@ -147,9 +148,11 @@ export async function mapping(anilistId: number): Promise<Mapping> {
     }
   }
   const m = d.mappings ?? {}
+  const image = (kind: string, path = '') => d.images?.find((i) => i.coverType === kind && i.url.includes(path))?.url
   return {
     kitsu: m.kitsu_id ?? undefined, imdb: m.imdb_id && /^tt\d+$/.test(m.imdb_id) ? m.imdb_id : undefined,
     mal: m.mal_id ?? undefined, tmdb: m.themoviedb_id ?? undefined, episodes,
+    fanart: image('Fanart'), logo: image('Clearlogo', '/clearlogo/'),   // às vezes o "Clearlogo" é um ícone quadrado com fundo
   }
 }
 

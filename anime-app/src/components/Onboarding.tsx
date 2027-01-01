@@ -14,8 +14,7 @@ import { btn, btnGhost, Sheet } from './ui'
 import Welcome from './Welcome'
 
 const STEPS: Step[] = [
-  { target: 'carrossel', title: 'Os destaques', text: isDesktop ? 'O que está em alta agora. Eles trocam sozinhos; clique numa miniatura para escolher.' : 'O que está em alta agora. Arraste para os lados e toque na capa para abrir o anime.' },
-  { target: 'assistir', title: 'Assistir', text: 'Abre o anime do destaque. Lá você escolhe o episódio e a fonte.' },
+  { target: 'carrossel', title: 'Em alta', text: isDesktop ? 'O que está em alta, um de cada vez. Passe com as setas ou arrastando. Assistir Agora abre as fontes do episódio, e o marcador guarda na sua lista.' : 'As capas do que está em alta agora. Arraste para os lados e toque numa delas para abrir o anime.' },
   { target: 'buscar', title: 'Buscar', text: isDesktop ? 'Ache um anime pelo nome. Ctrl+K traz você para cá de qualquer tela.' : 'Ache um anime pelo nome ou pelo gênero.' },
   { target: 'lista', title: 'Minha lista', text: 'Tudo que você guardar com o + fica aqui, com o episódio em que parou.' },
   { target: 'addons', title: 'Addons', text: 'São eles que encontram os episódios. Os indicados para anime em português já vêm instalados.' },

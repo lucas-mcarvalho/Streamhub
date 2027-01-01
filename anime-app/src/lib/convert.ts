@@ -9,12 +9,16 @@ import { cleanCue, parseSubtitles, type Cue } from './subtitles'
 
 export type VideoTrack = { codec: string; profile?: string; level?: number; pixFmt?: string; width?: number; height?: number }
 export type Track = { codec: string; lang: string; title: string; channels?: number; main: boolean; forced: boolean }
-export type Probe = { duration: number; video: VideoTrack | null; audio: Track[]; subs: Track[] }
+/** {@code fonts}: as posições, no arquivo, das fontes que a legenda usa */
+export type Probe = { duration: number; video: VideoTrack | null; audio: Track[]; subs: Track[]; fonts?: number[] }
 
 /** Áudio que o próprio navegador toca. */
 const PLAYABLE = /^(aac|mp3|opus|vorbis|flac|pcm_s16le|pcm_s24le)$/
 /** Legendas de texto; as de imagem (PGS, VobSub) não dão para converter. */
 export const isTextSub = (t: Track) => /^(ass|ssa|subrip|srt|webvtt|mov_text|text)$/.test(t.codec)
+
+/** Legenda com estilos: vai inteira para o renderizador, sem virar texto simples. */
+export const isStyled = (t?: Track) => !!t && /^(ass|ssa)$/.test(t.codec)
 
 export const isPt = (lang: string) => /^(pt|por|pob|pb)([-_]|$)/i.test(lang) || /portug/i.test(lang)
 const isBrazil = (t: Track) => /^(pob|pb|pt[-_]?br|por[-_]br)$/i.test(t.lang) || /brazil|brasil|pt[-_ ]?br/i.test(t.title)
@@ -69,7 +73,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Options = {
   url: string; headers: Record<string, string>; info: Probe; mime: string; audio: number; sub: number; start: number
-  onCues: (merge: (old: Cue[]) => Cue[]) => void
+  /** mais um pedaço da legenda de dentro do arquivo (ASS ou WebVTT) */
+  onSubtitle: (text: string) => void
   /** não deu para tocar por aqui */
   onFail: () => void
 }
@@ -166,7 +171,7 @@ export function playConverted(video: HTMLVideoElement, o: Options): () => void {
     try {
       sb = ms.addSourceBuffer(o.mime)
       ms.duration = o.info.duration
-      const s = await nativeCall<{ id: string; url: string }>('media.convert', { url: o.url, headers: o.headers, audio: o.info.audio.length ? o.audio : null, sub: o.sub >= 0 ? o.sub : null })
+      const s = await nativeCall<{ id: string; url: string }>('media.convert', { url: o.url, headers: o.headers, audio: o.info.audio.length ? o.audio : null, sub: o.sub >= 0 ? o.sub : null, ass: isStyled(o.info.subs[o.sub]) })
       if (dead) return
       base = s.url; id = s.id
       from = o.start
@@ -185,7 +190,7 @@ export function playConverted(video: HTMLVideoElement, o: Options): () => void {
       try {
         const r = await nativeCall<{ size: number; text?: string }>('media.cues', { id, from: size })
         size = r.size
-        if (r.text && !dead) o.onCues((old) => mergeCues(old, r.text!))
+        if (r.text && !dead) o.onSubtitle(r.text)
       } catch { /* tenta de novo na próxima */ } finally { busy = false }
     }, 700)
   }

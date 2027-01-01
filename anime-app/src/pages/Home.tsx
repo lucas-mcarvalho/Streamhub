@@ -94,12 +94,11 @@ export default function Home() {
   const seasonName = { WINTER: 'Inverno', SPRING: 'Primavera', SUMMER: 'Verão', FALL: 'Outono' }[season]
   return (
     <div data-home className="animate-fade">
-      {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Carousel items={trending.items ?? []} />}
+      {trending.error ? <div className="safe-top p-4 pt-10"><Notice text={`Não deu para carregar o catálogo: ${trending.error}. Confira a internet.`} /></div> : <Carousel items={trending.items} />}
       <UpdateBanner />
       <ContinueRow />
       <RecsRows />
       <CategoryRow />
-      <Row title="Em alta agora" loading={!trending.items} more="/explorar/trending">{trending.items?.map((a) => animePoster(a))}</Row>
       <Row title={`Temporada de ${seasonName} ${year}`} loading={!seasonal.items} more="/explorar/season">{seasonal.items?.map((a) => animePoster(a))}</Row>
       <Row title="Mais populares" loading={!popular.items} more="/explorar/popular">{popular.items?.map((a) => animePoster(a))}</Row>
       <Row title="Mais bem avaliados" loading={!top.items} more="/explorar/top">{top.items?.map((a) => animePoster(a))}</Row>

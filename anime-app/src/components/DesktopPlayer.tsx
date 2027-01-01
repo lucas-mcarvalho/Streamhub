@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, AudioLines, Captions, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, SkipForward, Volume2, VolumeX } from 'lucide-react'
-import { bestSub, firstAudio, isPt, isTextSub, mimeOf, needsConversion, playConverted, probe, type Probe } from '../lib/convert'
+import { bestSub, firstAudio, isPt, isStyled, isTextSub, mergeCues, mimeOf, needsConversion, playConverted, probe, type Probe } from '../lib/convert'
 import { nativeCall } from '../lib/native'
 import { curtain } from '../../../shared/curtain'
 import { reduced, TIME } from '../../../shared/motion'
 import { Opening, SkipPill, useBubble, useHops } from './PlayerMotion'
 import { setDesktopPlayer, type DesktopPayload } from '../lib/player'
-import { cleanCue, parseSubtitles, type Cue } from '../lib/subtitles'
+import { cleanCue, isAss, mergeAss, parseSubtitles, subtitleAt, type Cue } from '../lib/subtitles'
+import { useStyledSubtitles } from './StyledSubtitles'
 import { load, POS_KEY, save } from '../lib/store'
 import { stopTorrent } from '../lib/torrent'
 
@@ -26,7 +27,10 @@ const clock = (s: number) => {
 /** Classe da resolução real (os filmes largos têm menos linhas que o nome da resolução). */
 const resolutionClass = (w: number, h: number) => w >= 3200 || h >= 1800 ? 2160 : w >= 2300 || h >= 1300 ? 1440 : w >= 1700 || h >= 900 ? 1080 : w >= 1100 || h >= 650 ? 720 : w >= 800 || h >= 440 ? 480 : h
 const resolutionName = (r: number) => (r >= 2160 ? '4K' : r + 'p')
-const SIZES = { p: 'text-[2.6vmin]', m: 'text-[3.4vmin]', g: 'text-[4.4vmin]' }
+const SIZES = { p: 0.8, m: 1, g: 1.3 }
+/** Uma legenda: as frases em texto e, quando o formato é ASS, o original com os estilos. */
+type Subtitle = { cues: Cue[]; ass: string }
+const EMPTY: Subtitle = { cues: [], ass: '' }
 
 export default function DesktopPlayer() {
   const [request, setRequest] = useState<(DesktopPayload & { id: number }) | null>(null)
@@ -58,7 +62,9 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   const [sub, setSub] = useState('off')
   const [delay, setDelay] = useState(0)
   const [line, setLine] = useState('')
-  const cues = useRef<Cue[]>([])
+  // a de dentro do vídeo e a baixada ficam separadas: o conversor segue lendo a de dentro mesmo com a outra na tela
+  const [inner, setInner] = useState(EMPTY)
+  const [outer, setOuter] = useState(EMPTY)
   const chosen = useRef(false)
   const autoSkipped = useRef(new Set<number>())
   const closed = useRef(false)
@@ -80,7 +86,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   const [viaProxy, setViaProxy] = useState(false)
   const [waited, setWaited] = useState(0)
   const ready = useRef(false)
-  const direct = () => { chosen.current = false; cues.current = []; setSub('off'); setConv(null) }
+  const direct = () => { chosen.current = false; setInner(EMPTY); setSub('off'); setConv(null) }
   // antes de abrir no Windows: o que há no arquivo, e se o navegador dá conta sozinho
   useEffect(() => {
     if (checked) return
@@ -107,7 +113,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
     setLoading(true)
     const stop = playConverted(v, {
       url: p.url, headers: p.headers, ...conv, start: resume.current,
-      onCues: (merge) => { cues.current = merge(cues.current) },
+      onSubtitle: (text) => setInner((old) => ({ cues: mergeCues(old.cues, text), ass: isStyled(conv.info.subs[conv.sub]) ? mergeAss(old.ass, text) : '' })),
       // o conversor não deu conta: tenta direto, como antes
       onFail: () => { resume.current = v.currentTime || resume.current; direct() },
     })
@@ -169,7 +175,8 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
     if (!v || conv) return
     const list = v.audioTracks ? Array.from(v.audioTracks) : []
     const tracks = Array.from(v.textTracks)
-    tracks.forEach((t) => { if (t.mode === 'disabled') t.mode = 'hidden' })
+    // 'hidden': o app lê a faixa e desenha; ligada, o navegador desenharia a mesma frase por cima
+    tracks.forEach((t) => { t.mode = 'hidden' })
     const subs = tracks.map((t, index) => ({ index, lang: t.language, name: langName(t.language, t.label, index) }))
     setEmbedded(subs)
     if (!chosen.current) {
@@ -186,14 +193,17 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
 
   // legenda baixada
   useEffect(() => {
-    cues.current = []
+    setOuter(EMPTY)
     setLine('')
     if (!sub.startsWith('ex:')) return
     let cancelled = false
     const s = external[Number(sub.slice(3))]
-    if (s) nativeCall<{ text: string }>('subtitle', { url: s.url }).then((r) => { if (!cancelled) cues.current = parseSubtitles(r.text) }).catch(() => undefined)
+    if (s) nativeCall<{ text: string }>('subtitle', { url: s.url }).then((r) => { if (!cancelled) setOuter({ cues: parseSubtitles(r.text), ass: isAss(r.text) ? r.text : '' }) }).catch(() => undefined)
     return () => { cancelled = true }
   }, [sub]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const current = sub.startsWith('ex:') ? outer : sub.startsWith('in:') ? inner : EMPTY
+  const styled = useStyledSubtitles(video, conv ? 'conversor' : src, current.ass, delay, sub.startsWith('in:') && conv ? { url: p.url, headers: p.headers, fonts: conv.info.fonts } : null)
 
   // qual frase mostrar agora (com o ajuste de atraso)
   useEffect(() => {
@@ -201,18 +211,17 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       const v = video.current
       if (!v) return
       let text = ''
-      if (sub.startsWith('ex:') || conv) {
-        const at = v.currentTime - delay
-        text = cues.current.filter((c) => at >= c.start && at < c.end).map((c) => c.text).join('\n')
-      } else if (sub.startsWith('in:')) {
+      if (styled) text = ''
+      else if (sub !== 'off' && (conv || sub.startsWith('ex:'))) text = subtitleAt(current.cues, v.currentTime, delay)
+      else if (sub.startsWith('in:')) {
         const t = v.textTracks[Number(sub.slice(3))]
         // faixas ASS chegam com os campos do formato antes do texto
-        text = Array.from(t?.activeCues ?? []).map((c) => cleanCue((c as VTTCue).text.replace(/^\d+,\d+,[^,]*,[^,]*,\d+,\d+,\d+,[^,]*,/, ''))).join('\n')
+        text = [...new Set(Array.from(t?.activeCues ?? []).map((c) => cleanCue((c as VTTCue).text.replace(/^\d+,\d+,[^,]*,[^,]*,\d+,\d+,\d+,[^,]*,/, ''))))].join('\n')
       }
       setLine(text)
     }, 120)
     return () => clearInterval(timer)
-  }, [sub, delay, conv])
+  }, [sub, delay, conv, current, styled])
 
   // guarda o ponto de tempos em tempos (se a janela fechar no meio)
   useEffect(() => {
@@ -272,7 +281,7 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
   const pickSub = (value: string) => {
     chosen.current = true
     setSub(value)
-    if (conv && value.startsWith('in:') && Number(value.slice(3)) !== conv.sub) { cues.current = []; setConv({ ...conv, sub: Number(value.slice(3)) }) }
+    if (conv && value.startsWith('in:') && Number(value.slice(3)) !== conv.sub) { setInner(EMPTY); setConv({ ...conv, sub: Number(value.slice(3)) }) }
   }
   const real = size ? resolutionClass(size.w, size.h) : 0
   const worse = p.advertised > 0 && real > 0 && real < p.advertised
@@ -315,8 +324,8 @@ function Screen({ p, onDone }: { p: DesktopPayload; onDone: () => void }) {
       <Opening art={p.art} ready={started || !!error} onClap={() => setClapped(true)} />
       {wave}
 
-      {line && <p className={'pointer-events-none absolute inset-x-0 whitespace-pre-line px-8 text-center font-semibold leading-snug ' + SIZES[p.subtitleSize] + (show ? ' bottom-28' : ' bottom-10')}
-        style={{ textShadow: '0 0 4px #000, 0 2px 4px #000, 1px 1px 2px #000' }}>{line}</p>}
+      {line && <p className={'anime-sub pointer-events-none absolute inset-x-0 whitespace-pre-line px-8 text-center ' + (show ? 'bottom-28' : 'bottom-10')}
+        style={{ '--sub-scale': SIZES[p.subtitleSize] } as CSSProperties}>{line}</p>}
 
       {notice && <p className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-center text-xs font-semibold">{notice}</p>}
       {loading && clapped && !error && <Loader2 className="pointer-events-none absolute left-1/2 top-1/2 -ml-6 -mt-6 animate-spin" size={48} />}
